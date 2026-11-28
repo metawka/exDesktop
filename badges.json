@@ -28,11 +28,7 @@
   "users": [
     {
       "id": 1388181090,
-      "type": "developer",
-      "second": {
-        "emoji": "5300893098224656892",
-        "text": "хы смешной бейджик"
-      }
+      "type": "developer"
     },
     {
       "id": 5288193145,
@@ -40,11 +36,7 @@
     },
     {
       "id": 8406822449,
-      "type": "custom",
-      "second": {
-        "emoji": "5194998622252477838",
-        "text": "Поддержал разработку самым первым <3"
-      }
+      "type": "custom"
     },
     {
       "id": 1876746076,
@@ -237,14 +229,14 @@
   ],
   "trusted": [
     {
-      "id": 2189715950,
-      "username": "exteraPluginsSup",
-      "name": "exteraGram Plugins"
-    },
-    {
       "id": 3914431400,
       "username": "exDesktopPlugins",
       "name": "exDesktop Plugins"
+    },
+    {
+      "id": 4433892778,
+      "username": "metawkaPlugins",
+      "name": "metawka Plugins"
     }
   ]
 }
