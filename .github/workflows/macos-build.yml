@@ -248,6 +248,10 @@ jobs:
           mkdir -p "$APP/Contents/Resources/python/tgws"
           cp -R "$GITHUB_WORKSPACE/tdesktop/Telegram/SourceFiles/extera/tgws/." "$APP/Contents/Resources/python/tgws/"
           "$pythonLocation/bin/python3" -m pip install --disable-pip-version-check \
+            --target "$APP/Contents/Resources/python/tgws/lib" \
+            --platform any --python-version 3.8 --implementation py --only-binary=:all: \
+            "httpx[http2]==0.28.1" certifi exceptiongroup typing_extensions
+          "$pythonLocation/bin/python3" -m pip install --disable-pip-version-check \
             --target "$APP/Contents/Resources/python/site-packages" requests beautifulsoup4 lxml pillow PyYAML packaging
           find "$APP/Contents/Resources/python" -name "__pycache__" -type d -prune -exec rm -rf {} +
           FW="$APP/Contents/Frameworks"

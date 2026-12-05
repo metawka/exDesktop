@@ -101,6 +101,9 @@ jobs:
           python3 -m pip install --disable-pip-version-check --target pkgdeps/site-packages \
             --platform manylinux2014_x86_64 --python-version 3.11 --implementation cp --abi cp311 --abi abi3 --abi none \
             --only-binary=:all: requests==2.32.3 beautifulsoup4==4.12.3 lxml==5.3.0 pillow==11.0.0 PyYAML==6.0.2 packaging==24.2
+          python3 -m pip install --disable-pip-version-check --target pkgdeps/tgws-lib \
+            --platform any --python-version 3.8 --implementation py --only-binary=:all: \
+            "httpx[http2]==0.28.1" certifi exceptiongroup typing_extensions
 
       - name: Package
         run: |
@@ -136,6 +139,8 @@ jobs:
               cp -r Telegram/SourceFiles/extera/python/. "$PKG/python/extera/"
               cp -r pkgdeps/site-packages/. "$PKG/python/site-packages/"
               cp -r Telegram/SourceFiles/extera/tgws/. "$PKG/python/tgws/"
+              mkdir -p "$PKG/python/tgws/lib"
+              cp -r pkgdeps/tgws-lib/. "$PKG/python/tgws/lib/"
               find "$PKG/python" -name "__pycache__" -type d -prune -exec rm -rf {} +
               cat > "$PKG/exDesktop" <<SH
           #!/bin/sh
