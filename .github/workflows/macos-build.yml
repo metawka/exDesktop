@@ -9,7 +9,80 @@ permissions:
   contents: write
 
 jobs:
+  libs:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            name: arm64
+            prepare: ''
+          - runner: macos-15-intel
+            arch: x86_64
+            name: x64
+            prepare: x64-only
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          path: tdesktop
+
+      - name: Select Xcode
+        run: sudo xcode-select -s "$(find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V | tail -1)"
+
+      - name: Patch tgcalls CryptoHelper.h for C++ linkage
+        run: python3 tdesktop/.github/patches/fix_tgcalls_crypto.py
+
+      - name: Install build dependencies
+        run: brew install automake libtool cmake wget pkg-config gnu-tar ninja nasm meson
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Check ThirdParty cache
+        id: lookup
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ github.workspace }}/Libraries
+            ${{ github.workspace }}/ThirdParty
+          key: mac-libs-${{ matrix.name }}-${{ hashFiles('tdesktop/Telegram/build/prepare/prepare.py', 'tdesktop/Telegram/build/prepare/mac.sh') }}
+          lookup-only: true
+
+      - name: Restore previous ThirdParty libraries
+        if: steps.lookup.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ github.workspace }}/Libraries
+            ${{ github.workspace }}/ThirdParty
+          key: mac-libs-${{ matrix.name }}-${{ hashFiles('tdesktop/Telegram/build/prepare/prepare.py', 'tdesktop/Telegram/build/prepare/mac.sh') }}
+          restore-keys: |
+            mac-libs-${{ matrix.name }}-
+
+      - name: Build ThirdParty libraries
+        if: steps.lookup.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./tdesktop/Telegram/build/prepare/mac.sh silent ${{ matrix.prepare }}
+
+      - name: Save ThirdParty libraries
+        if: steps.lookup.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ github.workspace }}/Libraries
+            ${{ github.workspace }}/ThirdParty
+          key: mac-libs-${{ matrix.name }}-${{ hashFiles('tdesktop/Telegram/build/prepare/prepare.py', 'tdesktop/Telegram/build/prepare/mac.sh') }}
+
   build:
+    needs: libs
     strategy:
       fail-fast: false
       matrix:
@@ -48,29 +121,18 @@ jobs:
           python-version: '3.11'
 
       - name: Restore ThirdParty libraries
-        id: libs
         uses: actions/cache/restore@v4
         with:
           path: |
             ${{ github.workspace }}/Libraries
             ${{ github.workspace }}/ThirdParty
           key: mac-libs-${{ matrix.name }}-${{ hashFiles('tdesktop/Telegram/build/prepare/prepare.py', 'tdesktop/Telegram/build/prepare/mac.sh') }}
-          restore-keys: |
-            mac-libs-${{ matrix.name }}-
+          fail-on-cache-miss: true
 
-      - name: Build ThirdParty libraries
+      - name: Check ThirdParty libraries
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./tdesktop/Telegram/build/prepare/mac.sh silent ${{ matrix.prepare }}
-
-      - name: Save ThirdParty libraries
-        if: steps.libs.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ${{ github.workspace }}/Libraries
-            ${{ github.workspace }}/ThirdParty
-          key: ${{ steps.libs.outputs.cache-primary-key }}
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1.2
@@ -106,7 +168,7 @@ jobs:
         working-directory: tdesktop/out
         env:
           CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
-        run: cmake --build . --config Release --target Telegram --parallel 3
+        run: cmake --build . --config Release --target Telegram --parallel "$(sysctl -n hw.ncpu)"
 
       - name: Package
         working-directory: tdesktop/out/Release
