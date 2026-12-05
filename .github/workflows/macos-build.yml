@@ -226,6 +226,7 @@ jobs:
           APP=Telegram.app
           BIN="$APP/Contents/MacOS/Telegram"
           mkdir -p "$APP/Contents/Frameworks" "$APP/Contents/Resources/python311/lib"
+          python3 "$GITHUB_WORKSPACE/tdesktop/Telegram/build/exd_symbol_map.py" "$BIN" "$APP/Contents/Resources/exd.map" --mac
           otool -L "$BIN"
           LINKED=$(otool -L "$BIN" | awk 'tolower($1) ~ /python/ {print $1}' | head -1)
           if [ -n "$LINKED" ]; then

@@ -120,6 +120,7 @@ jobs:
               rm -rf pkg
               mkdir -p "$PKG/lib" "$PKG/python" "$PKG/python311/lib"
               cp out/Release/Telegram "$PKG/exDesktop-bin"
+              python3.11 Telegram/build/exd_symbol_map.py out/Release/Telegram "$PKG/exd.map"
               cp Telegram/Resources/art/icon256.png "$PKG/exDesktop.png"
               strip "$PKG/exDesktop-bin"
               cp -L /usr/lib64/libpython3.11.so.1.0 "$PKG/lib/"
