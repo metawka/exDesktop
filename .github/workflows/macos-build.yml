@@ -4,12 +4,18 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach files to
+        required: false
 
 permissions:
   contents: write
 
 jobs:
   libs:
+    env:
+      CLEAR_QT_BUILD_TREE: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -25,6 +31,19 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     steps:
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf ~/Library/Developer/CoreSimulator /Library/Developer/CoreSimulator \
+            ~/Library/Android /usr/local/share/dotnet /usr/local/lib/android \
+            /Users/runner/hostedtoolcache/CodeQL /Users/runner/hostedtoolcache/go \
+            /Users/runner/hostedtoolcache/node /Users/runner/hostedtoolcache/Ruby || true
+          SELECTED="$(find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V | tail -1)"
+          for x in /Applications/Xcode*.app; do
+            [ "$x" = "$SELECTED" ] || sudo rm -rf "$x"
+          done
+          df -h /
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
@@ -83,6 +102,7 @@ jobs:
 
   build:
     needs: libs
+    if: ${{ !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -100,6 +120,19 @@ jobs:
     env:
       CLEAR_QT_BUILD_TREE: "1"
     steps:
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf ~/Library/Developer/CoreSimulator /Library/Developer/CoreSimulator \
+            ~/Library/Android /usr/local/share/dotnet /usr/local/lib/android \
+            /Users/runner/hostedtoolcache/CodeQL /Users/runner/hostedtoolcache/go \
+            /Users/runner/hostedtoolcache/node /Users/runner/hostedtoolcache/Ruby || true
+          SELECTED="$(find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V | tail -1)"
+          for x in /Applications/Xcode*.app; do
+            [ "$x" = "$SELECTED" ] || sudo rm -rf "$x"
+          done
+          df -h /
+
       - name: Checkout
         uses: actions/checkout@v4
         with:
@@ -172,10 +205,14 @@ jobs:
 
       - name: Package
         working-directory: tdesktop/out/Release
+        env:
+          TAG_INPUT: ${{ inputs.tag }}
         run: |
           VERSION=$(sed -n 's/.*AppVersionStr = "\([^"]*\)".*/\1/p' "$GITHUB_WORKSPACE/tdesktop/Telegram/SourceFiles/core/version.h")
           if [ "$GITHUB_EVENT_NAME" = "release" ]; then
             VERSION="${GITHUB_REF_NAME#v}"
+          elif [ -n "$TAG_INPUT" ]; then
+            VERSION="${TAG_INPUT#v}"
           fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           APP=Telegram.app
@@ -258,10 +295,11 @@ jobs:
           retention-days: 7
 
       - name: Attach to release
-        if: github.event_name == 'release'
+        if: github.event_name == 'release' || inputs.tag != ''
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event_name == 'release' && github.ref_name || inputs.tag }}
         run: |
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
             "exDesktop-macos-${{ matrix.name }}.$VERSION.zip" \
             "exDesktop-macos-${{ matrix.name }}.$VERSION.dmg" --clobber
