@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/click_handler_types.h"
 #include "dialogs/ui/dialogs_suggestions.h"
 #include "boxes/background_preview_box.h"
+#include "ui/layers/box_content.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/edit_birthday_box.h"
 #include "ui/integration.h"
@@ -215,34 +216,6 @@ void PersonalChannelController::rowClicked(not_null<PeerListRow*> row) {
 auto PersonalChannelController::chosen() const
 -> rpl::producer<not_null<ChannelData*>> {
 	return _chosen.events();
-}
-
-Window::SessionController *ApplyAccountIndex(
-		not_null<Window::SessionController*> controller,
-		int accountIndex) {
-	if (accountIndex <= 0) {
-		return nullptr;
-	}
-	const auto list = Core::App().domain().orderedAccounts();
-	if (accountIndex > int(list.size())) {
-		return nullptr;
-	}
-	const auto account = list[accountIndex - 1];
-	if (account == &controller->session().account()) {
-		return controller;
-	} else if (const auto window = Core::App().windowFor({ account })) {
-		if (&window->account() != account) {
-			Core::App().domain().maybeActivate(account);
-			if (&window->account() != account) {
-				return nullptr;
-			}
-		}
-		const auto session = window->sessionController();
-		if (session) {
-			return session;
-		}
-	}
-	return nullptr;
 }
 
 void SavePersonalChannel(
@@ -684,7 +657,6 @@ bool ResolveUsernameOrPhone(
 		match->captured(1),
 		qthelp::UrlParamNameTransform::ToLower);
 
-	// A dApp link must not choose the account, so this precedes "acc".
 	if (!params.value(u"domain"_q).compare(
 			u"sendgrams"_q,
 			Qt::CaseInsensitive)) {
@@ -701,19 +673,6 @@ bool ResolveUsernameOrPhone(
 			controller,
 			params.value(u"domain"_q))) {
 		return true;
-	}
-
-	if (params.contains(u"acc"_q)) {
-		const auto switched = ApplyAccountIndex(
-			controller,
-			params.value(u"acc"_q).toInt());
-		if (switched) {
-			controller = switched;
-		} else {
-			controller->showToast(u"Could not activate account %1."_q.arg(
-				params.value(u"acc"_q)));
-			return false;
-		}
 	}
 
 	const auto domainParam = params.value(u"domain"_q);
@@ -2013,6 +1972,64 @@ bool ShowExdTestBox(
 	} else if (match->captured(1) == u"plugins"_q) {
 		Extera::Plugins::ShowPluginsWindow(controller);
 		return true;
+	} else if (match->captured(1) == u"kpm"_q) {
+		qApp->setProperty("exd_open_kpm", true);
+		Extera::Plugins::ShowPluginsWindow(controller);
+		return true;
+	} else if (match->captured(1) == u"pwresize"_q) {
+		const auto window = controller->widget()->window();
+		window->showNormal();
+		window->resize(900, 700);
+		const auto weak = base::make_weak(controller);
+		base::call_delayed(800, [=] {
+			if (const auto strong = weak.get()) {
+				Extera::Plugins::ShowPluginsWindow(strong);
+			}
+		});
+		base::call_delayed(2500, [=] {
+			window->showMaximized();
+		});
+		base::call_delayed(4500, [=] {
+			auto lines = QStringList();
+			const auto dump = [&](const auto &self, QWidget *w, int depth) -> void {
+				if (!w || depth > 7) {
+					return;
+				}
+				const auto g = w->geometry();
+				lines.push_back(QString(depth * 2, ' ')
+					+ QString::fromLatin1(w->metaObject()->className())
+					+ u" "_q + QString::number(g.x()) + ','
+					+ QString::number(g.y()) + ' '
+					+ QString::number(g.width()) + 'x'
+					+ QString::number(g.height())
+					+ (w->isVisible() ? QString() : u" hidden"_q));
+				for (const auto child : w->findChildren<QWidget*>(
+						QString(),
+						Qt::FindDirectChildrenOnly)) {
+					self(self, child, depth + 1);
+				}
+			};
+			lines.push_back(u"window "_q
+				+ QString::number(window->width()) + 'x'
+				+ QString::number(window->height()));
+			if (const auto root = window->findChild<QWidget*>(u"exd_plugins_root"_q)) {
+				for (auto w = root; w; w = w->parentWidget()) {
+					const auto g = w->geometry();
+					lines.push_back(QString::fromLatin1(w->metaObject()->className())
+						+ u" "_q + QString::number(g.x()) + ','
+						+ QString::number(g.y()) + ' '
+						+ QString::number(g.width()) + 'x'
+						+ QString::number(g.height()));
+				}
+			} else {
+				lines.push_back(u"no plugins root"_q);
+			}
+			auto f = QFile(u"exd_pwresize.txt"_q);
+			if (f.open(QIODevice::WriteOnly)) {
+				f.write(lines.join(QChar('\n')).toUtf8());
+			}
+		});
+		return true;
 	} else if (match->captured(1) == u"md3"_q) {
 		Extera::Md3::ShowSettingsBox(controller);
 		return true;
@@ -2430,7 +2447,7 @@ const std::vector<LocalUrlHandler> &LocalUrlHandlers() {
 			ShowExdBadge
 		},
 		{
-			u"^exd_test_box/?\\?kind=(install|port|profile|crash|rmb|forward|archive|archiveread|close|self|state|third|menu|esc|plugins|md3|lmb|fuzz|paste|ai|feed|probe)(&x=(\\d+)&y=(\\d+))?(&|$)"_q,
+			u"^exd_test_box/?\\?kind=(install|port|profile|crash|rmb|forward|archive|archiveread|close|self|state|third|menu|esc|plugins|md3|lmb|fuzz|paste|ai|feed|probe|pwresize|kpm)(&x=(\\d+)&y=(\\d+))?(&|$)"_q,
 			ShowExdTestBox
 		},
 		{
@@ -2784,6 +2801,8 @@ QString TryConvertUrlToLocal(QString url) {
 				result += '&' + params;
 			}
 			return result;
+		} else if (const auto botInviteMatch = regex_match(u"^botinvite/([a-zA-Z0-9\\.\\_]+)/?(\\?|#|$)"_q, query, matchOptions)) {
+			return u"tg://botinvite?username="_q + url_encode(botInviteMatch->captured(1));
 		} else if (const auto privateMatch = regex_match(u"^"
 			"c/(\\-?\\d+)"
 			"("
@@ -2967,6 +2986,7 @@ void ResolveAndShowUniqueGift(
 
 		const auto &data = result.data();
 		session->data().processUsers(data.vusers());
+		session->data().processChats(data.vchats());
 		if (const auto gift = Api::FromTL(session, data.vgift())) {
 			Core::App().hideMediaView();
 

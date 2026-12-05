@@ -10,11 +10,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extera/extera_config.h"
 
 #include "base/flat_map.h"
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_document.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "iv/markdown/iv_markdown_prepare.h"
@@ -1414,6 +1414,11 @@ void TrimEmptyParagraphEdges(std::vector<Block> *blocks) {
 					*caption))
 				: FailedSerializeBlock();
 		}
+		using Flag = MTPDpageBlockBlockquoteBlocks::Flag;
+		auto flags = MTPDpageBlockBlockquoteBlocks::Flags();
+		if (block.collapsed) {
+			flags |= Flag::f_collapsed;
+		}
 		auto blocks = QVector<MTPPageBlock>();
 		if (HasRichTextContent(block.text)
 			&& !AppendSerializedParagraphBlock(
@@ -1434,6 +1439,7 @@ void TrimEmptyParagraphEdges(std::vector<Block> *blocks) {
 			context);
 		return caption
 			? SuccessfulSerializeBlock(MTP_pageBlockBlockquoteBlocks(
+				MTP_flags(flags),
 				MTP_vector<MTPPageBlock>(std::move(blocks)),
 				*caption))
 			: FailedSerializeBlock();

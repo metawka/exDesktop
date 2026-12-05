@@ -7,12 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_active_sessions.h"
 
-#include "settings/settings_common_session.h"
-
 #include "api/api_authorizations.h"
 #include "apiwrap.h"
-#include "base/algorithm.h"
+#include "extera/extera_plugins.h"
 #include "base/platform/base_platform_info.h"
+#include "base/algorithm.h"
 #include "base/timer.h"
 #include "base/unixtime.h"
 #include "boxes/peer_lists_box.h"
@@ -25,18 +24,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_privacy_security.h"
 #include "settings/settings_builder.h"
 #include "ui/style/style_core.h"
+#include "settings/settings_common_session.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/layers/generic_box.h"
-#include "ui/painter.h"
-#include "ui/vertical_list.h"
-#include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
+#include "ui/vertical_list.h"
 #include "window/window_session_controller.h"
+
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
@@ -1243,6 +1244,11 @@ void Sessions::showFinished() {
 }
 
 void Sessions::setupContent() {
+	[[maybe_unused]] const auto screenHook
+		= Extera::Plugins::InterceptClientEvent(
+			u"screen_open"_q,
+			nullptr,
+			QJsonObject{ { u"screen"_q, u"sessions"_q } });
 	const auto container = Ui::CreateChild<Ui::VerticalLayout>(this);
 
 	const SectionBuildMethod buildMethod = [](

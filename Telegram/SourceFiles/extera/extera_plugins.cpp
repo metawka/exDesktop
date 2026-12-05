@@ -1,4 +1,5 @@
 #include "extera/extera_plugins.h"
+#include "extera/exd_crash_log.h"
 #include "extera/extera_menu.h"
 #include "extera/extera_plugins_ui.h"
 
@@ -63,6 +64,17 @@
 #include "data/data_photo.h"
 #include "data/data_chat_filters.h"
 #include "data/data_folder.h"
+#include "data/data_forum_topic.h"
+#include "data/data_drafts.h"
+#include "media/clip/media_clip_reader.h"
+#include "media/clip/media_clip_ffmpeg.h"
+#include "core/file_location.h"
+#include "media/audio/media_audio_track.h"
+#include "ui/widgets/popup_menu.h"
+#include "ui/style/style_core.h"
+#include "ui/chat/attach/attach_prepare.h"
+#include "data/stickers/data_stickers.h"
+#include "data/stickers/data_stickers_set.h"
 
 #include <atomic>
 #include <chrono>
@@ -171,8 +183,10 @@ std::atomic<int64> CurrentDialog = 0;
 class Gil final {
 public:
 	Gil() : _state(PyGILState_Ensure()) {
+		Exd::CrashLog::EnterPython();
 	}
 	~Gil() {
+		Exd::CrashLog::LeavePython();
 		PyGILState_Release(_state);
 	}
 
@@ -1749,9 +1763,468 @@ PyObject *NativeOpenPluginSettings(PyObject *self, PyObject *args) {
 	return Py_BuildValue("");
 }
 
+PyObject *NativeInstallFile(PyObject *self, PyObject *args) {
+	const char *path = nullptr;
+	if (!PyArg_ParseTuple(args, "s", &path)) {
+		return nullptr;
+	}
+	const auto value = QString::fromUtf8(path);
+	crl::on_main([=] {
+		if (const auto controller = ActiveController()) {
+			if (QFile::exists(value)) {
+				ShowInstallBox(controller, value, false);
+			}
+		}
+	});
+	return Py_BuildValue("");
+}
+
 PyObject *NativePluginsChanged(PyObject *self, PyObject *args) {
 	crl::on_main([] { notifyListChanged(); });
 	return Py_BuildValue("");
+}
+
+PyObject *NativePeerByUsername(PyObject *self, PyObject *args) {
+	const char *name = nullptr;
+	if (!PyArg_ParseTuple(args, "s", &name)) {
+		return nullptr;
+	}
+	auto value = QString::fromUtf8(name).trimmed();
+	if (value.startsWith('@')) {
+		value = value.mid(1);
+	}
+	if (const auto controller = ActiveController()) {
+		if (const auto peer = controller->session().data().peerByUsername(value)) {
+			return PyLong_FromLongLong(DialogId(peer));
+		}
+	}
+	return PyLong_FromLongLong(0);
+}
+
+PyObject *NativeDownloadDocument(PyObject *self, PyObject *args) {
+	long long id = 0;
+	const char *path = nullptr;
+	if (!PyArg_ParseTuple(args, "Ls", &id, &path)) {
+		return nullptr;
+	}
+	const auto controller = ActiveController();
+	if (!controller || !id) {
+		return PyBool_FromLong(0);
+	}
+	const auto document = controller->session().data().document(
+		DocumentId(id));
+	if (document->isNull() || !document->size) {
+		return PyBool_FromLong(0);
+	}
+	const auto target = QString::fromUtf8(path);
+	crl::on_main([=] {
+		QDir().mkpath(QFileInfo(target).absolutePath());
+		document->save(Data::FileOrigin(), target);
+	});
+	return PyBool_FromLong(1);
+}
+
+PyObject *NativeDocumentState(PyObject *self, PyObject *args) {
+	long long id = 0;
+	int cancel = 0;
+	if (!PyArg_ParseTuple(args, "L|i", &id, &cancel)) {
+		return nullptr;
+	}
+	const auto controller = ActiveController();
+	if (!controller || !id) {
+		return PyLong_FromLong(0);
+	}
+	const auto document = controller->session().data().document(
+		DocumentId(id));
+	if (cancel) {
+		crl::on_main([=] {
+			document->cancel();
+		});
+		return PyLong_FromLong(0);
+	}
+	return PyLong_FromLong(document->loading()
+		? 1
+		: document->cancelled()
+		? 2
+		: 0);
+}
+
+PyObject *NativeComposeReply(PyObject *self, PyObject *args) {
+	const auto controller = ActiveController();
+	if (!controller) {
+		return PyLong_FromLongLong(0);
+	}
+	const auto key = controller->activeChatCurrent();
+	const auto history = key.history();
+	if (!history) {
+		return PyLong_FromLongLong(0);
+	}
+	const auto topic = key.topic();
+	const auto root = topic ? topic->rootId() : MsgId();
+	if (const auto draft = history->localDraft(root, PeerId())) {
+		if (draft->reply.messageId.peer == history->peer->id) {
+			return PyLong_FromLongLong(draft->reply.messageId.msg.bare);
+		}
+	}
+	return PyLong_FromLongLong(0);
+}
+
+PyObject *NativeMessageInfo(PyObject *self, PyObject *args) {
+	long long dialog = 0;
+	long long id = 0;
+	if (!PyArg_ParseTuple(args, "LL", &dialog, &id)) {
+		return nullptr;
+	}
+	const auto controller = ActiveController();
+	const auto peer = controller
+		? ResolveDialog(&controller->session(), dialog)
+		: nullptr;
+	const auto item = peer
+		? controller->session().data().message(peer->id, MsgId(id))
+		: nullptr;
+	if (!item) {
+		return Py_BuildValue("s", "{}");
+	}
+	return Py_BuildValue("s", QJsonDocument(MessageToJson(item)).toJson(
+		QJsonDocument::Compact).constData());
+}
+
+[[nodiscard]] base::flat_set<mtpRequestId> &PluginRequests();
+
+PyObject *NativeCancelRequest(PyObject *self, PyObject *args) {
+	long long id = 0;
+	if (!PyArg_ParseTuple(args, "L", &id)) {
+		return nullptr;
+	}
+	if (id > 0) {
+		crl::on_main([=] {
+			const auto request = mtpRequestId(id);
+			if (!PluginRequests().contains(request)) {
+				return;
+			}
+			PluginRequests().remove(request);
+			if (const auto controller = ActiveController()) {
+				controller->session().api().request(request).cancel();
+			}
+		});
+	}
+	return Py_BuildValue("");
+}
+
+[[nodiscard]] QJsonObject StickerSetToJson(not_null<Data::StickersSet*> set) {
+	auto documents = QJsonArray();
+	for (const auto document : set->stickers) {
+		const auto sticker = document->sticker();
+		documents.push_back(QJsonObject{
+			{ u"id"_q, QString::number(document->id) },
+			{ u"size"_q, double(document->size) },
+			{ u"mime"_q, document->mimeString() },
+			{ u"emoji"_q, sticker ? sticker->alt : QString() },
+		});
+	}
+	return QJsonObject{
+		{ u"id"_q, QString::number(set->id) },
+		{ u"access_hash"_q, QString::number(set->accessHash) },
+		{ u"title"_q, set->title },
+		{ u"short_name"_q, set->shortName },
+		{ u"count"_q, set->count },
+		{ u"documents"_q, documents },
+	};
+}
+
+PyObject *NativeStickerSet(PyObject *self, PyObject *args) {
+	const char *key = nullptr;
+	if (!PyArg_ParseTuple(args, "s", &key)) {
+		return nullptr;
+	}
+	const auto controller = ActiveController();
+	if (!controller) {
+		return Py_BuildValue("s", "{}");
+	}
+	const auto session = &controller->session();
+	const auto value = QString::fromUtf8(key).trimmed();
+	auto ok = false;
+	const auto id = value.toULongLong(&ok);
+	for (const auto &[setId, set] : session->data().stickers().sets()) {
+		const auto match = ok
+			? (setId == id)
+			: (set->shortName.compare(value, Qt::CaseInsensitive) == 0);
+		if (match && !set->stickers.empty()) {
+			return Py_BuildValue("s", QJsonDocument(StickerSetToJson(set.get())).toJson(
+				QJsonDocument::Compact).constData());
+		}
+	}
+	if (!ok && !value.isEmpty()) {
+		crl::on_main([=] {
+			if (const auto controller = ActiveController()) {
+				const auto session = &controller->session();
+				session->api().request(MTPmessages_GetStickerSet(
+					MTP_inputStickerSetShortName(MTP_string(value)),
+					MTP_int(0)
+				)).done([=](const MTPmessages_StickerSet &result) {
+					result.match([&](const MTPDmessages_stickerSet &data) {
+						session->data().stickers().feedSetFull(data);
+					}, [](const auto &) {
+					});
+				}).send();
+			}
+		});
+	}
+	return Py_BuildValue("s", "{}");
+}
+
+[[nodiscard]] std::map<int64, std::unique_ptr<::Media::Audio::Track>> &PluginTracks() {
+	static auto result = std::map<int64, std::unique_ptr<::Media::Audio::Track>>();
+	return result;
+}
+
+void RefreshPluginTrackState(int64 id);
+
+PyObject *NativeAudioPlay(PyObject *self, PyObject *args) {
+	long long id = 0;
+	const char *path = nullptr;
+	int loop = 0;
+	double volume = -1.;
+	if (!PyArg_ParseTuple(args, "Ls|id", &id, &path, &loop, &volume)) {
+		return nullptr;
+	}
+	const auto file = QString::fromUtf8(path);
+	if (!QFile::exists(file)) {
+		return PyBool_FromLong(0);
+	}
+	crl::on_main([=] {
+		auto &tracks = PluginTracks();
+		auto track = ::Media::Audio::Current().createTrack();
+		track->fillFromFile(file);
+		if (track->failed()) {
+			tracks.erase(id);
+			return;
+		}
+		if (loop) {
+			track->playInLoop(volume);
+		} else {
+			track->playOnce(volume);
+		}
+		tracks[id] = std::move(track);
+		RefreshPluginTrackState(id);
+	});
+	return PyBool_FromLong(1);
+}
+
+PyObject *NativeAudioStop(PyObject *self, PyObject *args) {
+	long long id = 0;
+	if (!PyArg_ParseTuple(args, "L", &id)) {
+		return nullptr;
+	}
+	crl::on_main([=] {
+		PluginTracks().erase(id);
+		RefreshPluginTrackState(id);
+	});
+	return Py_BuildValue("");
+}
+
+std::mutex PluginTrackStatesMutex;
+std::map<int64, QJsonObject> PluginTrackStates;
+
+void RefreshPluginTrackState(int64 id) {
+	auto &tracks = PluginTracks();
+	const auto i = tracks.find(id);
+	auto info = QJsonObject();
+	if (i != tracks.end()) {
+		i->second->updateState();
+		info = QJsonObject{
+			{ u"active"_q, i->second->isActive() },
+			{ u"failed"_q, i->second->failed() },
+			{ u"length_ms"_q, double(i->second->getLengthMs()) },
+		};
+	}
+	std::lock_guard lock(PluginTrackStatesMutex);
+	PluginTrackStates[id] = info;
+}
+
+PyObject *NativeAudioState(PyObject *self, PyObject *args) {
+	long long id = 0;
+	if (!PyArg_ParseTuple(args, "L", &id)) {
+		return nullptr;
+	}
+	auto info = QJsonObject();
+	{
+		std::lock_guard lock(PluginTrackStatesMutex);
+		const auto i = PluginTrackStates.find(id);
+		if (i != PluginTrackStates.end()) {
+			info = i->second;
+		}
+	}
+	crl::on_main([=] {
+		RefreshPluginTrackState(id);
+	});
+	return Py_BuildValue("s", QJsonDocument(info).toJson(
+		QJsonDocument::Compact).constData());
+}
+
+PyObject *NativeMediaViewShown(PyObject *self, PyObject *args) {
+	return PyBool_FromLong(Core::App().mediaViewShown() ? 1 : 0);
+}
+
+PyObject *NativeRecentStickers(PyObject *self, PyObject *args) {
+	const char *kind = nullptr;
+	if (!PyArg_ParseTuple(args, "s", &kind)) {
+		return nullptr;
+	}
+	const auto controller = ActiveController();
+	if (!controller) {
+		return Py_BuildValue("s", "[]");
+	}
+	const auto session = &controller->session();
+	auto &stickers = session->data().stickers();
+	const auto which = QString::fromUtf8(kind);
+	auto list = std::vector<not_null<DocumentData*>>();
+	if (which == u"gifs"_q) {
+		for (const auto document : stickers.savedGifs()) {
+			list.push_back(document);
+		}
+	} else {
+		const auto setId = (which == u"faved"_q)
+			? Data::Stickers::FavedSetId
+			: Data::Stickers::CloudRecentSetId;
+		const auto &sets = stickers.sets();
+		const auto i = sets.find(setId);
+		if (i != sets.end()) {
+			for (const auto document : i->second->stickers) {
+				list.push_back(document);
+			}
+		}
+		if (list.empty() && which != u"faved"_q) {
+			for (const auto &[document, index] : stickers.getRecentPack()) {
+				list.push_back(document);
+			}
+		}
+	}
+	if (list.empty()) {
+		const auto gifs = (which == u"gifs"_q);
+		crl::on_main(session, [=] {
+			if (gifs) {
+				session->api().updateSavedGifs();
+			} else {
+				session->api().updateStickers();
+			}
+		});
+	}
+	auto result = QJsonArray();
+	for (const auto document : list) {
+		const auto sticker = document->sticker();
+		result.push_back(QJsonObject{
+			{ u"id"_q, QString::number(document->id) },
+			{ u"size"_q, double(document->size) },
+			{ u"mime"_q, document->mimeString() },
+			{ u"emoji"_q, sticker ? sticker->alt : QString() },
+		});
+	}
+	return Py_BuildValue("s", QJsonDocument(result).toJson(
+		QJsonDocument::Compact).constData());
+}
+
+PyObject *NativeVideoFrame(PyObject *self, PyObject *args) {
+	const char *path = nullptr;
+	const char *frame = nullptr;
+	long long position = 0;
+	if (!PyArg_ParseTuple(args, "sLs", &path, &position, &frame)) {
+		return nullptr;
+	}
+	auto location = Core::FileLocation(QString::fromUtf8(path));
+	auto data = QByteArray();
+	auto reader = std::make_unique<::Media::Clip::internal::FFMpegReaderImplementation>(
+		&location,
+		&data);
+	auto start = crl::time(0);
+	using Mode = ::Media::Clip::internal::ReaderImplementation::Mode;
+	using ReadResult = ::Media::Clip::internal::ReaderImplementation::ReadResult;
+	if (!reader->start(Mode::Inspecting, start)) {
+		return PyBool_FromLong(0);
+	}
+	auto target = crl::time(std::max(position, 0LL));
+	const auto duration = reader->durationMs();
+	if (duration > 0 && target >= duration) {
+		target = std::max(duration - 1, crl::time(0));
+	}
+	if (target > 0 && !reader->inspectAt(target)) {
+		return PyBool_FromLong(0);
+	}
+	auto image = QImage();
+	auto hasAlpha = false;
+	auto index = 0;
+	if (reader->readFramesTill(-1, crl::now()) != ReadResult::Success
+		|| !reader->renderFrame(image, hasAlpha, index, QSize())
+		|| image.isNull()) {
+		return PyBool_FromLong(0);
+	}
+	const auto out = QString::fromUtf8(frame);
+	QDir().mkpath(QFileInfo(out).absolutePath());
+	return PyBool_FromLong(image.save(out, "PNG") ? 1 : 0);
+}
+
+PyObject *NativeStickerSets(PyObject *self, PyObject *args) {
+	auto list = QJsonArray();
+	if (const auto controller = ActiveController()) {
+		const auto &stickers = controller->session().data().stickers();
+		for (const auto setId : stickers.setsOrder()) {
+			const auto i = stickers.sets().find(setId);
+			if (i != stickers.sets().end()) {
+				list.push_back(StickerSetToJson(i->second.get()));
+			}
+		}
+	}
+	return Py_BuildValue("s", QJsonDocument(list).toJson(
+		QJsonDocument::Compact).constData());
+}
+
+PyObject *NativeMediaInfo(PyObject *self, PyObject *args) {
+	const char *path = nullptr;
+	const char *frame = nullptr;
+	if (!PyArg_ParseTuple(args, "ss", &path, &frame)) {
+		return nullptr;
+	}
+	const auto source = QString::fromUtf8(path);
+	const auto target = QString::fromUtf8(frame);
+	if (!QFile::exists(source)) {
+		return Py_BuildValue("s", "{}");
+	}
+	const auto prepared = ::Media::Clip::PrepareForSending(source, QByteArray());
+	auto info = QJsonObject{ { u"mime"_q, prepared.filemime } };
+	using Info = Ui::PreparedFileInformation;
+	if (const auto video = std::get_if<Info::Video>(&prepared.media)) {
+		info.insert(u"type"_q, u"video"_q);
+		info.insert(u"duration_ms"_q, double(video->duration));
+		info.insert(u"width"_q, video->thumbnail.width());
+		info.insert(u"height"_q, video->thumbnail.height());
+		info.insert(u"audio"_q, video->hasAudio);
+		if (!target.isEmpty() && !video->thumbnail.isNull()) {
+			QDir().mkpath(QFileInfo(target).absolutePath());
+			if (video->thumbnail.save(target, "PNG")) {
+				info.insert(u"frame"_q, target);
+			}
+		}
+	} else if (const auto song = std::get_if<Info::Song>(&prepared.media)) {
+		info.insert(u"type"_q, u"audio"_q);
+		info.insert(u"duration_ms"_q, double(song->duration));
+		info.insert(u"title"_q, song->title);
+		info.insert(u"performer"_q, song->performer);
+	} else if (const auto image = std::get_if<Info::Image>(&prepared.media)) {
+		info.insert(u"type"_q, u"image"_q);
+		info.insert(u"width"_q, image->data.width());
+		info.insert(u"height"_q, image->data.height());
+	}
+	return Py_BuildValue("s", QJsonDocument(info).toJson(
+		QJsonDocument::Compact).constData());
+}
+
+PyObject *NativeCurrentTopic(PyObject *self, PyObject *args) {
+	if (const auto controller = ActiveController()) {
+		if (const auto topic = controller->activeChatCurrent().topic()) {
+			return PyLong_FromLongLong(topic->rootId().bare);
+		}
+	}
+	return PyLong_FromLongLong(0);
 }
 
 PyObject *NativeCurrentPeer(PyObject *self, PyObject *args) {
@@ -1793,14 +2266,20 @@ PyObject *NativePeerInfo(PyObject *self, PyObject *args) {
 			: peer->isChat() ? u"chat"_q : u"channel"_q },
 		{ u"name"_q, peer->name() },
 		{ u"username"_q, peer->username() },
+		{ u"about"_q, peer->about() },
+		{ u"blocked"_q, peer->isBlocked() },
 	};
 	if (const auto user = peer->asUser()) {
+		info.insert(u"common_chats"_q, user->commonChatsCount());
 		info.insert(u"phone"_q, user->phone());
 		info.insert(u"bot"_q, user->isBot());
 		info.insert(u"premium"_q, user->isPremium());
 		info.insert(u"verified"_q, user->isVerified());
 		info.insert(u"scam"_q, user->isScam());
+		info.insert(u"fake"_q, user->isFake());
 		info.insert(u"contact"_q, user->isContact());
+		info.insert(u"deleted"_q, user->isInaccessible());
+		info.insert(u"support"_q, user->isSupport());
 		info.insert(u"bare_id"_q, QString::number(peerToUser(peer->id).bare));
 		info.insert(u"access_hash"_q, QString::number(user->accessHash()));
 		info.insert(u"self"_q, user->isSelf());
@@ -1811,8 +2290,19 @@ PyObject *NativePeerInfo(PyObject *self, PyObject *args) {
 		info.insert(u"forum"_q, channel->isForum());
 		info.insert(u"verified"_q, channel->isVerified());
 		info.insert(u"members"_q, channel->membersCount());
+		info.insert(u"creator"_q, channel->amCreator());
+		info.insert(u"left"_q, channel->haveLeft());
+		info.insert(u"forbidden"_q, channel->isForbidden());
+		info.insert(u"scam"_q, channel->isScam());
+		info.insert(u"fake"_q, channel->isFake());
+		info.insert(u"admin"_q, channel->amCreator() || channel->hasAdminRights());
 	} else if (const auto chat = peer->asChat()) {
 		info.insert(u"bare_id"_q, QString::number(peerToChat(peer->id).bare));
+		info.insert(u"members"_q, chat->count);
+		info.insert(u"creator"_q, chat->amCreator());
+		info.insert(u"left"_q, chat->haveLeft());
+		info.insert(u"forbidden"_q, chat->isForbidden());
+		info.insert(u"admin"_q, chat->amCreator() || chat->hasAdminRights());
 	}
 	if (const auto history = peer->owner().historyLoaded(peer->id)) {
 		info.insert(u"muted"_q, history->muted());
@@ -1988,6 +2478,22 @@ private:
 
 using RawRequest = tl::boxed<RawRequestBare>;
 
+[[nodiscard]] base::flat_set<mtpRequestId> &PluginRequests() {
+	static auto result = base::flat_set<mtpRequestId>();
+	return result;
+}
+
+mtpRequestId RememberPluginRequest(mtpRequestId id) {
+	if (id) {
+		auto &list = PluginRequests();
+		if (list.size() > 4096) {
+			list.erase(list.begin(), list.begin() + 2048);
+		}
+		list.emplace(id);
+	}
+	return id;
+}
+
 PyObject *NativeSendRawRequest(PyObject *self, PyObject *args) {
 	const char *encoded = nullptr;
 	const char *callbackId = nullptr;
@@ -2028,7 +2534,7 @@ PyObject *NativeSendRawRequest(PyObject *self, PyObject *args) {
 			{ u"code"_q, error.code() },
 		});
 	}).send();
-	return PyLong_FromLongLong(id);
+	return PyLong_FromLongLong(RememberPluginRequest(id));
 }
 
 PyObject *NativeSendRequest(PyObject *self, PyObject *args) {
@@ -2072,7 +2578,7 @@ PyObject *NativeSendRequest(PyObject *self, PyObject *args) {
 		}).fail([=](const MTP::Error &error) {
 			finish({}, error.type());
 		}).send();
-		return PyLong_FromLongLong(id);
+		return PyLong_FromLongLong(RememberPluginRequest(id));
 	}
 	if (name == u"account_updateStatus"_q || name == u"updateStatus"_q) {
 		const auto offline = params.value(u"offline"_q).toBool();
@@ -2083,7 +2589,7 @@ PyObject *NativeSendRequest(PyObject *self, PyObject *args) {
 		}).fail([=](const MTP::Error &error) {
 			finish({}, error.type());
 		}).send();
-		return PyLong_FromLongLong(id);
+		return PyLong_FromLongLong(RememberPluginRequest(id));
 	}
 	LOG(("Plugins: send_request: unknown request %1").arg(name));
 	return PyLong_FromLongLong(0);
@@ -2113,6 +2619,33 @@ PyObject *NativeViewsDismissSheet(PyObject *self, PyObject *args) {
 		return nullptr;
 	}
 	Extera::Views::DismissSheet(sheetId);
+	return Py_BuildValue("");
+}
+
+PyObject *NativeViewsShowOverlay(PyObject *self, PyObject *args) {
+	const char *payload = nullptr;
+	if (!PyArg_ParseTuple(args, "s", &payload)) {
+		return nullptr;
+	}
+	Extera::Views::ShowOverlay(QString::fromUtf8(payload));
+	return Py_BuildValue("");
+}
+
+PyObject *NativeViewsUpdateOverlay(PyObject *self, PyObject *args) {
+	const char *payload = nullptr;
+	if (!PyArg_ParseTuple(args, "s", &payload)) {
+		return nullptr;
+	}
+	Extera::Views::UpdateOverlay(QString::fromUtf8(payload));
+	return Py_BuildValue("");
+}
+
+PyObject *NativeViewsRemoveOverlay(PyObject *self, PyObject *args) {
+	long long id = 0;
+	if (!PyArg_ParseTuple(args, "L", &id)) {
+		return nullptr;
+	}
+	Extera::Views::RemoveOverlay(id);
 	return Py_BuildValue("");
 }
 
@@ -2177,6 +2710,26 @@ PyMethodDef NativeMethods[] = {
 	{ "settings_changed", NativeSettingsChanged, METH_VARARGS, nullptr },
 	{ "plugins_changed", NativePluginsChanged, METH_VARARGS, nullptr },
 	{ "open_plugin_settings", NativeOpenPluginSettings, METH_VARARGS, nullptr },
+	{ "install_file", NativeInstallFile, METH_VARARGS, nullptr },
+	{ "peer_by_username", NativePeerByUsername, METH_VARARGS, nullptr },
+	{ "current_topic", NativeCurrentTopic, METH_VARARGS, nullptr },
+	{ "media_info", NativeMediaInfo, METH_VARARGS, nullptr },
+	{ "sticker_set", NativeStickerSet, METH_VARARGS, nullptr },
+	{ "sticker_sets", NativeStickerSets, METH_VARARGS, nullptr },
+	{ "recent_stickers", NativeRecentStickers, METH_VARARGS, nullptr },
+	{ "media_view_shown", NativeMediaViewShown, METH_VARARGS, nullptr },
+	{ "audio_play", NativeAudioPlay, METH_VARARGS, nullptr },
+	{ "audio_stop", NativeAudioStop, METH_VARARGS, nullptr },
+	{ "audio_state", NativeAudioState, METH_VARARGS, nullptr },
+	{ "video_frame", NativeVideoFrame, METH_VARARGS, nullptr },
+	{ "views_show_overlay", NativeViewsShowOverlay, METH_VARARGS, nullptr },
+	{ "views_update_overlay", NativeViewsUpdateOverlay, METH_VARARGS, nullptr },
+	{ "views_remove_overlay", NativeViewsRemoveOverlay, METH_VARARGS, nullptr },
+	{ "cancel_request", NativeCancelRequest, METH_VARARGS, nullptr },
+	{ "compose_reply", NativeComposeReply, METH_VARARGS, nullptr },
+	{ "message_info", NativeMessageInfo, METH_VARARGS, nullptr },
+	{ "download_document", NativeDownloadDocument, METH_VARARGS, nullptr },
+	{ "document_state", NativeDocumentState, METH_VARARGS, nullptr },
 	{ "current_peer", NativeCurrentPeer, METH_VARARGS, nullptr },
 	{ "get_selected_account", NativeGetSelectedAccount, METH_VARARGS, nullptr },
 	{ "self_id", NativeSelfId, METH_VARARGS, nullptr },
@@ -2407,12 +2960,19 @@ void VerifyInstalledPlugins() {
 	const auto session = &controller->session();
 	for (const auto &entry : Call(u"list"_q, QJsonObject()).toArray()) {
 		const auto info = entry.toObject();
-		if (info.value(u"trusted"_q).toBool()) {
-			continue;
-		}
+		const auto trusted = info.value(u"trusted"_q).toBool();
 		const auto path = info.value(u"path"_q).toString();
 		Extera::PluginTrust::Verify(session, path, [=](bool ok) {
 			if (!ok) {
+				if (trusted
+					&& Call(u"untrust"_q, QJsonObject{
+						{ u"path"_q, path },
+					}).toBool()) {
+					Instance().listChanges.fire({});
+				}
+				return;
+			}
+			if (trusted) {
 				return;
 			}
 			Call(u"trust"_q, QJsonObject{ { u"path"_q, path } });
@@ -2474,6 +3034,11 @@ void Start() {
 		return;
 	}
 	QDir().mkpath(DataPath() + u"plugins"_q);
+	style::PaletteChanged() | rpl::on_next([] {
+		[[maybe_unused]] const auto ignored = InterceptClientEvent(
+			u"theme_changed"_q,
+			nullptr);
+	}, state.lifetime);
 	RefreshSecrets();
 	[[maybe_unused]] static const auto secretsTimer = [] {
 		const auto timer = new QTimer(QCoreApplication::instance());
@@ -2530,14 +3095,6 @@ void Start() {
 		Call(u"unknown_sources"_q, QJsonObject{ { u"enabled"_q, enabled } });
 		Instance().listChanges.fire({});
 	}, state.lifetime);
-	if (Extera::Bool(u"plugins_dev_server"_q)) {
-		Call(u"dev_server"_q, QJsonObject{ { u"enabled"_q, true } });
-	}
-	Extera::Config::Instance().boolChanges(
-		u"plugins_dev_server"_q
-	) | rpl::on_next([](bool enabled) {
-		Call(u"dev_server"_q, QJsonObject{ { u"enabled"_q, enabled } });
-	}, state.lifetime);
 	StartWatchdog();
 	base::call_delayed(15000, [] {
 		VerifyInstalledPlugins();
@@ -2574,6 +3131,9 @@ QJsonValue Call(const QString &method, const QJsonObject &args) {
 	const auto callStart = crl::now();
 	{
 		auto gil = Gil();
+		Exd::CrashLog::SetPluginContext(
+			method,
+			args.value(u"id"_q).toString());
 		const auto result = PyObject_CallFunction(
 			state.dispatch,
 			"ss",
@@ -2884,6 +3444,7 @@ int ExportAll(const QString &folder) {
 		{ u"pinned"_q, item->isPinned() },
 		{ u"views"_q, item->viewsCount() },
 		{ u"reply_to"_q, double(item->replyToId().bare) },
+		{ u"topic_id"_q, double(item->topicRootId().bare) },
 		{ u"group_id"_q, QString::number(item->groupId().value) },
 		{ u"peer_type"_q, PeerTypeName(peer) },
 		{ u"sender_type"_q, from ? PeerTypeName(from) : QString() },
@@ -2942,6 +3503,22 @@ void QueueEvent(QJsonObject event) {
 		state.pendingEvents.pop_front();
 	}
 	QueueFlush();
+}
+
+void NotifyMessageRemoved(not_null<HistoryItem*> item) {
+	auto &state = Instance();
+	if (!state.started || state.eventInFlight || !HasUiHook(u"messages_deleted"_q)) {
+		return;
+	}
+	QueueEvent(QJsonObject{
+		{ u"type"_q, u"update"_q },
+		{ u"name"_q, u"updateDeleteMessages"_q },
+		{ u"account"_q, 0 },
+		{ u"update"_q, QJsonObject{
+			{ u"id"_q, double(item->id.bare) },
+			{ u"dialog_id"_q, double(DialogId(item->history()->peer)) },
+		} },
+	});
 }
 
 void NotifyNewMessage(not_null<HistoryItem*> item) {
@@ -3040,6 +3617,31 @@ bool InterceptClientEvent(
 	const auto cancelled = Call(u"client_event"_q, args).toBool();
 	state.clientEventInFlight = false;
 	return cancelled;
+}
+
+void FillSendMenuExtra(not_null<Ui::PopupMenu*> menu) {
+	auto &state = Instance();
+	if (!state.started || state.clientEventInFlight || !HasUiHook(u"send_menu"_q)) {
+		return;
+	}
+	state.clientEventInFlight = true;
+	const auto items = Call(u"send_menu"_q, QJsonObject()).toArray();
+	state.clientEventInFlight = false;
+	if (items.isEmpty()) {
+		return;
+	}
+	menu->addSeparator();
+	for (const auto &value : items) {
+		const auto item = value.toObject();
+		const auto id = item.value(u"id"_q).toInt();
+		const auto text = item.value(u"text"_q).toString();
+		if (text.isEmpty()) {
+			continue;
+		}
+		menu->addAction(text, [=] {
+			Call(u"send_menu_click"_q, QJsonObject{ { u"id"_q, id } });
+		});
+	}
 }
 
 void RegisterComposeField(

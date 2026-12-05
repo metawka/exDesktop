@@ -10,9 +10,13 @@ class History;
 class HistoryItem;
 class PeerData;
 
+namespace Ui {
+class PopupMenu;
+} // namespace Ui
+
 namespace Extera::Plugins {
 
-inline constexpr auto kSdkVersion = "1.4.6.2";
+inline constexpr auto kSdkVersion = "1.4.6.5";
 
 enum class SendStrategy {
 	Default,
@@ -67,6 +71,7 @@ QJsonValue SandboxQuery(
 void ClickMenuItem(const QString &id, QJsonObject context);
 
 void NotifyNewMessage(not_null<HistoryItem*> item);
+void NotifyMessageRemoved(not_null<HistoryItem*> item);
 void NotifyAppEvent(const QString &name);
 void NotifyScreen(const QString &screen, int64 dialogId);
 [[nodiscard]] bool InterceptLocalUrl(const QString &url);
@@ -90,6 +95,7 @@ void PlayerMenuClick(int id);
 	const QString &kind,
 	HistoryItem *item,
 	QJsonObject args = QJsonObject());
+void FillSendMenuExtra(not_null<Ui::PopupMenu*> menu);
 
 [[nodiscard]] int64 DialogId(not_null<PeerData*> peer);
 [[nodiscard]] bool IsTrustedSource(not_null<PeerData*> peer);

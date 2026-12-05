@@ -56,10 +56,11 @@ def get_plugin_cache_dir(plugin_id: Optional[str] = None) -> Optional[str]:
 
 
 def get_files_dir() -> Optional[str]:
-    base = get_plugins_dir()
-    if not base:
-        return None
-    return os.path.dirname(base)
+    return get_plugin_dir()
+
+
+def get_plugin_data_dir(plugin_id: Optional[str] = None) -> Optional[str]:
+    return get_plugin_dir(plugin_id)
 
 
 def get_cache_dir() -> Optional[str]:
@@ -100,7 +101,8 @@ def get_documents_dir() -> Optional[str]:
     return _media_dir("plugin_documents")
 
 
-def ensure_dir_exists(path: str) -> str:
+def ensure_dir_exists(dir_path: str = None, **kwargs) -> str:
+    path = kwargs.get("path", dir_path)
     os.makedirs(path, exist_ok=True)
     return path
 
@@ -142,7 +144,8 @@ def list_dir(path: str, recursive: bool = False, include_files: bool = True,
     return sorted(result)
 
 
-def write_file(path: str, content) -> bool:
+def write_file(file_path: str = None, content=None, **kwargs) -> bool:
+    path = kwargs.get("path", file_path)
     try:
         if isinstance(content, (bytes, bytearray)):
             with open(path, "wb") as handle:
@@ -155,7 +158,8 @@ def write_file(path: str, content) -> bool:
         return False
 
 
-def read_file(path: str) -> Optional[str]:
+def read_file(file_path: str = None, **kwargs) -> Optional[str]:
+    path = kwargs.get("path", file_path)
     try:
         with open(path, "r", encoding="utf-8") as handle:
             return handle.read()
@@ -163,7 +167,8 @@ def read_file(path: str) -> Optional[str]:
         return None
 
 
-def delete_file(path: str) -> bool:
+def delete_file(file_path: str = None, **kwargs) -> bool:
+    path = kwargs.get("path", file_path)
     try:
         os.remove(path)
         return True
@@ -171,7 +176,8 @@ def delete_file(path: str) -> bool:
         return False
 
 
-def write_file_bytes(path: str, content: bytes) -> bool:
+def write_file_bytes(file_path: str = None, content: bytes = b"", **kwargs) -> bool:
+    path = kwargs.get("path", file_path)
     try:
         with open(path, "wb") as handle:
             handle.write(bytes(content))
@@ -180,7 +186,8 @@ def write_file_bytes(path: str, content: bytes) -> bool:
         return False
 
 
-def read_file_bytes(path: str) -> Optional[bytes]:
+def read_file_bytes(file_path: str = None, **kwargs) -> Optional[bytes]:
+    path = kwargs.get("path", file_path)
     try:
         with open(path, "rb") as handle:
             return handle.read()

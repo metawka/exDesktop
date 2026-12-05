@@ -88,7 +88,37 @@ class pin_peers:
                 _pinned_peers[key] = value
 
 
+_put_guard = set()
+
+
+def _notify_put(method, value):
+    if value is None:
+        return value
+    key = (method, id(value))
+    if key in _put_guard:
+        return value
+    try:
+        import exd_java
+        if exd_java.has_shim_hooks(MessagesController, method):
+            _put_guard.add(key)
+            try:
+                getattr(MessagesController.getInstance(0), method)(value, False)
+            finally:
+                _put_guard.discard(key)
+    except Exception:
+        pass
+    return value
+
+
 def get_user(user_id):
+    return _notify_put("putUser", _get_user(user_id))
+
+
+def get_chat(chat_id):
+    return _notify_put("putChat", _get_chat(chat_id))
+
+
+def _get_user(user_id):
     pinned = _pinned_peers.get(("user", int(user_id or 0)))
     if pinned is not None:
         return pinned
@@ -106,10 +136,16 @@ def get_user(user_id):
         phone=info.get("phone") or None,
         bot=bool(info.get("bot")),
         premium=bool(info.get("premium")),
+        verified=bool(info.get("verified")),
+        scam=bool(info.get("scam")),
+        fake=bool(info.get("fake")),
+        contact=bool(info.get("contact")),
+        deleted=bool(info.get("deleted")),
+        support=bool(info.get("support")),
         self=bool(info.get("self")))
 
 
-def get_chat(chat_id):
+def _get_chat(chat_id):
     pinned = _pinned_peers.get(("chat", abs(int(chat_id or 0))))
     if pinned is not None:
         return pinned
@@ -123,12 +159,65 @@ def get_chat(chat_id):
             title=info.get("name") or "",
             username=info.get("username") or None,
             megagroup=bool(info.get("megagroup")),
-            broadcast=not info.get("megagroup"))
+            broadcast=not info.get("megagroup"),
+            forum=bool(info.get("forum")),
+            verified=bool(info.get("verified")),
+            scam=bool(info.get("scam")),
+            fake=bool(info.get("fake")),
+            creator=bool(info.get("creator")),
+            left=bool(info.get("left")),
+            participants_count=int(info.get("members") or 0))
     if kind == "chat":
         return TLRPC.TL_chat(
             id=int(info.get("bare_id") or abs(dialog)),
-            title=info.get("name") or "")
+            title=info.get("name") or "",
+            creator=bool(info.get("creator")),
+            left=bool(info.get("left")),
+            participants_count=int(info.get("members") or 0))
     return None
+
+
+def get_user_full(user_id):
+    info = peer_info(user_id)
+    if info.get("type") != "user":
+        return None
+    full = TLRPC.TL_userFull(
+        id=int(info.get("bare_id") or user_id),
+        about=info.get("about") or None,
+        blocked=bool(info.get("blocked")),
+        common_chats_count=int(info.get("common_chats") or 0))
+    full.user = get_user(user_id)
+    return full
+
+
+def get_chat_full(chat_id):
+    dialog = -abs(int(chat_id or 0))
+    info = peer_info(dialog)
+    kind = info.get("type")
+    if kind == "channel":
+        return TLRPC.TL_channelFull(
+            id=int(info.get("bare_id") or abs(dialog)),
+            about=info.get("about") or "",
+            participants_count=int(info.get("members") or 0))
+    if kind == "chat":
+        return TLRPC.TL_chatFull(
+            id=int(info.get("bare_id") or abs(dialog)),
+            about=info.get("about") or "")
+    return None
+
+
+def current_account():
+    try:
+        return int(_extera.get_selected_account() or 0)
+    except Exception:
+        return 0
+
+
+def current_topic():
+    try:
+        return int(_extera.current_topic() or 0)
+    except Exception:
+        return 0
 
 
 class _Instance(metaclass=_compat.LenientMeta):
@@ -165,7 +254,16 @@ class ConnectionsManager(_Instance):
         import client_utils
         return client_utils.send_request(request, delegate)
 
-    def cancelRequest(self, request_id, notify=False):
+    def cancelRequest(self, request_id, notify=False, *args):
+        try:
+            ident = int(request_id or 0)
+        except Exception:
+            return None
+        if ident > 0:
+            try:
+                _extera.cancel_request(ident)
+            except Exception:
+                pass
         return None
 
     def getCurrentTime(self):
@@ -233,6 +331,14 @@ class MessagesController(_Instance):
         return None
 
     def getUserOrChat(self, username):
+        try:
+            dialog = int(_extera.peer_by_username(str(username or "")) or 0)
+        except Exception:
+            dialog = 0
+        if dialog > 0:
+            return get_user(dialog)
+        if dialog < 0:
+            return get_chat(dialog)
         return None
 
     def _send(self, request):
@@ -304,10 +410,14 @@ class MessagesController(_Instance):
         return tl_runtime.ArrayList(_filters())
 
     def getUserFull(self, user_id):
-        return None
+        if isinstance(user_id, tl_runtime.TLObject):
+            user_id = getattr(user_id, "id", 0)
+        return get_user_full(int(user_id or 0))
 
     def getChatFull(self, chat_id):
-        return None
+        if isinstance(chat_id, tl_runtime.TLObject):
+            chat_id = getattr(chat_id, "id", 0)
+        return get_chat_full(int(chat_id or 0))
 
 
 def _dialogs():
@@ -457,7 +567,7 @@ class ChatActivity(_Instance):
         return None
 
     def getCurrentAccount(self):
-        return 0
+        return current_account()
 
     def getMessagesController(self):
         return MessagesController.getInstance(0)
@@ -469,10 +579,10 @@ class ChatActivity(_Instance):
         return UserConfig.getInstance(0)
 
     def getTopicId(self):
-        return 0
+        return current_topic()
 
     def getThreadId(self):
-        return 0
+        return current_topic()
 
     def isInScheduleMode(self):
         return False

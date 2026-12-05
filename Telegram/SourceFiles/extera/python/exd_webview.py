@@ -299,6 +299,30 @@ class WebView(android_views.View):
             if callable(run):
                 run(None)
 
+    def goBack(self):
+        self.evaluateJavascript("history.back()")
+
+    def goForward(self):
+        self.evaluateJavascript("history.forward()")
+
+    def canGoBack(self):
+        return True
+
+    def canGoForward(self):
+        return True
+
+    def stopLoading(self):
+        self.evaluateJavascript("window.stop()")
+
+    def clearCache(self, *args):
+        return None
+
+    def clearHistory(self):
+        return None
+
+    def postUrl(self, url, data=None, *args):
+        self.loadUrl(url)
+
     def reload(self):
         self._refresh(True)
 

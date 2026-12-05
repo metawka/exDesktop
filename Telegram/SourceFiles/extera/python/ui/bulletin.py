@@ -59,3 +59,6 @@ class BulletinHelper:
     def show_file_saved_to_downloads(file_type: str = "DOCUMENT", amount: int = 1,
                                      fragment: Any = None, *args, **kwargs):
         _extera.toast("Saved to downloads")
+
+
+from android_utils import R

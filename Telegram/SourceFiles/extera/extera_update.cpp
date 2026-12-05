@@ -25,7 +25,7 @@ namespace {
 
 constexpr auto kExteraBase = AppVersionStr;
 constexpr auto kExteraBaseNumber = AppVersion;
-constexpr auto kExteraBuild = 3;
+constexpr auto kExteraBuild = 1;
 constexpr auto kExteraSuffix = "";
 constexpr auto kCheckInterval = 6 * 60 * 60 * crl::time(1000);
 constexpr auto kFirstCheckDelay = 10 * crl::time(1000);
@@ -59,19 +59,23 @@ State &Instance() {
 		version = version.mid(1);
 	}
 	auto result = std::vector<int>();
+	auto stable = 1;
 	for (const auto &part : version.split('.')) {
 		auto digits = QString();
-		for (const auto ch : part) {
-			if (!ch.isDigit()) {
+		auto index = 0;
+		for (; index != part.size(); ++index) {
+			if (!part[index].isDigit()) {
 				break;
 			}
-			digits += ch;
+			digits += part[index];
+		}
+		if (index != part.size()) {
+			stable = 0;
 		}
 		result.push_back(digits.toInt());
 	}
-	while (result.size() < 4) {
-		result.push_back(0);
-	}
+	result.resize(4);
+	result.push_back(stable);
 	return result;
 }
 
@@ -79,6 +83,7 @@ State &Instance() {
 	auto result = Parse(QString::fromLatin1(kExteraBase));
 	result.resize(3);
 	result.push_back(kExteraBuild);
+	result.push_back(QByteArray(kExteraSuffix).isEmpty() ? 1 : 0);
 	return result;
 }
 

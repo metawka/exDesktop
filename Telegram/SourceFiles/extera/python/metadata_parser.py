@@ -43,7 +43,7 @@ def _file_key(path: str):
 
 
 def read_source(path: str) -> str:
-    with open(path, "r", encoding="utf-8") as handle:
+    with open(path, "r", encoding="utf-8-sig") as handle:
         return handle.read()
 
 

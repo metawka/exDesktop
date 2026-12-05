@@ -190,6 +190,8 @@ def dispatch_progress(view_id, progress, phase="change"):
 
 def handle_sheet_closed(sheet_id):
     entry = _sheets.pop(sheet_id, None)
+    if entry and entry.get("overlay") is not None:
+        _overlays.pop(entry["overlay"], None)
     if entry and entry.get("dismiss") is not None:
         call_listener(entry["dismiss"], "onDismiss", entry.get("owner"))
     with _lock:
@@ -515,10 +517,17 @@ class LayoutParams:
     WRAP_CONTENT = -2
 
     def __init__(self, width=-2, height=-2, gravity=None):
+        if isinstance(width, LayoutParams):
+            source = width
+            width, height, gravity = source.width, source.height, source.gravity
+            self.weight = getattr(source, "weight", 0.0)
+            self.margins = list(getattr(source, "margins", [0, 0, 0, 0]))
+        else:
+            self.weight = 0.0
+            self.margins = [0, 0, 0, 0]
         self.width = width
         self.height = height
         self.gravity = gravity
-        self.margins = [0, 0, 0, 0]
 
     def setMargins(self, left, top, right, bottom):
         self.margins = [int(left), int(top), int(right), int(bottom)]
@@ -582,6 +591,101 @@ class ViewPropertyAnimator:
         self._tx = None
         self._ty = None
         self._duration = None
+        self._delay = 0
+        self._props = {}
+        self._end = []
+        self._begin = []
+        self._listener = None
+
+    def _prop(self, name, value):
+        self._props[name] = float(value)
+        return self
+
+    def scaleX(self, value):
+        return self._prop("ScaleX", value)
+
+    def scaleY(self, value):
+        return self._prop("ScaleY", value)
+
+    def rotation(self, value):
+        return self._prop("Rotation", value)
+
+    def rotationX(self, value):
+        return self._prop("RotationX", value)
+
+    def rotationY(self, value):
+        return self._prop("RotationY", value)
+
+    def translationZ(self, value):
+        return self._prop("TranslationZ", value)
+
+    def x(self, value):
+        return self._prop("X", value)
+
+    def y(self, value):
+        return self._prop("Y", value)
+
+    def z(self, value):
+        return self._prop("Z", value)
+
+    def scaleXBy(self, value):
+        return self._prop("ScaleX", self._current("ScaleX", 1.0) + float(value))
+
+    def scaleYBy(self, value):
+        return self._prop("ScaleY", self._current("ScaleY", 1.0) + float(value))
+
+    def rotationBy(self, value):
+        return self._prop("Rotation", self._current("Rotation", 0.0) + float(value))
+
+    def alphaBy(self, value):
+        return self.alpha(self._current("Alpha", 1.0) + float(value))
+
+    def translationXBy(self, value):
+        return self.translationX(self._current("TranslationX", 0.0) + float(value))
+
+    def translationYBy(self, value):
+        return self.translationY(self._current("TranslationY", 0.0) + float(value))
+
+    def _current(self, name, default):
+        getter = getattr(self._view, "get" + name, None)
+        try:
+            return float(getter()) if callable(getter) else default
+        except Exception:
+            return default
+
+    def setStartDelay(self, ms):
+        self._delay = max(0, int(ms))
+        return self
+
+    def getStartDelay(self):
+        return self._delay
+
+    def getDuration(self):
+        return self._duration if self._duration is not None else 200
+
+    def setListener(self, listener):
+        self._listener = listener
+        return self
+
+    def setUpdateListener(self, listener):
+        return self
+
+    def withStartAction(self, action):
+        self._begin.append(action)
+        return self
+
+    def withEndAction(self, action):
+        self._end.append(action)
+        return self
+
+    def _call(self, target, name, *args):
+        method = getattr(target, name, None)
+        call = method if callable(method) else getattr(target, "run", None) or target
+        try:
+            call(*args) if callable(call) else None
+        except Exception:
+            import traceback
+            traceback.print_exc()
 
     def alpha(self, value):
         self._alpha = float(value)
@@ -606,13 +710,40 @@ class ViewPropertyAnimator:
         return self
 
     def start(self):
-        self._view._apply({
-            "op": "animate",
-            "alpha": self._alpha,
-            "tx": self._tx,
-            "ty": self._ty,
-            "duration": self._duration if self._duration is not None else 200,
-        })
+        import _extera
+        duration = self._duration if self._duration is not None else 200
+        listener = self._listener
+
+        def run():
+            for action in self._begin:
+                self._call(action, "run")
+            if listener is not None:
+                self._call(listener, "onAnimationStart", self)
+            self._view._apply({
+                "op": "animate",
+                "alpha": self._alpha,
+                "tx": self._tx,
+                "ty": self._ty,
+                "duration": duration,
+            })
+            for name, value in self._props.items():
+                setter = getattr(self._view, "set" + name, None)
+                if callable(setter):
+                    try:
+                        setter(value)
+                    except Exception:
+                        pass
+            if self._end or listener is not None:
+                def finish():
+                    for action in self._end:
+                        self._call(action, "run")
+                    if listener is not None:
+                        self._call(listener, "onAnimationEnd", self)
+                _extera.run_on_main(finish, int(duration))
+        if self._delay:
+            _extera.run_on_main(run, int(self._delay))
+        else:
+            run()
 
     def cancel(self):
         self._view._apply({"op": "animate_cancel"})
@@ -792,6 +923,9 @@ class ViewGroup(View):
             return
         if isinstance(params, int):
             index, params = params, None
+        if not isinstance(child, View):
+            _compat_log("addView: %s is not a view, a placeholder is used" % type(child).__name__)
+            child = View(None)
         if child._parent is not None and child._parent is not self:
             child._parent.removeView(child)
         child._parent = self
@@ -847,7 +981,13 @@ class LinearLayout(ViewGroup):
     VERTICAL = 1
 
     class LayoutParams(LayoutParams):
-        pass
+        def __init__(self, width=-2, height=-2, weight=0.0, *args):
+            LayoutParams.__init__(self, width, height)
+            if not isinstance(width, LayoutParams):
+                try:
+                    self.weight = float(weight or 0.0)
+                except (TypeError, ValueError):
+                    self.weight = 0.0
 
     def __init__(self, context=None):
         ViewGroup.__init__(self, context)
@@ -1101,6 +1241,7 @@ def _params(params):
         "h": int(getattr(params, "height", -2)),
         "gravity": int(gravity) if gravity is not None else None,
         "margins": [int(m) for m in getattr(params, "margins", [0, 0, 0, 0])],
+        "weight": float(getattr(params, "weight", 0.0) or 0.0),
     }
 
 
@@ -1165,10 +1306,85 @@ def _show_sheet(root, style, title=""):
     if native is None:
         return None
     try:
-        native(json.dumps(payload, ensure_ascii=False))
-    except Exception:
+        native(json.dumps(payload, ensure_ascii=False, default=lambda value: None))
+    except Exception as e:
+        _compat_log("sheet failed: %s" % e)
         return None
     return _SheetHandle(sheet_id)
+
+
+def _compat_log(text):
+    try:
+        import _extera
+        _extera.log("views: " + str(text))
+    except Exception:
+        pass
+
+
+_overlays = {}
+
+
+def _overlay_geometry(params):
+    def number(name, default):
+        try:
+            return int(getattr(params, name, default))
+        except Exception:
+            return default
+    return {"x": number("x", 0), "y": number("y", 0), "width": number("width", -2),
+            "height": number("height", -2), "gravity": number("gravity", 0)}
+
+
+def show_overlay(view, params=None):
+    if view is None:
+        return None
+    key = id(view)
+    if key in _overlays:
+        return update_overlay(view, params)
+    with _lock:
+        _ids[0] += 1
+        overlay_id = _ids[0]
+    payload = {"id": overlay_id, "root": _node(view)}
+    payload.update(_overlay_geometry(params))
+    _mark_live(view, overlay_id)
+    native = _native("views_show_overlay")
+    if native is None:
+        return None
+    _overlays[key] = overlay_id
+    _sheets[overlay_id] = {"dismiss": None, "owner": view, "overlay": key}
+    try:
+        native(json.dumps(payload, ensure_ascii=False))
+    except Exception:
+        _overlays.pop(key, None)
+        return None
+    return None
+
+
+def update_overlay(view, params=None):
+    overlay_id = _overlays.get(id(view))
+    if overlay_id is None:
+        return None
+    payload = {"id": overlay_id}
+    payload.update(_overlay_geometry(params))
+    native = _native("views_update_overlay")
+    if native is not None:
+        try:
+            native(json.dumps(payload))
+        except Exception:
+            pass
+    return None
+
+
+def remove_overlay(view):
+    overlay_id = _overlays.pop(id(view), None)
+    if overlay_id is None:
+        return None
+    native = _native("views_remove_overlay")
+    if native is not None:
+        try:
+            native(int(overlay_id))
+        except Exception:
+            pass
+    return None
 
 
 def _mark_live(view, sheet_id):
@@ -1268,8 +1484,12 @@ class BottomSheet(metaclass=_UiClassMeta):
     def setCustomView(self, view, *args):
         self._custom = view
 
+    setContentView = setCustomView
+
     def getCustomView(self):
         return self._custom
+
+    getContentView = getCustomView
 
     def setTitle(self, title, *args):
         self._title = "" if title is None else str(title)

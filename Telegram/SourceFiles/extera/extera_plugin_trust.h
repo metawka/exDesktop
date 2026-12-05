@@ -19,6 +19,14 @@ struct Source {
 [[nodiscard]] DocumentId TrustedEmoji();
 [[nodiscard]] bool IsTrustedChannel(not_null<PeerData*> peer);
 [[nodiscard]] QString Sha256(const QString &path);
+[[nodiscard]] bool KpmValid(
+	const QString &id,
+	const QString &version,
+	const QString &hash,
+	const QString &signature);
+void KpmRemember(const QByteArray &store);
+void KpmCheck(const QString &sha256, Fn<void(bool)> done);
+[[nodiscard]] bool IsKpmSigned(const QString &path);
 void Verify(
 	not_null<Main::Session*> session,
 	const QString &path,

@@ -601,26 +601,121 @@ class MediaDataController(_Singleton):
     TYPE_FEATURED_EMOJIPACKS = 6
     TYPE_PREMIUM_STICKERS = 7
 
-    def getStickerSets(self, *args):
-        return []
+    @staticmethod
+    def _sticker_set(data):
+        if not data:
+            return None
+        from org.telegram.tgnet import TLRPC
+        documents = []
+        for entry in data.get("documents") or ():
+            attributes = exd_java.ArrayList([TLRPC.TL_documentAttributeSticker(alt=str(entry.get("emoji") or ""))])
+            documents.append(TLRPC.TL_document(id=int(entry.get("id") or 0), size=int(entry.get("size") or 0),
+                                               mime_type=str(entry.get("mime") or ""), attributes=attributes))
+        result = TLRPC.TL_messages_stickerSet()
+        result.set = TLRPC.TL_stickerSet(id=int(data.get("id") or 0), access_hash=int(data.get("access_hash") or 0),
+                                         title=str(data.get("title") or ""),
+                                         short_name=str(data.get("short_name") or ""),
+                                         count=int(data.get("count") or 0))
+        result.documents = exd_java.ArrayList(documents)
+        return result
 
-    def getRecentStickers(self, *args):
-        return []
+    @staticmethod
+    def _sticker_key(value):
+        if value is None:
+            return ""
+        if isinstance(value, str):
+            return value
+        if isinstance(value, int):
+            return str(value)
+        name = getattr(value, "short_name", None)
+        if isinstance(name, str) and name:
+            return name
+        ident = getattr(value, "id", None)
+        if ident:
+            return str(int(ident))
+        inner = getattr(value, "set", None)
+        if inner is not None and inner is not value:
+            return MediaDataController._sticker_key(inner)
+        return ""
+
+    def getStickerSets(self, *args):
+        import _extera
+        try:
+            data = json.loads(_extera.sticker_sets() or "[]")
+        except Exception:
+            return exd_java.ArrayList([])
+        return exd_java.ArrayList([s for s in (self._sticker_set(entry) for entry in data) if s is not None])
+
+    def _recent(self, kind):
+        import _extera
+        try:
+            data = json.loads(_extera.recent_stickers(kind) or "[]")
+        except Exception:
+            return exd_java.ArrayList([])
+        wrapper = self._sticker_set({"documents": data})
+        return wrapper.documents if wrapper is not None else exd_java.ArrayList([])
+
+    def getRecentStickers(self, kind=0, *args):
+        try:
+            kind = int(kind)
+        except Exception:
+            kind = 0
+        if kind == 2:
+            return self._recent("faved")
+        if kind == 0:
+            return self._recent("recent")
+        return exd_java.ArrayList([])
+
+    def getRecentStickersNoCopy(self, kind=0, *args):
+        return self.getRecentStickers(kind)
 
     def getRecentGifs(self, *args):
-        return []
+        return self._recent("gifs")
 
-    def getStickerSet(self, *args):
-        return None
+    def getStickerSet(self, value=None, *args):
+        import _extera
+        key = self._sticker_key(value)
+        if not key:
+            return None
+        try:
+            data = json.loads(_extera.sticker_set(key) or "{}")
+        except Exception:
+            return None
+        return self._sticker_set(data)
 
-    def getStickerSetById(self, *args):
-        return None
+    def getStickerSetByName(self, name=None, *args):
+        return self.getStickerSet(name)
+
+    def getStickerSetById(self, ident=None, *args):
+        return self.getStickerSet(str(int(ident or 0))) if ident else None
 
     def getEmojiStatuses(self, *args):
         return []
 
     def getEntities(self, message, *args):
-        return []
+        import exd_java
+        import markdown_utils
+        holder = message if isinstance(message, (list, exd_java.ArrayList)) or hasattr(message, "__setitem__") else None
+        try:
+            source = holder[0] if holder is not None else message
+        except Exception:
+            source = message
+        try:
+            parsed = markdown_utils.parse_markdown(str(source if source is not None else ""))
+        except Exception:
+            return exd_java.ArrayList([])
+        if holder is not None:
+            try:
+                holder[0] = parsed.text
+            except Exception:
+                pass
+        result = []
+        for entity in parsed.entities:
+            try:
+                result.append(entity.to_tlrpc_object())
+            except Exception:
+                pass
+        return exd_java.ArrayList(result)
 
     def loadStickers(self, *args):
         return None
@@ -660,6 +755,64 @@ class MessagesStorage(_Singleton):
 
 class AccountInstance(_Singleton):
     _java_name = "org.telegram.messenger.AccountInstance"
+
+    def _account(self):
+        return int(getattr(self, "_exd_account", 0) or getattr(self, "currentAccount", 0) or 0)
+
+    def _get(self, name):
+        import client_utils
+        return getattr(client_utils, name)(self._account())
+
+    def getCurrentAccount(self):
+        return self._account()
+
+    def getMessagesController(self):
+        return self._get("get_messages_controller")
+
+    def getMessagesStorage(self):
+        return self._get("get_messages_storage")
+
+    def getConnectionsManager(self):
+        return self._get("get_connections_manager")
+
+    def getMediaDataController(self):
+        return self._get("get_media_data_controller")
+
+    def getSendMessagesHelper(self):
+        return self._get("get_send_messages_helper")
+
+    def getUserConfig(self):
+        return self._get("get_user_config")
+
+    def getNotificationCenter(self):
+        return self._get("get_notification_center")
+
+    def getNotificationsController(self):
+        return self._get("get_notifications_controller")
+
+    def getFileLoader(self):
+        return self._get("get_file_loader")
+
+    def getContactsController(self):
+        return self._get("get_contacts_controller")
+
+    def getLocationController(self):
+        return self._get("get_location_controller")
+
+    def getDownloadController(self):
+        return self._get("get_download_controller")
+
+    def getSecretChatHelper(self):
+        return self._get("get_secret_chat_helper")
+
+    def getNotificationsSettings(self):
+        return self._get("get_notifications_settings")
+
+    def getMediaController(self):
+        return self._get("get_media_controller")
+
+    def getLocaleController(self):
+        return self._get("get_locale_controller")
 
 
 class NotificationsController(_Singleton):
@@ -1520,17 +1673,21 @@ class WindowManager(JavaObject):
     _java_name = "android.view.WindowManager"
     LayoutParams = _WindowLayoutParams
 
-    def addView(self, *args):
-        return None
+    def addView(self, view=None, params=None, *args):
+        import android_views
+        return android_views.show_overlay(view, params if params is not None else getattr(view, "_layout_params", None))
 
-    def removeView(self, *args):
-        return None
+    def removeView(self, view=None, *args):
+        import android_views
+        return android_views.remove_overlay(view)
 
-    def removeViewImmediate(self, *args):
-        return None
+    def removeViewImmediate(self, view=None, *args):
+        import android_views
+        return android_views.remove_overlay(view)
 
-    def updateViewLayout(self, *args):
-        return None
+    def updateViewLayout(self, view=None, params=None, *args):
+        import android_views
+        return android_views.update_overlay(view, params)
 
 
 class KeyEvent(JavaObject):
@@ -2324,7 +2481,6 @@ class ItemOptions(JavaObject):
 
 class PhotoViewer(JavaObject):
     _java_name = "org.telegram.ui.PhotoViewer"
-    _exd_stub = True
     _instance = None
 
     @staticmethod
@@ -2334,10 +2490,21 @@ class PhotoViewer(JavaObject):
         return PhotoViewer._instance
 
     @staticmethod
+    def _shown():
+        import _extera
+        try:
+            return bool(_extera.media_view_shown())
+        except Exception:
+            return False
+
+    @staticmethod
     def hasInstance():
-        return False
+        return PhotoViewer._shown()
 
     def isVisible(self):
+        return self._shown()
+
+    def isOpenedFullScreenVideo(self):
         return False
 
 

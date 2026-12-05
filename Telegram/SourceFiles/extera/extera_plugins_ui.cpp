@@ -33,6 +33,7 @@
 #include "history/history.h"
 #include "history/history_item.h"
 #include "lang/lang_keys.h"
+#include "lang/lang_instance.h"
 #include "settings/settings_common.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/boxes/single_choice_box.h"
@@ -73,6 +74,7 @@
 #include "styles/style_info.h"
 
 #include <QtCore/QJsonArray>
+#include <QtCore/QJsonDocument>
 #include <QtCore/QFile>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
@@ -82,6 +84,9 @@
 #include <QtCore/QDir>
 #include <QtCore/QRegularExpression>
 #include <QtCore/QCryptographicHash>
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkReply>
+#include <QtNetwork/QNetworkRequest>
 #include <QtCore/QJsonObject>
 
 namespace Extera::Plugins {
@@ -598,6 +603,24 @@ void FillJournal(
 	Ui::AddDividerText(container, tr::lng_exd_plugin_journal_about());
 }
 
+[[nodiscard]] QString PermKeyTitle(const QString &key) {
+	return (key == u"messages.read"_q)
+		? tr::lng_exd_perm_key_messages_read(tr::now)
+		: (key == u"messages.send"_q)
+		? tr::lng_exd_perm_key_messages_send(tr::now)
+		: (key == u"network"_q)
+		? tr::lng_exd_perm_key_network(tr::now)
+		: (key == u"files"_q)
+		? tr::lng_exd_perm_key_files(tr::now)
+		: (key == u"intents"_q)
+		? tr::lng_exd_perm_key_intents(tr::now)
+		: (key == u"settings"_q)
+		? tr::lng_exd_perm_key_settings(tr::now)
+		: (key == u"hooks"_q)
+		? tr::lng_exd_perm_key_hooks(tr::now)
+		: tr::lng_exd_perm_key_native(tr::now);
+}
+
 void FillPermissions(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller,
@@ -606,14 +629,7 @@ void FillPermissions(
 	const auto permissions = PluginPermissions(id);
 	Ui::AddSkip(container);
 	Ui::AddSubsectionTitle(container, tr::lng_exd_plugin_permissions());
-	auto internet = true;
 	auto extra = std::map<QString, QString>();
-	for (const auto &entry : permissions.value(u"net"_q).toArray()) {
-		const auto item = entry.toObject();
-		if (item.value(u"key"_q).toString() == u"*"_q) {
-			internet = (item.value(u"rule"_q).toString() != u"deny"_q);
-		}
-	}
 	for (const auto &entry : permissions.value(u"extra"_q).toArray()) {
 		const auto item = entry.toObject();
 		extra[item.value(u"key"_q).toString()]
@@ -622,56 +638,121 @@ void FillPermissions(
 	const auto setExtra = [=](const QString &key, const QString &value) {
 		SandboxQuery(u"set_rule"_q, id, u"extra"_q, key + '=' + value);
 	};
-	AddPermissionToggle(
-		container,
-		tr::lng_exd_plugin_perm_internet(),
-		internet,
-		[=](bool enabled) {
-			SandboxQuery(
-				u"set_rule"_q,
-				id,
-				u"net"_q,
-				enabled ? u"*="_q : u"*=deny"_q);
-		});
-	const auto level = Extera::Int(u"plugins_guard_level"_q);
-	const auto addDenyToggle = [&](
-			rpl::producer<QString> title,
-			const QString &key) {
-		AddPermissionToggle(
-			container,
-			std::move(title),
-			extra[key] != u"deny"_q,
-			[=](bool enabled) {
-				setExtra(key, enabled ? QString() : u"deny"_q);
-			});
+	const auto info = SandboxQuery(u"perm_info"_q, id).toObject();
+	const auto pluginLevel = std::clamp(info.value(u"level"_q).toInt(1), 0, 2);
+	const auto levelTitle = [](int value) {
+		return (value == 0)
+			? tr::lng_exd_perm_level_isolated(tr::now)
+			: (value == 2)
+			? tr::lng_exd_perm_level_trusted(tr::now)
+			: tr::lng_exd_perm_level_gated(tr::now);
 	};
-	addDenyToggle(tr::lng_exd_plugin_perm_files_read(), u"files_read"_q);
-	addDenyToggle(tr::lng_exd_plugin_perm_files_write(), u"files_write"_q);
-	addDenyToggle(tr::lng_exd_plugin_perm_msg_send(), u"msg_send"_q);
-	addDenyToggle(tr::lng_exd_plugin_perm_msg_edit(), u"msg_edit"_q);
-	addDenyToggle(tr::lng_exd_plugin_perm_msg_delete(), u"msg_delete"_q);
-	const auto addLevelToggle = [&](
-			rpl::producer<QString> title,
-			const QString &key,
-			int minimum) {
-		if (level < minimum) {
+	const auto levelButton = Settings::AddButtonWithLabel(
+		container,
+		tr::lng_exd_perm_level_title(),
+		rpl::single(levelTitle(pluginLevel)),
+		st::settingsButtonNoIcon);
+	levelButton->setClickedCallback([=] {
+		PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
+			SingleChoiceBox(box, {
+				.title = tr::lng_exd_perm_level_title(),
+				.options = {
+					tr::lng_exd_perm_level_isolated(tr::now),
+					tr::lng_exd_perm_level_gated(tr::now),
+					tr::lng_exd_perm_level_trusted(tr::now),
+				},
+				.initialSelection = pluginLevel,
+				.callback = [=](int index) {
+					SandboxQuery(
+						u"set_plugin_level"_q,
+						id,
+						QString::number(index));
+					Call(u"reload"_q, QJsonObject{ { u"id"_q, id } });
+					crl::on_main(container, refresh);
+				},
+			});
+			box->addRow(
+				object_ptr<Ui::FlatLabel>(
+					box,
+					rpl::single(tr::lng_exd_perm_level_isolated(tr::now)
+						+ u": "_q
+						+ tr::lng_exd_perm_level_isolated_about(tr::now)
+						+ u"\n"_q
+						+ tr::lng_exd_perm_level_gated(tr::now)
+						+ u": "_q
+						+ tr::lng_exd_perm_level_gated_about(tr::now)
+						+ u"\n"_q
+						+ tr::lng_exd_perm_level_trusted(tr::now)
+						+ u": "_q
+						+ tr::lng_exd_perm_level_trusted_about(tr::now)),
+					st::exteraAbout),
+				st::boxRowPadding);
+		}));
+	});
+	const auto legacy = [](const QString &key) {
+		return (key == u"messages.send"_q)
+			? QStringList{ u"msg_send"_q, u"msg_edit"_q, u"msg_delete"_q }
+			: (key == u"files"_q)
+			? QStringList{ u"files_read"_q, u"files_write"_q }
+			: (key == u"intents"_q)
+			? QStringList{ u"links"_q }
+			: QStringList();
+	};
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container, tr::lng_exd_perm_keys_title());
+	for (const auto &entry : info.value(u"perms"_q).toArray()) {
+		const auto item = entry.toObject();
+		const auto key = item.value(u"key"_q).toString();
+		const auto state = item.value(u"state"_q).toString();
+		if (pluginLevel != 1 || key == u"native"_q) {
 			Settings::AddButtonWithLabel(
 				container,
-				std::move(title),
-				tr::lng_exd_plugin_perm_level_locked(),
+				rpl::single(PermKeyTitle(key)),
+				((pluginLevel == 1)
+					? tr::lng_exd_perm_trusted_only()
+					: (state == u"allow"_q)
+					? tr::lng_exd_plugin_perm_allowed()
+					: tr::lng_exd_plugin_perm_denied()),
 				st::settingsButtonNoIcon);
-			return;
+			continue;
 		}
 		AddPermissionToggle(
 			container,
-			std::move(title),
-			extra[key] == u"allow"_q,
+			rpl::single(PermKeyTitle(key)),
+			(state == u"allow"_q),
 			[=](bool enabled) {
-				setExtra(key, enabled ? u"allow"_q : u"deny"_q);
+				setExtra(u"p:"_q + key, enabled ? u"allow"_q : u"deny"_q);
+				if (enabled) {
+					for (const auto &old : legacy(key)) {
+						setExtra(old, QString());
+					}
+					if (key == u"network"_q) {
+						SandboxQuery(u"set_rule"_q, id, u"net"_q, u"*="_q);
+					}
+				}
+				Call(u"reload"_q, QJsonObject{ { u"id"_q, id } });
 			});
-	};
-	addLevelToggle(tr::lng_exd_plugin_perm_process(), u"process"_q, 1);
-	addLevelToggle(tr::lng_exd_plugin_perm_native(), u"native"_q, 2);
+	}
+	Ui::AddSkip(container);
+	Ui::AddDividerText(container, tr::lng_exd_perm_keys_about());
+	Ui::AddSkip(container);
+	Ui::AddSubsectionTitle(container, tr::lng_exd_perm_extra_title());
+	const auto level = Extera::Int(u"plugins_guard_level"_q);
+	if (level < 1) {
+		Settings::AddButtonWithLabel(
+			container,
+			tr::lng_exd_plugin_perm_process(),
+			tr::lng_exd_plugin_perm_level_locked(),
+			st::settingsButtonNoIcon);
+	} else {
+		AddPermissionToggle(
+			container,
+			tr::lng_exd_plugin_perm_process(),
+			extra[u"process"_q] == u"allow"_q,
+			[=](bool enabled) {
+				setExtra(u"process"_q, enabled ? u"allow"_q : u"deny"_q);
+			});
+	}
 	AddPermissionToggle(
 		container,
 		tr::lng_exd_plugin_perm_clipboard(),
@@ -685,13 +766,6 @@ void FillPermissions(
 		extra[u"notify"_q] != u"deny"_q,
 		[=](bool enabled) {
 			setExtra(u"notify"_q, enabled ? QString() : u"deny"_q);
-		});
-	AddPermissionToggle(
-		container,
-		tr::lng_exd_plugin_perm_links(),
-		extra[u"links"_q] == u"allow"_q,
-		[=](bool enabled) {
-			setExtra(u"links"_q, enabled ? u"allow"_q : QString());
 		});
 	const auto revoke = [=](QString kind, QString key, QString target) {
 		PwShowBox(controller, Ui::MakeConfirmBox({
@@ -817,22 +891,46 @@ void SharePluginFile(
 	}));
 }
 
+void OpenCodeInEditor(const QString &name, const QString &code) {
+	auto safe = name;
+	safe.replace(QRegularExpression(u"[^A-Za-z0-9_\\-]+"_q), u"_"_q);
+	const auto folder = QDir::tempPath() + u"/exd_code"_q;
+	QDir().mkpath(folder);
+	const auto target = folder + u"/"_q + (safe.isEmpty() ? u"plugin"_q : safe) + u".txt"_q;
+	auto file = QFile(target);
+	if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		return;
+	}
+	file.write(code.toUtf8());
+	file.close();
+	File::Launch(target);
+}
+
 void ShowPluginCode(
 		not_null<Window::SessionController*> controller,
 		const QString &name,
 		const QString &path) {
-	auto file = QFile(path);
-	if (!file.open(QIODevice::ReadOnly)) {
-		controller->showToast(tr::lng_extera_plugins_bad_file(tr::now));
-		return;
+	auto code = Call(u"source"_q, QJsonObject{
+		{ u"path"_q, path },
+	}).toString();
+	if (code.isEmpty()) {
+		auto file = QFile(path);
+		if (!file.open(QIODevice::ReadOnly)) {
+			controller->showToast(tr::lng_extera_plugins_bad_file(tr::now));
+			return;
+		}
+		code = QString::fromUtf8(file.readAll());
 	}
-	const auto code = QString::fromUtf8(file.readAll());
 	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(rpl::single(name));
 		box->setWidth(st::exteraPluginCodeWidth);
+		constexpr auto kHighlightLimit = 30000;
 		auto text = TextWithEntities{ code };
-		text.entities.push_back(
-			EntityInText(EntityType::Pre, 0, code.size(), u"python"_q));
+		text.entities.push_back(EntityInText(
+			EntityType::Pre,
+			0,
+			code.size(),
+			(code.size() > kHighlightLimit) ? QString() : u"python"_q));
 		const auto label = box->addRow(
 			object_ptr<Ui::FlatLabel>(box, st::exteraPluginCode));
 		label->setMarkedText(text);
@@ -840,6 +938,9 @@ void ShowPluginCode(
 		box->addButton(tr::lng_extera_plugins_copy_code(), [=] {
 			QGuiApplication::clipboard()->setText(code);
 			controller->showToast(tr::lng_text_copied(tr::now));
+		});
+		box->addLeftButton(tr::lng_exd_plugin_code_open(), [=] {
+			OpenCodeInEditor(name, code);
 		});
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
@@ -1516,7 +1617,7 @@ void FillPluginsList(
 				if (suggested) {
 					raw->addAction(tr::lng_exd_plugin_port(tr::now), [=] {
 						Exd::PluginPorter::Start(controller, path);
-					}, &st::menuIconTranslate);
+					}, &st::exdMenuIconAi);
 				}
 				if (developer) {
 					raw->addAction(tr::lng_exd_plugin_reload(tr::now), [=] {
@@ -1635,6 +1736,17 @@ struct Threat {
 		}
 	};
 	using Level = ThreatLevel;
+	add(
+		u"unsupported"_q,
+		Level::Other,
+		st::exteraThreatCode,
+		st::exteraChipCode,
+		tr::lng_exd_threat_chip_android(tr::now),
+		tr::lng_exd_threat_unsupported(tr::now),
+		tr::lng_exd_threat_unsupported_about(
+			tr::now,
+			lt_list,
+			capabilities.value(u"unsupported"_q).toVariant().toStringList().mid(0, 12).join(u", "_q)));
 	add(
 		u"native"_q,
 		Level::Danger,
@@ -2274,6 +2386,113 @@ void AddThreatsSummary(
 			ShowThreatsBox(strong, path, threats);
 		}
 	});
+}
+
+struct ConsentState {
+	QStringList shown;
+	base::flat_set<QString> granted;
+};
+
+[[nodiscard]] std::shared_ptr<ConsentState> AddConsentCard(
+		not_null<Ui::VerticalLayout*> container,
+		const QJsonObject &meta) {
+	static const auto keys = std::array{
+		u"messages.read"_q,
+		u"messages.send"_q,
+		u"network"_q,
+		u"files"_q,
+		u"intents"_q,
+		u"settings"_q,
+		u"hooks"_q,
+		u"native"_q,
+	};
+	auto state = std::make_shared<ConsentState>();
+	const auto capabilities = meta.value(u"capabilities"_q).toObject();
+	auto declared = base::flat_set<QString>();
+	for (const auto &value : meta.value(u"permissions"_q).toArray()) {
+		declared.emplace(value.toString());
+	}
+	for (const auto &key : keys) {
+		if (declared.contains(key) || capabilities.contains(key)) {
+			state->shown.push_back(key);
+		}
+	}
+	if (state->shown.isEmpty()) {
+		return state;
+	}
+	const auto card = AddCardTo(container);
+	const auto padding = st::exteraInstallCardPadding;
+	card->add(
+		object_ptr<Ui::FlatLabel>(
+			card,
+			tr::lng_exd_install_perms_title(),
+			st::exteraThreatTitle),
+		QMargins(padding.left(), padding.left(), padding.left(), 4));
+	for (const auto &key : state->shown) {
+		const auto locked = (key == u"native"_q);
+		const auto on = declared.contains(key) && !locked;
+		if (on) {
+			state->granted.emplace(key);
+		}
+		static const auto groupedButton = [] {
+			auto result = st::settingsButtonNoIcon;
+			result.textBg = st::transparent;
+			result.textBgOver = st::transparent;
+			return result;
+		}();
+		const auto grouped = style::Md3Grouped();
+		const auto group = card->add(object_ptr<Ui::VerticalLayout>(card));
+		const auto button = group->add(object_ptr<Ui::SettingsButton>(
+			group,
+			rpl::single(PermKeyTitle(key)),
+			grouped ? groupedButton : st::settingsButtonNoIcon));
+		button->toggleOn(rpl::single(on));
+		if (locked) {
+			button->setDisabled(true);
+		}
+		button->toggledValue() | rpl::on_next([=](bool value) {
+			if (value) {
+				state->granted.emplace(key);
+			} else {
+				state->granted.remove(key);
+			}
+		}, button->lifetime());
+		auto evidence = QStringList();
+		for (const auto &item : capabilities.value(key).toArray()) {
+			if (evidence.size() < 3) {
+				evidence.push_back(item.toString());
+			}
+		}
+		const auto about = locked
+			? tr::lng_exd_install_perms_native_locked(tr::now)
+			: !evidence.isEmpty()
+			? tr::lng_exd_install_perms_found(
+				tr::now,
+				lt_list,
+				evidence.join(u", "_q))
+			: tr::lng_exd_install_perms_declared(tr::now);
+		const auto label = group->add(
+			object_ptr<Ui::FlatLabel>(
+				group,
+				rpl::single(about),
+				st::exteraAbout),
+			QMargins(
+				st::settingsButtonNoIcon.padding.left(),
+				0,
+				padding.left() + (grouped ? st::settingsButtonNoIcon.padding.left() : 0),
+				grouped ? 12 : 6));
+		label->setSelectable(true);
+		if (grouped) {
+			Ui::SetupGroupedRowBackground(group);
+		}
+	}
+	card->add(
+		object_ptr<Ui::FlatLabel>(
+			card,
+			tr::lng_exd_install_perms_about(),
+			st::exteraAbout),
+		QMargins(padding.left(), 4, padding.left(), padding.left()));
+	return state;
 }
 
 void AddDescription(
@@ -3214,6 +3433,7 @@ void ShowInstallBoxResolved(
 			path,
 			CollectThreats(meta.value(u"capabilities"_q).toObject()),
 			right);
+		const auto consent = AddConsentCard(right, meta);
 		const auto guardMode = Exd::PluginGuard::Mode();
 		const auto guardBox = (guardMode == 2)
 			? nullptr
@@ -3387,8 +3607,14 @@ void ShowInstallBoxResolved(
 				return;
 			}
 			const auto name = meta.value(u"name"_q).toString();
+			auto granted = QJsonArray();
+			for (const auto &key : consent->granted) {
+				granted.push_back(key);
+			}
 			const auto info = Call(u"install"_q, QJsonObject{
 				{ u"path"_q, path },
+				{ u"granted"_q, granted },
+				{ u"shown"_q, QJsonArray::fromStringList(consent->shown) },
 			}).toObject();
 			const auto window = controller;
 			const auto updated = exists;
@@ -5159,17 +5385,25 @@ void ShowPermissionAlert(
 		Fn<void(QJsonValue)> answer) {
 	const auto extra = data.value(u"exd"_q).toObject();
 	const auto kind = extra.value(u"kind"_q).toString();
-	const auto net = (kind == u"net"_q) || (kind == u"udp"_q);
+	const auto net = (kind == u"net"_q)
+		|| (kind == u"lan"_q)
+		|| (kind == u"udp"_q);
 	const auto leak = (kind == u"leak"_q);
 	const auto process = (kind == u"process"_q);
-	const auto system = process || (kind == u"native"_q);
+	const auto perm = (kind == u"perm"_q);
+	const auto system = process || perm || (kind == u"native"_q);
 	const auto plugin = extra.value(u"plugin"_q).toString();
 	const auto target = extra.value(u"target"_q).toString();
 	const auto leakCategory = target.section('|', 0, 0);
 	const auto leakTarget = target.section('|', 1);
+	const auto full = data.value(u"message"_q).toString();
+	const auto separator = full.indexOf(QChar(0x1F));
+	const auto code = (separator >= 0) ? full.mid(separator + 1) : QString();
 	const auto message = leak
 		? tr::lng_exd_perm_leak_text(tr::now, lt_target, leakTarget)
-		: data.value(u"message"_q).toString();
+		: (separator >= 0)
+		? full.left(separator)
+		: full;
 	auto meta = QJsonObject();
 	for (const auto &entry : Call(u"list"_q).toArray()) {
 		const auto info = entry.toObject();
@@ -5194,7 +5428,9 @@ void ShowPermissionAlert(
 	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
 		AddPortHeader(box, controller, meta);
 		const auto color = [=] {
-			return (leak || system)
+			return perm
+				? st::windowActiveTextFg->c
+				: (leak || system)
 				? st::attentionButtonFg->c
 				: net
 				? st::windowActiveTextFg->c
@@ -5206,10 +5442,14 @@ void ShowPermissionAlert(
 				? tr::lng_exd_perm_request_leak(tr::now)
 				: process
 				? tr::lng_exd_perm_request_process(tr::now)
+				: perm
+				? tr::lng_exd_perm_request_perm(tr::now)
 				: system
 				? tr::lng_exd_perm_request_native(tr::now)
 				: (kind == u"udp"_q)
 				? tr::lng_exd_perm_request_udp(tr::now)
+				: (kind == u"net"_q)
+				? tr::lng_exd_perm_request_net(tr::now)
 				: net
 				? tr::lng_exd_perm_request_lan(tr::now)
 				: tr::lng_exd_perm_request_files(tr::now),
@@ -5223,8 +5463,12 @@ void ShowPermissionAlert(
 				? LeakCategoryTitle(leakCategory)
 				: process
 				? tr::lng_exd_plugin_perm_process(tr::now)
+				: perm
+				? PermKeyTitle(target)
 				: system
 				? tr::lng_exd_plugin_perm_native(tr::now)
+				: (kind == u"net"_q)
+				? tr::lng_exd_perm_domain(tr::now)
 				: net
 				? tr::lng_exd_perm_device(tr::now)
 				: tr::lng_exd_perm_folder(tr::now),
@@ -5232,17 +5476,59 @@ void ShowPermissionAlert(
 				? tr::lng_exd_perm_leak_chip(tr::now)
 				: tr::lng_exd_perm_chip(tr::now),
 			color(),
-			system
-				? QStringList{ message }
+			perm
+				? QStringList{ target }
+				: system
+				? QStringList{ tr::lng_exd_perm_request_system_short(tr::now) }
 				: QStringList{
 				leak
 					? leakTarget
 					: net
 					? (target.startsWith(u"udp:"_q) ? target.mid(4) : target)
 					: QDir::toNativeSeparators(target),
-				message,
 			});
 		Ui::AddSkip(card, 8);
+		const auto details = AddCard(box);
+		details->add(object_ptr<Ui::RpWidget>(details));
+		details->add(
+			object_ptr<Ui::FlatLabel>(
+				details,
+				tr::lng_exd_perm_details_title(),
+				st::exteraThreatTitle),
+			QMargins(
+				st::exteraInstallCardPadding.left(),
+				st::exteraInstallCardPadding.left(),
+				st::exteraInstallCardPadding.left(),
+				0));
+		const auto what = details->add(
+			object_ptr<Ui::FlatLabel>(
+				details,
+				rpl::single(message),
+				st::boxLabel),
+			QMargins(
+				st::exteraInstallCardPadding.left(),
+				6,
+				st::exteraInstallCardPadding.left(),
+				code.isEmpty() ? st::exteraInstallCardPadding.left() : 0));
+		what->setSelectable(true);
+		if (!code.isEmpty()) {
+			const auto shown = tr::lng_exd_perm_details_code(tr::now)
+				+ u"\n"_q
+				+ code;
+			auto text = TextWithEntities{ shown };
+			const auto offset = shown.size() - code.size();
+			text.entities.push_back(
+				EntityInText(EntityType::Pre, offset, code.size(), u"python"_q));
+			const auto block = details->add(
+				object_ptr<Ui::FlatLabel>(details, st::exteraPluginCode),
+				QMargins(
+					st::exteraInstallCardPadding.left(),
+					8,
+					st::exteraInstallCardPadding.left(),
+					st::exteraInstallCardPadding.left()));
+			block->setMarkedText(text);
+			block->setSelectable(true);
+		}
 		box->addRow(
 			object_ptr<Ui::FlatLabel>(
 				box,
@@ -5250,17 +5536,68 @@ void ShowPermissionAlert(
 				st::exteraInstallVersion),
 			st::exteraInstallVersionPadding,
 			style::al_top);
-		for (auto i = 0; i != int(ordered.size()); ++i) {
-			const auto which = ordered[i].first;
-			AddPortButton(
-				box,
-				rpl::single(ordered[i].second),
-				(i == 0),
-				(i + 1 == int(ordered.size()))
-			)->setClickedCallback([=] {
-				answer(which);
+		if (ordered.size() == 3) {
+			const auto primary = box->addRow(
+				object_ptr<Ui::RoundButton>(
+					box,
+					rpl::single(ordered[0].second),
+					st::exteraPermPrimary),
+				st::exteraInstallButtonMargin);
+			primary->setFullRadius(true);
+			primary->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
+			const auto first = ordered[0].first;
+			primary->setClickedCallback([=] {
+				answer(first);
 				box->closeBox();
 			});
+			const auto row = box->addRow(
+				object_ptr<Ui::FixedHeightWidget>(
+					box,
+					st::exteraPermSecondary.height),
+				QMargins(
+					st::exteraInstallButtonMargin.left(),
+					st::exteraPermButtonsGap,
+					st::exteraInstallButtonMargin.right(),
+					st::exteraInstallCancelMargin.bottom()));
+			auto halves = std::vector<not_null<Ui::RoundButton*>>();
+			for (auto i = 1; i != 3; ++i) {
+				const auto which = ordered[i].first;
+				const auto button = Ui::CreateChild<Ui::RoundButton>(
+					row,
+					rpl::single(ordered[i].second),
+					st::exteraPermSecondary);
+				button->setFullRadius(true);
+				button->setTextTransform(
+					Ui::RoundButtonTextTransform::NoTransform);
+				button->setClickedCallback([=] {
+					answer(which);
+					box->closeBox();
+				});
+				halves.push_back(button);
+			}
+			box->widthValue() | rpl::on_next([=](int width) {
+				const auto margin = st::exteraInstallButtonMargin;
+				const auto full = width - margin.left() - margin.right();
+				primary->setFullWidth(full);
+				const auto half = (full - st::exteraPermButtonsGap) / 2;
+				halves[0]->setFullWidth(half);
+				halves[1]->setFullWidth(full - half - st::exteraPermButtonsGap);
+				halves[0]->moveToLeft(0, 0);
+				halves[1]->moveToLeft(half + st::exteraPermButtonsGap, 0);
+			}, row->lifetime());
+		} else {
+			for (auto i = 0; i != int(ordered.size()); ++i) {
+				const auto which = ordered[i].first;
+				AddPortButton(
+					box,
+					rpl::single(ordered[i].second),
+					(i == 0),
+					(i + 1 == int(ordered.size()))
+				)->setClickedCallback([=] {
+					answer(which);
+					box->closeBox();
+				});
+			}
 		}
 		box->boxClosing() | rpl::on_next([=] {
 			answer(u"dismiss"_q);
@@ -5327,6 +5664,7 @@ struct PwState {
 	QString selected;
 	int page = 0;
 	bool engineOpen = false;
+	bool catalogOpen = false;
 	rpl::event_stream<> changes;
 };
 
@@ -5340,6 +5678,30 @@ struct PwState {
 
 [[nodiscard]] int Px(int value) {
 	return style::ConvertScale(value);
+}
+
+[[nodiscard]] QColor PwGroupFill(bool over) {
+	return PwMix(st::boxBg->c, st::windowFg->c, over ? 0.09 : 0.055);
+}
+
+[[nodiscard]] QPainterPath PwGroupPath(QRectF r, bool first, bool last) {
+	const auto t = first ? float64(Px(18)) : float64(Px(4));
+	const auto b = last ? float64(Px(18)) : float64(Px(4));
+	auto path = QPainterPath();
+	path.moveTo(r.left() + t, r.top());
+	path.lineTo(r.right() - t, r.top());
+	path.arcTo(QRectF(r.right() - 2 * t, r.top(), 2 * t, 2 * t), 90, -90);
+	path.lineTo(r.right(), r.bottom() - b);
+	path.arcTo(
+		QRectF(r.right() - 2 * b, r.bottom() - 2 * b, 2 * b, 2 * b),
+		0,
+		-90);
+	path.lineTo(r.left() + b, r.bottom());
+	path.arcTo(QRectF(r.left(), r.bottom() - 2 * b, 2 * b, 2 * b), 270, -90);
+	path.lineTo(r.left(), r.top() + t);
+	path.arcTo(QRectF(r.left(), r.top(), 2 * t, 2 * t), 180, -90);
+	path.closeSubpath();
+	return path;
 }
 
 [[nodiscard]] std::vector<PwEntry> PwLoad() {
@@ -5581,29 +5943,8 @@ private:
 		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		const auto active = _active();
-		const auto r = QRectF(this->rect());
-		const auto t = _first ? float64(Px(16)) : float64(Px(4));
-		const auto b = _last ? float64(Px(16)) : float64(Px(4));
-		auto path = QPainterPath();
-		path.moveTo(r.left() + t, r.top());
-		path.lineTo(r.right() - t, r.top());
-		path.arcTo(QRectF(r.right() - 2 * t, r.top(), 2 * t, 2 * t), 90, -90);
-		path.lineTo(r.right(), r.bottom() - b);
-		path.arcTo(
-			QRectF(r.right() - 2 * b, r.bottom() - 2 * b, 2 * b, 2 * b),
-			0,
-			-90);
-		path.lineTo(r.left() + b, r.bottom());
-		path.arcTo(
-			QRectF(r.left(), r.bottom() - 2 * b, 2 * b, 2 * b),
-			270,
-			-90);
-		path.lineTo(r.left(), r.top() + t);
-		path.arcTo(QRectF(r.left(), r.top(), 2 * t, 2 * t), 180, -90);
-		path.closeSubpath();
-		p.fillPath(path, (isOver() && !active)
-			? PwSurface(0.09)
-			: PwSurface(0.05));
+		const auto path = PwGroupPath(QRectF(this->rect()), _first, _last);
+		p.fillPath(path, PwGroupFill(isOver() && !active));
 		if (active) {
 			auto bg = st::windowActiveTextFg->c;
 			bg.setAlphaF(0.16);
@@ -6118,11 +6459,910 @@ private:
 	return QString::number(size / (1024. * 1024.), 'f', 1) + u" MB"_q;
 }
 
+// KPM
+
+constexpr auto kKpmPageSize = 60;
+
+[[nodiscard]] QStringList KpmBases() {
+	return {
+		u"https://git.kangel.xyz/KangelPlugins/Plugins-Store/raw/branch/main/"_q,
+		u"https://raw.githubusercontent.com/Kangel-Plugins/Plugins-Store/main/"_q,
+		u"https://codeberg.org/Kangel/Plugins-Store/raw/branch/main/"_q,
+		u"https://gitverse.ru/api/repos/bigfishtheory/Plugins-Store/raw/branch/main/"_q,
+	};
+}
+
+[[nodiscard]] QStringList KpmCandidates(const QString &url) {
+	auto result = QStringList{ url };
+	for (const auto &base : KpmBases()) {
+		if (url.startsWith(base)) {
+			const auto tail = url.mid(base.size());
+			result.clear();
+			for (const auto &other : KpmBases()) {
+				result.push_back(other + tail);
+			}
+			break;
+		}
+	}
+	return result;
+}
+
+struct KpmItem {
+	QString id;
+	QString name;
+	QString version;
+	QString author;
+	QString description;
+	QString changelog;
+	QString icon;
+	QString status;
+	QString url;
+	QString hash;
+	QString signature;
+	QString minVersion;
+	QStringList dependencies;
+	QStringList requirements;
+	std::vector<std::pair<QString, QJsonObject>> legacy;
+};
+
+[[nodiscard]] bool KpmVerify(const KpmItem &item) {
+	return Extera::PluginTrust::KpmValid(
+		item.id,
+		item.version,
+		item.hash,
+		item.signature);
+}
+
+void KpmFetch(
+		not_null<QNetworkAccessManager*> manager,
+		QStringList urls,
+		Fn<void(QByteArray)> done,
+		Fn<void()> fail) {
+	if (urls.isEmpty()) {
+		fail();
+		return;
+	}
+	const auto url = urls.takeFirst();
+	auto request = QNetworkRequest(QUrl(url));
+	request.setRawHeader("User-Agent", "Mozilla/5.0");
+	request.setTransferTimeout(15000);
+	const auto reply = manager->get(request);
+	QObject::connect(reply, &QNetworkReply::finished, [=] {
+		reply->deleteLater();
+		const auto status = reply->attribute(
+			QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		if (reply->error() == QNetworkReply::NoError
+			&& (status == 0 || status == 200)) {
+			done(reply->readAll());
+		} else {
+			KpmFetch(manager, urls, done, fail);
+		}
+	});
+}
+
+[[nodiscard]] std::vector<KpmItem> KpmParse(const QByteArray &data) {
+	auto result = std::vector<KpmItem>();
+	const auto object = QJsonDocument::fromJson(data).object();
+	for (auto i = object.begin(); i != object.end(); ++i) {
+		const auto info = i.value().toObject();
+		const auto url = info.value(u"url"_q).toString();
+		if (url.isEmpty()) {
+			continue;
+		}
+		const auto language = Lang::LanguageIdOrDefault(
+			Lang::GetInstance().id()).left(2).toLower();
+		const auto localized = info.value(
+			u"description_"_q + language).toString();
+		auto dependencies = QStringList();
+		for (const auto &value : info.value(u"dependencies"_q).toArray()) {
+			if (!value.toString().isEmpty()) {
+				dependencies.push_back(value.toString());
+			}
+		}
+		auto requirements = QStringList();
+		for (const auto &value : info.value(u"requirements"_q).toArray()) {
+			if (!value.toString().isEmpty()) {
+				requirements.push_back(value.toString());
+			}
+		}
+		auto legacy = std::vector<std::pair<QString, QJsonObject>>();
+		const auto versions = info.value(u"legacy_version"_q).toObject();
+		for (auto j = versions.begin(); j != versions.end(); ++j) {
+			const auto entry = j.value().toObject();
+			if (!entry.value(u"url"_q).toString().isEmpty()) {
+				legacy.emplace_back(j.key(), entry);
+			}
+		}
+		ranges::sort(legacy, [](const auto &a, const auto &b) {
+			return a.first > b.first;
+		});
+		result.push_back({
+			.id = i.key(),
+			.name = info.value(u"name"_q).toString(i.key()),
+			.version = info.value(u"version"_q).toString(),
+			.author = info.value(u"author"_q).toString(),
+			.description = localized.isEmpty()
+				? info.value(u"description"_q).toString()
+				: localized,
+			.changelog = info.value(u"changelog"_q).toString(),
+			.icon = info.value(u"icon"_q).toString(),
+			.status = info.value(u"status"_q).toString(u"plugin"_q),
+			.url = url,
+			.hash = info.value(u"hash"_q).toString().toLower(),
+			.signature = info.value(u"signature"_q).toString(),
+			.minVersion = info.value(u"min_version"_q).toString(),
+			.dependencies = dependencies,
+			.requirements = requirements,
+			.legacy = std::move(legacy),
+		});
+	}
+	ranges::sort(result, [](const KpmItem &a, const KpmItem &b) {
+		return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+	});
+	return result;
+}
+
+[[nodiscard]] QString KpmStatusTitle(const QString &status) {
+	return (status == u"utilities"_q)
+		? tr::lng_exd_kpm_status_utilities(tr::now)
+		: (status == u"customization"_q)
+		? tr::lng_exd_kpm_status_customization(tr::now)
+		: (status == u"fun"_q)
+		? tr::lng_exd_kpm_status_fun(tr::now)
+		: (status == u"informational"_q)
+		? tr::lng_exd_kpm_status_informational(tr::now)
+		: (status == u"messages"_q)
+		? tr::lng_exd_kpm_status_messages(tr::now)
+		: (status == u"library"_q)
+		? tr::lng_exd_kpm_status_library(tr::now)
+		: tr::lng_exd_kpm_status_plugin(tr::now);
+}
+
+[[nodiscard]] std::map<QString, QString> KpmInstalled() {
+	auto result = std::map<QString, QString>();
+	for (const auto &entry : Call(u"list"_q).toArray()) {
+		const auto info = entry.toObject();
+		result[info.value(u"id"_q).toString()]
+			= info.value(u"version"_q).toString();
+	}
+	return result;
+}
+
+[[nodiscard]] int KpmCompareVersions(const QString &a, const QString &b) {
+	static const auto split = QRegularExpression(u"[^0-9]+"_q);
+	const auto left = a.split(split, Qt::SkipEmptyParts);
+	const auto right = b.split(split, Qt::SkipEmptyParts);
+	for (auto i = 0; i < std::max(left.size(), right.size()); ++i) {
+		const auto x = (i < left.size()) ? left[i].toLongLong() : 0LL;
+		const auto y = (i < right.size()) ? right[i].toLongLong() : 0LL;
+		if (x != y) {
+			return (x < y) ? -1 : 1;
+		}
+	}
+	return 0;
+}
+
+[[nodiscard]] std::map<QString, QString>::const_iterator KpmFindInstalled(
+		const std::map<QString, QString> &installed,
+		const QString &id) {
+	const auto i = installed.find(id);
+	return (i != end(installed)) ? i : installed.find(id + u"_exd"_q);
+}
+
+[[nodiscard]] QString KpmInstallText(
+		const KpmItem &item,
+		const std::map<QString, QString> &installed) {
+	const auto i = KpmFindInstalled(installed, item.id);
+	return (i == end(installed))
+		? tr::lng_exd_kpm_install(tr::now)
+		: (KpmCompareVersions(i->second, item.version) < 0)
+		? tr::lng_exd_kpm_update(tr::now)
+		: tr::lng_exd_kpm_installed(tr::now);
+}
+
+[[nodiscard]] std::vector<KpmItem> &KpmCatalog() {
+	static auto result = std::vector<KpmItem>();
+	return result;
+}
+
+[[nodiscard]] KpmItem KpmLegacyItem(
+		const KpmItem &item,
+		const QString &version,
+		const QJsonObject &entry) {
+	auto result = item;
+	result.version = version;
+	result.url = entry.value(u"url"_q).toString();
+	result.hash = entry.value(u"hash"_q).toString().toLower();
+	result.signature = entry.value(u"signature"_q).toString();
+	result.legacy.clear();
+	return result;
+}
+
+void KpmInstallOne(
+		not_null<Window::SessionController*> controller,
+		not_null<QNetworkAccessManager*> manager,
+		const KpmItem &item);
+
+void KpmInstallTree(
+		not_null<Window::SessionController*> controller,
+		not_null<QNetworkAccessManager*> manager,
+		const KpmItem &item,
+		const std::map<QString, QString> &installed,
+		base::flat_set<QString> &visited) {
+	if (visited.contains(item.id)) {
+		return;
+	}
+	visited.emplace(item.id);
+	for (const auto &dependency : item.dependencies) {
+		if (KpmFindInstalled(installed, dependency) != end(installed)) {
+			continue;
+		}
+		const auto &catalog = KpmCatalog();
+		const auto i = ranges::find(catalog, dependency, &KpmItem::id);
+		if (i != end(catalog)) {
+			KpmInstallTree(controller, manager, *i, installed, visited);
+		}
+	}
+	KpmInstallOne(controller, manager, item);
+}
+
+void KpmInstall(
+		not_null<Window::SessionController*> controller,
+		not_null<QNetworkAccessManager*> manager,
+		const KpmItem &item) {
+	auto visited = base::flat_set<QString>();
+	KpmInstallTree(controller, manager, item, KpmInstalled(), visited);
+}
+
+void KpmInstallOne(
+		not_null<Window::SessionController*> controller,
+		not_null<QNetworkAccessManager*> manager,
+		const KpmItem &item) {
+	controller->showToast(tr::lng_exd_kpm_downloading(tr::now));
+	const auto weak = base::make_weak(controller);
+	KpmFetch(manager, KpmCandidates(item.url), [=](QByteArray data) {
+		const auto strong = weak.get();
+		if (!strong) {
+			return;
+		}
+		const auto hash = QString::fromLatin1(QCryptographicHash::hash(
+			data,
+			QCryptographicHash::Sha256).toHex());
+		if (hash != item.hash || !KpmVerify(item)) {
+			strong->showToast(tr::lng_exd_kpm_bad_signature(tr::now));
+			return;
+		}
+		auto name = QUrl(item.url).fileName();
+		if (name.isEmpty()) {
+			name = item.id + u".plugin"_q;
+		}
+		const auto folder = QDir(QDir::tempPath()).filePath(u"exd_kpm"_q);
+		QDir().mkpath(folder);
+		const auto path = QDir(folder).filePath(name);
+		auto file = QFile(path);
+		if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size()) {
+			strong->showToast(tr::lng_exd_kpm_download_failed(tr::now));
+			return;
+		}
+		file.close();
+		ShowInstallBox(strong, path, true);
+	}, [=] {
+		if (const auto strong = weak.get()) {
+			strong->showToast(tr::lng_exd_kpm_download_failed(tr::now));
+		}
+	});
+}
+
+void ShowKpmNotice(not_null<Window::SessionController*> controller) {
+	static auto shown = false;
+	if (shown) {
+		return;
+	}
+	shown = true;
+	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(tr::lng_exd_kpm_notice_title());
+		box->setCloseByOutsideClick(false);
+		box->setCloseByEscape(false);
+		box->addRow(
+			object_ptr<Ui::FlatLabel>(
+				box,
+				tr::lng_exd_kpm_notice_text(),
+				st::boxLabel),
+			st::boxRowPadding);
+		struct State {
+			int left = 5;
+			rpl::variable<QString> text;
+			base::Timer timer;
+		};
+		const auto state = box->lifetime().make_state<State>();
+		const auto label = [=] {
+			return (state->left > 0)
+				? (tr::lng_exd_kpm_notice_ok(tr::now)
+					+ u" ("_q
+					+ QString::number(state->left)
+					+ ')')
+				: tr::lng_exd_kpm_notice_ok(tr::now);
+		};
+		state->text = label();
+		state->timer.setCallback([=] {
+			--state->left;
+			state->text = label();
+			if (state->left <= 0) {
+				state->timer.cancel();
+				box->setCloseByOutsideClick(true);
+				box->setCloseByEscape(true);
+			}
+		});
+		state->timer.callEach(1000);
+		box->addButton(state->text.value(), [=] {
+			if (state->left <= 0) {
+				box->closeBox();
+			}
+		});
+	}));
+}
+
+void ShowKpmDetails(
+		not_null<Window::SessionController*> controller,
+		not_null<QNetworkAccessManager*> manager,
+		const KpmItem &item) {
+	const auto installed = KpmInstalled();
+	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(rpl::single(item.name));
+		box->setWidth(st::boxWideWidth);
+		const auto top = box->addRow(
+			object_ptr<Ui::RpWidget>(box),
+			st::boxRowPadding);
+		top->resize(top->width(), Px(56));
+		const auto icon = Ui::CreateChild<Ui::AbstractButton>(top);
+		icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+		SetupPluginIcon(icon, controller, item.icon, Px(56), 0);
+		icon->moveToLeft(0, 0);
+		const auto meta = Ui::CreateChild<Ui::FlatLabel>(
+			top,
+			rpl::single(u"v"_q
+				+ item.version
+				+ (item.author.isEmpty() ? QString() : (u" · "_q + item.author))
+				+ u"\n"_q
+				+ KpmStatusTitle(item.status)),
+			st::exdUpdateCardText);
+		top->widthValue() | rpl::on_next([=](int width) {
+			meta->resizeToWidth(std::max(width - Px(70), 1));
+			meta->moveToLeft(Px(70), (Px(56) - meta->height()) / 2);
+		}, meta->lifetime());
+		if (!item.description.isEmpty()) {
+			const auto about = box->addRow(
+				object_ptr<Ui::FlatLabel>(box, st::boxLabel),
+				st::boxRowPadding);
+			about->setMarkedText(WithLinks(item.description));
+			about->setSelectable(true);
+		}
+		if (!item.changelog.isEmpty()) {
+			Ui::AddSkip(box->verticalLayout());
+			Ui::AddSubsectionTitle(
+				box->verticalLayout(),
+				tr::lng_exd_kpm_changelog());
+			const auto changelog = box->addRow(
+				object_ptr<Ui::FlatLabel>(
+					box,
+					rpl::single(item.changelog),
+					st::boxLabel),
+				st::boxRowPadding);
+			changelog->setSelectable(true);
+		}
+		if (!item.dependencies.isEmpty()) {
+			box->addRow(
+				object_ptr<Ui::FlatLabel>(
+					box,
+					tr::lng_exd_kpm_dependencies(
+						tr::now,
+						lt_list,
+						item.dependencies.join(u", "_q)),
+					st::exteraAbout),
+				st::boxRowPadding);
+		}
+		if (!item.requirements.isEmpty()) {
+			box->addRow(
+				object_ptr<Ui::FlatLabel>(
+					box,
+					tr::lng_exd_kpm_requirements(
+						tr::now,
+						lt_list,
+						item.requirements.join(u", "_q)),
+					st::exteraAbout),
+				st::boxRowPadding);
+		}
+		if (!item.legacy.empty()) {
+			Ui::AddSkip(box->verticalLayout());
+			Ui::AddSubsectionTitle(
+				box->verticalLayout(),
+				tr::lng_exd_kpm_other_versions());
+			for (const auto &[version, entry] : item.legacy) {
+				const auto old = KpmLegacyItem(item, version, entry);
+				const auto button = box->verticalLayout()->add(
+					object_ptr<Ui::SettingsButton>(
+						box->verticalLayout(),
+						rpl::single(u"v"_q + version),
+						st::settingsButtonNoIcon));
+				button->setClickedCallback([=] {
+					box->closeBox();
+					KpmInstall(controller, manager, old);
+				});
+			}
+		}
+		box->addRow(
+			object_ptr<Ui::FlatLabel>(
+				box,
+				tr::lng_exd_kpm_moderated(),
+				st::exteraAbout),
+			st::boxRowPadding);
+		const auto text = KpmInstallText(item, installed);
+		const auto same = (text == tr::lng_exd_kpm_installed(tr::now));
+		if (!same) {
+			box->addButton(rpl::single(text), [=] {
+				box->closeBox();
+				KpmInstall(controller, manager, item);
+			});
+		}
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
+class KpmCard final : public Ui::AbstractButton {
+public:
+	KpmCard(
+		QWidget *parent,
+		not_null<Window::SessionController*> controller,
+		const KpmItem &item,
+		QString installText,
+		bool primary,
+		Fn<void()> open,
+		Fn<void()> install)
+	: AbstractButton(parent)
+	, _name(item.name)
+	, _meta(u"v"_q
+		+ item.version
+		+ (item.author.isEmpty() ? QString() : (u" · "_q + item.author)))
+	, _tags({ PwTag{
+		KpmStatusTitle(item.status),
+		st::windowSubTextFg->c,
+		PwSurface(0.08) } }) {
+		if (KpmVerify(item)) {
+			_tags.insert(_tags.begin(), PwTag{
+				tr::lng_exd_kpm_signed(tr::now),
+				st::boxTextFgGood->c,
+				PwSurface(0.08) });
+		}
+		if (!item.minVersion.isEmpty()
+			&& KpmCompareVersions(u"13.2.2"_q, item.minVersion) < 0) {
+			_tags.push_back(PwTag{
+				tr::lng_exd_kpm_needs_newer(tr::now, lt_version, item.minVersion),
+				st::attentionButtonFg->c,
+				PwSurface(0.08) });
+		}
+		if (!item.dependencies.isEmpty()) {
+			_tags.push_back(PwTag{
+				tr::lng_exd_kpm_needs_library(tr::now),
+				st::windowSubTextFg->c,
+				PwSurface(0.08) });
+		}
+		_description.setMarkedText(
+			st::defaultTextStyle,
+			WithLinks(item.description),
+			Ui::ItemTextDefaultOptions());
+		_icon = Ui::CreateChild<Ui::AbstractButton>(this);
+		_icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+		SetupPluginIcon(
+			_icon,
+			controller,
+			item.icon,
+			Px(44),
+			0,
+			[=] { return isOver() ? PwSurface(0.08) : PwSurface(0.04); });
+		_install = Ui::CreateChild<PwPillButton>(
+			this,
+			rpl::single(installText),
+			nullptr,
+			primary);
+		_install->setClickedCallback(std::move(install));
+		setClickedCallback(std::move(open));
+		resize(width(), Px(180));
+	}
+
+protected:
+	void resizeEvent(QResizeEvent *e) override {
+		const auto padding = Px(14);
+		_icon->moveToLeft(padding, padding);
+		_install->moveToLeft(
+			width() - padding - _install->width(),
+			height() - padding - _install->height());
+	}
+
+	void paintEvent(QPaintEvent *e) override {
+		auto p = Painter(this);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto radius = Px(18);
+		p.setPen(Qt::NoPen);
+		p.setBrush(isOver() ? PwSurface(0.08) : PwSurface(0.04));
+		p.drawRoundedRect(rect(), radius, radius);
+		const auto padding = Px(14);
+		const auto iconSize = Px(44);
+		const auto textLeft = padding + iconSize + Px(12);
+		const auto nameWidth = std::max(width() - textLeft - padding, 0);
+		const auto nameTop = padding
+			+ (iconSize - st::semiboldFont->height - st::normalFont->height) / 2;
+		p.setPen(st::windowFg);
+		p.setFont(st::semiboldFont);
+		p.drawText(
+			textLeft,
+			nameTop + st::semiboldFont->ascent,
+			st::semiboldFont->elided(_name, nameWidth));
+		p.setPen(st::windowSubTextFg);
+		p.setFont(st::normalFont);
+		p.drawText(
+			textLeft,
+			nameTop + st::semiboldFont->height + st::normalFont->ascent,
+			st::normalFont->elided(_meta, nameWidth));
+		const auto descTop = padding + iconSize + Px(10);
+		p.setPen(st::windowFg);
+		_description.draw(p, {
+			.position = { padding, descTop },
+			.availableWidth = width() - padding * 2,
+			.palette = &st::defaultTextPalette,
+			.now = crl::now(),
+			.elisionLines = 2,
+		});
+		PwPaintTags(
+			p,
+			_tags,
+			padding,
+			height() - padding - (_install->height() + st::normalFont->height + Px(4)) / 2,
+			_install->x() - Px(8));
+	}
+
+private:
+	QString _name;
+	QString _meta;
+	std::vector<PwTag> _tags;
+	Ui::Text::String _description;
+	Ui::AbstractButton *_icon = nullptr;
+	PwPillButton *_install = nullptr;
+
+};
+
+class KpmGrid final : public Ui::RpWidget {
+public:
+	using RpWidget::RpWidget;
+
+	void clear() {
+		for (const auto card : _cards) {
+			delete card.get();
+		}
+		_cards.clear();
+	}
+
+	void add(not_null<Ui::RpWidget*> card) {
+		_cards.push_back(card);
+		card->show();
+	}
+
+protected:
+	int resizeGetHeight(int newWidth) override {
+		if (_cards.empty()) {
+			return 0;
+		}
+		const auto gap = Px(10);
+		const auto columns = std::max(1, (newWidth + gap) / (Px(250) + gap));
+		const auto cardWidth = (newWidth - gap * (columns - 1)) / columns;
+		auto top = 0;
+		auto rowHeight = 0;
+		for (auto i = 0; i != int(_cards.size()); ++i) {
+			const auto column = i % columns;
+			if (column == 0 && i > 0) {
+				top += rowHeight + gap;
+			}
+			const auto card = _cards[i];
+			card->resize(cardWidth, card->height());
+			card->moveToLeft(column * (cardWidth + gap), top);
+			rowHeight = card->height();
+		}
+		return top + rowHeight;
+	}
+
+private:
+	std::vector<not_null<Ui::RpWidget*>> _cards;
+
+};
+
+void SetupKpmCatalog(
+		not_null<Ui::RpWidget*> page,
+		not_null<Window::SessionController*> controller,
+		Fn<void()> back) {
+	struct State {
+		std::vector<KpmItem> items;
+		std::map<QString, QString> installed;
+		QString query;
+		QString status;
+		int shown = kKpmPageSize;
+		bool loading = false;
+		bool failed = false;
+		rpl::event_stream<> changes;
+	};
+	const auto state = page->lifetime().make_state<State>();
+	const auto manager = page->lifetime().make_state<QNetworkAccessManager>();
+	page->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(page);
+		p.fillRect(page->rect(), st::boxBg);
+	}, page->lifetime());
+
+	const auto header = Ui::CreateChild<Ui::RpWidget>(page);
+	const auto backButton = Ui::CreateChild<PwIconButton>(
+		header,
+		st::infoTopBarBackIcon,
+		40);
+	backButton->setClickedCallback(back);
+	const auto title = Ui::CreateChild<Ui::FlatLabel>(
+		header,
+		tr::lng_exd_kpm_title(),
+		st::exdUpdateCardTitle);
+	title->setTextColorOverride(st::windowFg->c);
+
+	const auto searchWrap = Ui::CreateChild<Ui::RpWidget>(page);
+	searchWrap->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(searchWrap);
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(PwSurface(0.05));
+		p.drawRoundedRect(
+			searchWrap->rect(),
+			searchWrap->height() / 2.,
+			searchWrap->height() / 2.);
+		st::menuIconSearch.paint(
+			p,
+			Px(10),
+			(searchWrap->height() - st::menuIconSearch.height()) / 2,
+			searchWrap->width(),
+			st::windowSubTextFg->c);
+	}, searchWrap->lifetime());
+	const auto search = Ui::CreateChild<Ui::InputField>(
+		searchWrap,
+		st::defaultMultiSelectSearchField,
+		tr::lng_exd_kpm_search());
+	search->changes() | rpl::on_next([=] {
+		state->query = search->getLastText().trimmed();
+		state->shown = kKpmPageSize;
+		state->changes.fire({});
+	}, search->lifetime());
+
+	const auto chips = Ui::CreateChild<Ui::RpWidget>(page);
+	auto chipList = std::vector<not_null<PwChip*>>();
+	const auto addChip = [&](QString text, QString status) {
+		const auto chip = Ui::CreateChild<PwChip>(
+			chips,
+			std::move(text),
+			[=] { return state->status == status; });
+		chip->setClickedCallback([=] {
+			state->status = status;
+			state->shown = kKpmPageSize;
+			state->changes.fire({});
+		});
+		chipList.push_back(chip);
+	};
+	addChip(tr::lng_exd_kpm_all(tr::now), QString());
+	for (const auto &status : {
+			u"utilities"_q,
+			u"customization"_q,
+			u"fun"_q,
+			u"informational"_q,
+			u"messages"_q,
+			u"library"_q }) {
+		addChip(KpmStatusTitle(status), status);
+	}
+	const auto chipsOrder = page->lifetime().make_state<
+		std::vector<not_null<PwChip*>>>(std::move(chipList));
+	chips->widthValue() | rpl::on_next([=](int width) {
+		auto left = 0;
+		auto top = 0;
+		for (const auto chip : *chipsOrder) {
+			if (left > 0 && left + chip->width() > width) {
+				left = 0;
+				top += chip->height() + Px(6);
+			}
+			chip->moveToLeft(left, top);
+			left += chip->width() + Px(6);
+		}
+		const auto last = chipsOrder->back();
+		chips->resize(width, top + last->height());
+	}, chips->lifetime());
+
+	const auto scroll = Ui::CreateChild<Ui::ScrollArea>(
+		page,
+		st::defaultSolidScroll);
+	const auto inner = scroll->setOwnedWidget(
+		object_ptr<Ui::VerticalLayout>(scroll));
+	const auto status = inner->add(
+		object_ptr<Ui::FlatLabel>(
+			inner,
+			QString(),
+			st::exdUpdateCardText),
+		style::margins(0, Px(4), 0, Px(10)));
+	const auto grid = inner->add(object_ptr<KpmGrid>(inner));
+	const auto more = inner->add(
+		object_ptr<Ui::RpWidget>(inner),
+		style::margins(0, Px(12), 0, Px(20)));
+	more->resize(more->width(), Px(38));
+	const auto moreButton = Ui::CreateChild<PwPillButton>(
+		more,
+		tr::lng_exd_kpm_more(),
+		nullptr,
+		false);
+	more->widthValue() | rpl::on_next([=](int width) {
+		moreButton->moveToLeft((width - moreButton->width()) / 2, 0);
+	}, moreButton->lifetime());
+	moreButton->setClickedCallback([=] {
+		state->shown += kKpmPageSize;
+		state->changes.fire({});
+	});
+
+	const auto relayout = [=] {
+		const auto size = page->size();
+		header->setGeometry(0, 0, size.width(), Px(56));
+		backButton->moveToLeft(Px(8), Px(8));
+		title->resizeToWidth(std::max(size.width() - Px(64), 1));
+		title->moveToLeft(Px(56), (Px(56) - title->height()) / 2);
+		const auto content = std::min(size.width() - Px(32), Px(1100));
+		const auto left = (size.width() - content) / 2;
+		searchWrap->setGeometry(left, Px(60), content, Px(40));
+		search->setGeometry(
+			Px(34),
+			(Px(40) - search->height()) / 2,
+			content - Px(44),
+			search->height());
+		chips->resizeToWidth(content);
+		chips->moveToLeft(left, Px(112));
+		const auto top = Px(112) + chips->height() + Px(12);
+		scroll->setGeometry(left, top, content, size.height() - top);
+		inner->resizeToWidth(content);
+	};
+	page->sizeValue() | rpl::on_next(relayout, page->lifetime());
+	chips->heightValue() | rpl::on_next(relayout, chips->lifetime());
+
+	const auto fill = [=] {
+		grid->clear();
+		for (const auto chip : *chipsOrder) {
+			chip->update();
+		}
+		if (state->loading || state->failed) {
+			status->setText(state->loading
+				? tr::lng_exd_kpm_loading(tr::now)
+				: tr::lng_exd_kpm_failed(tr::now));
+			more->hide();
+			inner->resizeToWidth(inner->width());
+			return;
+		}
+		auto matched = std::vector<const KpmItem*>();
+		const auto query = state->query.toLower();
+		for (const auto &item : state->items) {
+			if (!state->status.isEmpty() && item.status != state->status) {
+				continue;
+			}
+			if (!query.isEmpty()
+				&& !item.name.toLower().contains(query)
+				&& !item.id.toLower().contains(query)
+				&& !item.author.toLower().contains(query)
+				&& !item.description.toLower().contains(query)) {
+				continue;
+			}
+			matched.push_back(&item);
+		}
+		auto updates = std::vector<KpmItem>();
+		for (const auto &item : state->items) {
+			if (KpmInstallText(item, state->installed)
+				== tr::lng_exd_kpm_update(tr::now)) {
+				updates.push_back(item);
+			}
+		}
+		auto line = TextWithEntities{ matched.empty()
+			? tr::lng_exd_kpm_empty(tr::now)
+			: (tr::lng_exd_kpm_count(tr::now)
+				+ u": "_q
+				+ QString::number(matched.size())) };
+		if (!updates.empty()) {
+			line.append(u" \u00B7 "_q).append(Ui::Text::Link(
+				tr::lng_exd_kpm_update_all(
+					tr::now,
+					lt_amount,
+					QString::number(updates.size())),
+				u"internal:exd_kpm_update_all"_q));
+		}
+		status->setMarkedText(line);
+		status->setClickHandlerFilter([=](const auto &...) {
+			for (const auto &item : updates) {
+				KpmInstall(controller, manager, item);
+			}
+			return false;
+		});
+		const auto count = std::min(int(matched.size()), state->shown);
+		for (auto i = 0; i != count; ++i) {
+			const auto item = *matched[i];
+			const auto text = KpmInstallText(item, state->installed);
+			const auto same = (text == tr::lng_exd_kpm_installed(tr::now));
+			grid->add(Ui::CreateChild<KpmCard>(
+				grid,
+				controller,
+				item,
+				text,
+				!same,
+				[=] { ShowKpmDetails(controller, manager, item); },
+				[=] {
+					if (same) {
+						ShowKpmDetails(controller, manager, item);
+					} else {
+						KpmInstall(controller, manager, item);
+					}
+				}));
+		}
+		more->setVisible(int(matched.size()) > count);
+		inner->resizeToWidth(inner->width());
+	};
+	state->changes.events() | rpl::on_next(fill, page->lifetime());
+
+	const auto load = [=] {
+		state->loading = true;
+		state->failed = false;
+		state->installed = KpmInstalled();
+		state->changes.fire({});
+		auto urls = QStringList();
+		for (const auto &base : KpmBases()) {
+			urls.push_back(base + u"store.json"_q);
+		}
+		const auto weak = base::make_weak(page);
+		KpmFetch(manager, urls, [=](QByteArray data) {
+			if (!weak) {
+				return;
+			}
+			Extera::PluginTrust::KpmRemember(data);
+			state->items = KpmParse(data);
+			KpmCatalog() = state->items;
+			state->loading = false;
+			state->failed = state->items.empty();
+			state->changes.fire({});
+		}, [=] {
+			if (!weak) {
+				return;
+			}
+			state->loading = false;
+			state->failed = true;
+			state->changes.fire({});
+		});
+	};
+	listChanges(
+	) | rpl::on_next([=] {
+		crl::on_main(page, [=] {
+			state->installed = KpmInstalled();
+			state->changes.fire({});
+		});
+	}, page->lifetime());
+	page->shownValue(
+	) | rpl::filter([](bool shown) {
+		return shown;
+	}) | rpl::on_next([=] {
+		if (state->items.empty() && !state->loading) {
+			load();
+		}
+	}, page->lifetime());
+}
+
 } // namespace
 
 void ShowPluginsWindow(
 		not_null<Window::SessionController*> controller,
 		bool engine) {
+	[[maybe_unused]] const auto screenHook
+		= Extera::Plugins::InterceptClientEvent(
+			u"screen_open"_q,
+			nullptr,
+			QJsonObject{ { u"screen"_q, u"plugins"_q } });
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto computeSize = [=] {
 			const auto outer = controller->widget()->size();
@@ -6158,6 +7398,7 @@ void ShowPluginsWindow(
 			object_ptr<Ui::RpWidget>(box),
 			style::margins());
 		root->resize(width, height);
+		root->setObjectName(u"exd_plugins_root"_q);
 		const auto applySize = [=] {
 			const auto size = computeSize();
 			if (root->size() == size) {
@@ -6165,6 +7406,19 @@ void ShowPluginsWindow(
 			}
 			root->resize(size);
 			box->exdResize(size.width(), size.height());
+			for (auto w = root->parentWidget(); w; w = w->parentWidget()) {
+				const auto viewport = w->parentWidget();
+				const auto scroll = viewport
+					? dynamic_cast<Ui::ScrollArea*>(viewport->parentWidget())
+					: nullptr;
+				if (scroll && scroll->widget() == w) {
+					if (const auto inner = dynamic_cast<Ui::RpWidget*>(w)) {
+						inner->resizeToWidth(size.width());
+					}
+					break;
+				}
+			}
+			root->resize(size);
 		};
 		base::install_event_filter(
 			root,
@@ -6188,7 +7442,7 @@ void ShowPluginsWindow(
 		const auto side = Ui::CreateChild<Ui::RpWidget>(root);
 		side->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(side);
-			p.fillRect(side->rect(), PwSurface(0.02));
+			p.fillRect(side->rect(), st::boxBg);
 		}, side->lifetime());
 		const auto sideScroll = Ui::CreateChild<Ui::ScrollArea>(
 			side,
@@ -6206,7 +7460,7 @@ void ShowPluginsWindow(
 
 		const auto engine = sideInner->add(
 			object_ptr<Ui::RpWidget>(sideInner),
-			style::margins(Px(12), 0, Px(12), Px(12)));
+			style::margins(Px(12), 0, Px(12), Px(2)));
 		engine->resize(engine->width(), Px(60));
 		const auto engineOn = Extera::Bool(u"plugins_enabled"_q);
 		const auto engineToggle = Ui::CreateChild<PwToggle>(engine, engineOn);
@@ -6218,9 +7472,9 @@ void ShowPluginsWindow(
 		engine->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(engine);
 			auto hq = PainterHighQualityEnabler(p);
-			p.setPen(Qt::NoPen);
-			p.setBrush(PwSurface(0.07));
-			p.drawRoundedRect(engine->rect(), Px(18), Px(18));
+			p.fillPath(
+				PwGroupPath(QRectF(engine->rect()), true, false),
+				PwGroupFill(false));
 			const auto status = !Extera::Plugins::Available()
 				? tr::lng_exd_pw_engine_missing(tr::now)
 				: (Extera::Bool(u"plugins_enabled"_q)
@@ -6260,7 +7514,25 @@ void ShowPluginsWindow(
 				tr::lng_exd_pw_engine_settings(tr::now),
 				-1,
 				[=] { return state->engineOpen; }),
-			style::margins(Px(12), 0, Px(12), Px(10)));
+			style::margins(Px(12), 0, Px(12), Px(2)));
+		engineSettings->setGroup(false, false);
+		const auto catalogNav = sideInner->add(
+			object_ptr<PwNavButton>(
+				sideInner,
+				st::menuIconDownload,
+				tr::lng_exd_kpm_nav(tr::now),
+				-1,
+				[=] { return state->catalogOpen; }),
+			style::margins(Px(12), 0, Px(12), Px(4)));
+		catalogNav->setGroup(false, true);
+		sideInner->add(
+			object_ptr<Ui::FlatLabel>(
+				sideInner,
+				tr::lng_exd_pw_filters(),
+				st::defaultSubsectionTitle),
+			style::margins(Px(22), Px(14), Px(22), Px(6)));
+		const auto catalogPage = Ui::CreateChild<Ui::RpWidget>(root);
+		catalogPage->hide();
 		const auto enginePage = Ui::CreateChild<Ui::RpWidget>(root);
 		enginePage->hide();
 		enginePage->paintRequest() | rpl::on_next([=] {
@@ -6346,6 +7618,9 @@ void ShowPluginsWindow(
 				engineInner->resizeToWidth(engineInner->width());
 			}
 			state->engineOpen = show;
+			if (show) {
+				state->catalogOpen = false;
+			}
 			state->changes.fire({});
 			if (cover) {
 				cover->raise();
@@ -6353,6 +7628,33 @@ void ShowPluginsWindow(
 		};
 		engineBack->setClickedCallback([=] { showEngine(false); });
 		engineSettings->setClickedCallback([=] { showEngine(true); });
+		const auto showCatalog = [=](bool show) {
+			if (state->catalogOpen == show) {
+				return;
+			}
+			const auto cover = crossfade();
+			state->catalogOpen = show;
+			if (show) {
+				state->engineOpen = false;
+			}
+			state->changes.fire({});
+			if (cover) {
+				cover->raise();
+			}
+			layers->raise();
+			if (show) {
+				crl::on_main(root, [=] {
+					ShowKpmNotice(controller);
+					layers->raise();
+				});
+			}
+		};
+		SetupKpmCatalog(catalogPage, controller, [=] { showCatalog(false); });
+		catalogNav->setClickedCallback([=] { showCatalog(true); });
+		if (qApp->property("exd_open_kpm").toBool()) {
+			qApp->setProperty("exd_open_kpm", false);
+			crl::on_main(root, [=] { showCatalog(true); });
+		}
 		root->sizeValue() | rpl::on_next([=](QSize size) {
 			const auto left = (size.width() < Px(640))
 				? 0
@@ -6360,6 +7662,11 @@ void ShowPluginsWindow(
 				? Px(196)
 				: Px(232);
 			enginePage->setGeometry(
+				left,
+				0,
+				size.width() - left,
+				size.height());
+			catalogPage->setGeometry(
 				left,
 				0,
 				size.width() - left,
@@ -6403,17 +7710,20 @@ void ShowPluginsWindow(
 				}),
 				[=] {
 					return !state->engineOpen
+						&& !state->catalogOpen
 						&& (state->source == PwSource::None)
 						&& (state->section == section);
 				},
 				[=] {
 					if (!state->engineOpen
+						&& !state->catalogOpen
 						&& state->section == section
 						&& state->source == PwSource::None) {
 						return;
 					}
 					const auto cover = crossfade();
 					state->engineOpen = false;
+					state->catalogOpen = false;
 					state->section = section;
 					state->source = PwSource::None;
 					state->changes.fire({});
@@ -6433,7 +7743,9 @@ void ShowPluginsWindow(
 					return PwMatchSource(e, source);
 				}),
 				[=] {
-					return !state->engineOpen && (state->source == source);
+					return !state->engineOpen
+						&& !state->catalogOpen
+						&& (state->source == source);
 				},
 				[=] {
 					const auto cover = crossfade();
@@ -6442,6 +7754,7 @@ void ShowPluginsWindow(
 						: source;
 					state->section = PwSection::All;
 					state->engineOpen = false;
+					state->catalogOpen = false;
 					state->changes.fire({});
 					if (cover) {
 						cover->raise();
@@ -6728,7 +8041,7 @@ void ShowPluginsWindow(
 		const auto detail = Ui::CreateChild<Ui::RpWidget>(root);
 		detail->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(detail);
-			p.fillRect(detail->rect(), PwSurface(0.02));
+			p.fillRect(detail->rect(), st::windowBg);
 		}, detail->lifetime());
 		const auto detailScroll = Ui::CreateChild<Ui::ScrollArea>(
 			detail,
@@ -6748,7 +8061,7 @@ void ShowPluginsWindow(
 				? Px(196)
 				: Px(232);
 			const auto detailWidth = std::min(Px(330), w - sideWidth);
-			*detailWidthValue = detailWidth;
+			*detailWidthValue = detailWidth - Px(6);
 			const auto overlay = (w - sideWidth - detailWidth < Px(420));
 			const auto shown = detailShown->value(*detailOpen ? 1. : 0.);
 			const auto dw = int(base::SafeRound(detailWidth * shown));
@@ -6875,7 +8188,7 @@ void ShowPluginsWindow(
 			if (Exd::PluginPorter::Suggested(info)) {
 				raw->addAction(tr::lng_exd_plugin_port(tr::now), [=] {
 					Exd::PluginPorter::Start(controller, path);
-				}, &st::menuIconTranslate);
+				}, &st::exdMenuIconAi);
 			}
 			raw->addSeparator();
 			raw->addAction(
@@ -6985,7 +8298,7 @@ void ShowPluginsWindow(
 				header,
 				st::boxTitleClose.icon);
 			header->widthValue() | rpl::on_next([=](int w) {
-				close->moveToLeft(w - close->width() + Px(6), -Px(6));
+				close->moveToLeft(w - close->width(), 0);
 			}, close->lifetime());
 			close->setClickedCallback([=] {
 				state->selected = QString();
@@ -7037,17 +8350,9 @@ void ShowPluginsWindow(
 				error->setSelectable(true);
 			}
 			const auto addBlock = [&] {
-				const auto block = detailInner->add(
+				return detailInner->add(
 					object_ptr<Ui::VerticalLayout>(detailInner),
-					style::margins(Px(12), Px(14), Px(12), 0));
-				block->paintRequest() | rpl::on_next([=] {
-					auto p = QPainter(block);
-					auto hq = PainterHighQualityEnabler(p);
-					p.setPen(Qt::NoPen);
-					p.setBrush(PwSurface(0.07));
-					p.drawRoundedRect(block->rect(), Px(18), Px(18));
-				}, block->lifetime());
-				return block;
+					style::margins(Px(2), Px(14), Px(2), 0));
 			};
 			const auto addRow = [&](
 					not_null<Ui::VerticalLayout*> block,
@@ -7059,9 +8364,9 @@ void ShowPluginsWindow(
 					object_ptr<Ui::SettingsButton>(
 						block,
 						std::move(text),
-						st::exdCardSettingsButton));
+						st::settingsButtonNoIcon));
 				if (icon) {
-					auto padding = st::exdCardSettingsButton.padding;
+					auto padding = st::settingsButtonNoIcon.padding;
 					padding.setLeft(Px(50));
 					button->setPaddingOverride(padding);
 					const auto iconWidget = Ui::CreateChild<Ui::RpWidget>(button);
@@ -7101,12 +8406,11 @@ void ShowPluginsWindow(
 			};
 
 			const auto main = addBlock();
-			Ui::AddSkip(main, Px(4));
 			const auto enabledRow = main->add(
 				object_ptr<Ui::SettingsButton>(
 					main,
 					tr::lng_exd_pw_enabled_row(),
-					st::exdCardSettingsButton));
+					st::settingsButtonNoIcon));
 			enabledRow->toggleOn(rpl::single(entry->enabled));
 			enabledRow->toggledChanges(
 			) | rpl::on_next([=](bool value) {
@@ -7130,16 +8434,14 @@ void ShowPluginsWindow(
 					? QString::number(permissions)
 					: tr::lng_exd_pw_permissions_none(tr::now),
 				[=] { openPage(id, 2); });
-			Ui::AddSkip(main, Px(4));
 
 			detailInner->add(
 				object_ptr<Ui::FlatLabel>(
 					detailInner,
 					tr::lng_exd_pw_info(),
 					st::defaultSubsectionTitle),
-				style::margins(Px(22), Px(14), Px(22), 0));
+				style::margins(Px(24), Px(20), Px(24), Px(2)));
 			const auto info = addBlock();
-			Ui::AddSkip(info, Px(4));
 			addRow(
 				info,
 				tr::lng_exd_pw_source(),
@@ -7166,10 +8468,8 @@ void ShowPluginsWindow(
 						QLocale::ShortFormat),
 					nullptr);
 			}
-			Ui::AddSkip(info, Px(4));
 
 			const auto actions = addBlock();
-			Ui::AddSkip(actions, Px(4));
 			addRow(
 				actions,
 				tr::lng_exd_plugin_view_code(),
@@ -7194,7 +8494,7 @@ void ShowPluginsWindow(
 				addRow(
 					actions,
 					tr::lng_exd_plugin_port(),
-					&st::menuIconTranslate,
+					&st::exdMenuIconAi,
 					QString(),
 					[=] { Exd::PluginPorter::Start(controller, path); });
 			}
@@ -7205,7 +8505,6 @@ void ShowPluginsWindow(
 				QString(),
 				[=] { removePlugin(id); });
 			remove->setColorOverride(st::attentionButtonFg->c);
-			Ui::AddSkip(actions, Px(4));
 			Ui::AddSkip(detailInner, Px(20));
 			detailInner->resizeToWidth(*detailWidthValue);
 			showAllChildren(detailInner);
@@ -7324,7 +8623,13 @@ void ShowPluginsWindow(
 			if (state->engineOpen) {
 				enginePage->raise();
 			}
+			catalogPage->setVisible(state->catalogOpen);
+			if (state->catalogOpen) {
+				catalogPage->raise();
+			}
+			layers->raise();
 			engineSettings->update();
+			catalogNav->update();
 		};
 		state->changes.events(
 		) | rpl::on_next(refresh, root->lifetime());

@@ -1,6 +1,7 @@
 #include "extera/extera_app_icon.h"
 
 #include "extera/extera_config.h"
+#include "lang/lang_keys.h"
 #include "core/application.h"
 #include "main/main_domain.h"
 #include "tray.h"
@@ -46,9 +47,27 @@ namespace {
 	return result;
 }
 
-[[nodiscard]] QString IconPath() {
-	return QStandardPaths::writableLocation(
-		QStandardPaths::AppDataLocation) + u"/exDesktop.ico"_q;
+[[nodiscard]] QString IconFolder() {
+	return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+}
+
+[[nodiscard]] QString IconPath(const QString &id, bool square) {
+	return IconFolder()
+		+ u"/exDesktop_"_q
+		+ (id.isEmpty() ? u"default"_q : id)
+		+ (square ? u"_square"_q : u"_round"_q)
+		+ u".ico"_q;
+}
+
+void RemoveOldIcons(const QString &keep) {
+	const auto dir = QDir(IconFolder());
+	for (const auto &info : dir.entryInfoList(
+			{ u"exDesktop.ico"_q, u"exDesktop_*.ico"_q },
+			QDir::Files)) {
+		if (info.absoluteFilePath() != QFileInfo(keep).absoluteFilePath()) {
+			QFile::remove(info.absoluteFilePath());
+		}
+	}
 }
 
 [[nodiscard]] QByteArray IconFile(const QString &id, bool square) {
@@ -113,46 +132,93 @@ void SetShortcutIcon(const QString &link, const QString &icon) {
 				.toStdWString();
 			shellLink->SetIconLocation(location.c_str(), 0);
 			file->Save(path.c_str(), TRUE);
+			SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, path.c_str(), nullptr);
 		}
 		file->Release();
 	}
 	shellLink->Release();
 }
-void UpdatePinned(const QString &icon) {
-	const auto folder = QDir::fromNativeSeparators(qEnvironmentVariable("APPDATA"))
-		+ u"/Microsoft/Internet Explorer/Quick Launch/User Pinned/TaskBar"_q;
-	const auto exe = QDir::toNativeSeparators(
-		QCoreApplication::applicationFilePath()).toLower();
-	const auto files = QDir(folder).entryInfoList(
-		{ u"*.lnk"_q },
-		QDir::Files);
-	for (const auto &info : files) {
-		auto shellLink = (IShellLinkW*)nullptr;
-		if (FAILED(CoCreateInstance(
-				CLSID_ShellLink,
-				nullptr,
-				CLSCTX_INPROC_SERVER,
-				IID_PPV_ARGS(&shellLink)))) {
-			continue;
-		}
-		auto file = (IPersistFile*)nullptr;
-		auto matches = false;
-		if (SUCCEEDED(shellLink->QueryInterface(IID_PPV_ARGS(&file)))) {
-			const auto path = QDir::toNativeSeparators(
-				info.absoluteFilePath()).toStdWString();
-			if (SUCCEEDED(file->Load(path.c_str(), STGM_READ))) {
-				WCHAR target[MAX_PATH] = { 0 };
-				if (SUCCEEDED(shellLink->GetPath(target, MAX_PATH, nullptr, 0))) {
-					matches = (QString::fromWCharArray(target).toLower() == exe);
-				}
+[[nodiscard]] QString LinkTarget(const QString &link) {
+	auto result = QString();
+	auto shellLink = (IShellLinkW*)nullptr;
+	if (FAILED(CoCreateInstance(
+			CLSID_ShellLink,
+			nullptr,
+			CLSCTX_INPROC_SERVER,
+			IID_PPV_ARGS(&shellLink)))) {
+		return result;
+	}
+	auto file = (IPersistFile*)nullptr;
+	if (SUCCEEDED(shellLink->QueryInterface(IID_PPV_ARGS(&file)))) {
+		const auto path = QDir::toNativeSeparators(link).toStdWString();
+		if (SUCCEEDED(file->Load(path.c_str(), STGM_READ))) {
+			WCHAR target[MAX_PATH] = { 0 };
+			if (SUCCEEDED(shellLink->GetPath(target, MAX_PATH, nullptr, 0))) {
+				result = QDir::fromNativeSeparators(
+					QString::fromWCharArray(target)).toLower();
 			}
-			file->Release();
 		}
-		shellLink->Release();
-		if (matches) {
+		file->Release();
+	}
+	shellLink->Release();
+	return result;
+}
+
+[[nodiscard]] bool OwnTarget(const QString &target) {
+	if (target.isEmpty()) {
+		return false;
+	}
+	const auto exe = QDir::fromNativeSeparators(
+		QCoreApplication::applicationFilePath()).toLower();
+	if (target == exe) {
+		return true;
+	}
+	const auto dir = QFileInfo(exe).absolutePath() + '/';
+	return target.startsWith(dir)
+		&& QFileInfo(target).fileName().startsWith(u"unins"_q)
+		&& target.endsWith(u".exe"_q);
+}
+
+void UpdateLinksIn(const QString &folder, const QString &icon, int depth) {
+	const auto dir = QDir(folder);
+	if (!dir.exists()) {
+		return;
+	}
+	for (const auto &info : dir.entryInfoList({ u"*.lnk"_q }, QDir::Files)) {
+		if (OwnTarget(LinkTarget(info.absoluteFilePath()))) {
 			SetShortcutIcon(info.absoluteFilePath(), icon);
 		}
 	}
+	if (depth > 0) {
+		for (const auto &info : dir.entryInfoList(
+				QDir::Dirs | QDir::NoDotAndDotDot)) {
+			UpdateLinksIn(info.absoluteFilePath(), icon, depth - 1);
+		}
+	}
+}
+
+void UpdateUninstallIcon(const QString &icon) {
+	const auto key = std::wstring(
+		L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\"
+		L"{7D324782-E0D8-4A3C-BCF8-ECABD916542F}_is1");
+	auto handle = HKEY();
+	if (RegOpenKeyExW(
+			HKEY_CURRENT_USER,
+			key.c_str(),
+			0,
+			KEY_SET_VALUE,
+			&handle) != ERROR_SUCCESS) {
+		return;
+	}
+	const auto value = QDir::toNativeSeparators(icon).toStdWString();
+	RegSetValueExW(
+		handle,
+		L"DisplayIcon",
+		0,
+		REG_SZ,
+		reinterpret_cast<const BYTE*>(value.c_str()),
+		DWORD((value.size() + 1) * sizeof(wchar_t)));
+	RegCloseKey(handle);
 }
 #endif
 
@@ -181,7 +247,58 @@ std::vector<Variant> Variants() {
 			QColor(255, 255, 255),
 			QColor(233, 89, 51),
 		},
+		{ u"material"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/material.png"_q },
+		{ u"material_dark"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/material_dark.png"_q },
+		{ u"google"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/google.png"_q },
+		{ u"google_dark"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/google_dark.png"_q },
+		{ u"nothing"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/nothing.png"_q },
+		{ u"nothing_light"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/nothing_light.png"_q },
+		{ u"newyear"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/newyear.png"_q },
+		{ u"newyear_night"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/newyear_night.png"_q },
+		{ u"pixel"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/pixel.png"_q },
+		{ u"pixel_light"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/pixel_light.png"_q },
+		{ u"engraved"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/engraved.png"_q },
+		{ u"glitch"_q, QColor(), QColor(), QColor(), u":/gui/art/exd_icons/glitch.png"_q },
 	};
+}
+
+QString Title(const QString &id) {
+	if (id.isEmpty()) {
+		return tr::lng_extera_app_icon_default(tr::now);
+	} else if (id == u"telegram"_q) {
+		return tr::lng_exd_app_icon_telegram(tr::now);
+	} else if (id == u"accent"_q) {
+		return tr::lng_exd_app_icon_accent(tr::now);
+	} else if (id == u"dark"_q) {
+		return tr::lng_exd_app_icon_dark(tr::now);
+	} else if (id == u"light"_q) {
+		return tr::lng_exd_app_icon_light(tr::now);
+	} else if (id == u"material"_q) {
+		return tr::lng_exd_app_icon_material(tr::now);
+	} else if (id == u"material_dark"_q) {
+		return tr::lng_exd_app_icon_material_dark(tr::now);
+	} else if (id == u"google"_q) {
+		return tr::lng_exd_app_icon_google(tr::now);
+	} else if (id == u"google_dark"_q) {
+		return tr::lng_exd_app_icon_google_dark(tr::now);
+	} else if (id == u"nothing"_q) {
+		return tr::lng_exd_app_icon_nothing(tr::now);
+	} else if (id == u"nothing_light"_q) {
+		return tr::lng_exd_app_icon_nothing_light(tr::now);
+	} else if (id == u"newyear"_q) {
+		return tr::lng_exd_app_icon_newyear(tr::now);
+	} else if (id == u"newyear_night"_q) {
+		return tr::lng_exd_app_icon_newyear_night(tr::now);
+	} else if (id == u"pixel"_q) {
+		return tr::lng_exd_app_icon_pixel(tr::now);
+	} else if (id == u"pixel_light"_q) {
+		return tr::lng_exd_app_icon_pixel_light(tr::now);
+	} else if (id == u"engraved"_q) {
+		return tr::lng_exd_app_icon_engraved(tr::now);
+	} else if (id == u"glitch"_q) {
+		return tr::lng_exd_app_icon_glitch(tr::now);
+	}
+	return id;
 }
 
 QImage Render(int size, const QString &id, bool square) {
@@ -193,6 +310,25 @@ QImage Render(int size, const QString &id, bool square) {
 		QSize(size, size),
 		QImage::Format_ARGB32_Premultiplied);
 	result.fill(Qt::transparent);
+
+	if (!variant.image.isEmpty()) {
+		auto p = QPainter(&result);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto rect = QRectF(0, 0, size, size);
+		auto path = QPainterPath();
+		if (square) {
+			path.addRoundedRect(rect, size * 0.23, size * 0.23);
+		} else {
+			path.addEllipse(rect);
+		}
+		p.setClipPath(path);
+		p.drawImage(rect, QImage(variant.image).scaled(
+			size,
+			size,
+			Qt::IgnoreAspectRatio,
+			Qt::SmoothTransformation));
+		return result;
+	}
 
 	auto glyph = Glyph().scaled(
 		size,
@@ -236,7 +372,7 @@ void ApplyToShortcuts() {
 	const auto square = Extera::Bool(u"app_icon_square"_q);
 	auto icon = QCoreApplication::applicationFilePath();
 	if (!id.isEmpty() || square) {
-		const auto path = IconPath();
+		const auto path = IconPath(id, square);
 		QDir().mkpath(QFileInfo(path).absolutePath());
 		auto file = QFile(path);
 		if (file.open(QIODevice::WriteOnly)) {
@@ -250,11 +386,22 @@ void ApplyToShortcuts() {
 			QStandardPaths::DesktopLocation }) {
 		for (const auto &folder : QStandardPaths::standardLocations(
 				location)) {
-			SetShortcutIcon(folder + u"/exDesktop.lnk"_q, icon);
-			SetShortcutIcon(folder + u"/exDesktop/exDesktop.lnk"_q, icon);
+			UpdateLinksIn(folder, icon, 1);
 		}
 	}
-	UpdatePinned(icon);
+	const auto appData = QDir::fromNativeSeparators(
+		qEnvironmentVariable("APPDATA"));
+	UpdateLinksIn(
+		appData + u"/Microsoft/Internet Explorer/Quick Launch"_q,
+		icon,
+		2);
+	UpdateLinksIn(
+		QDir::fromNativeSeparators(qEnvironmentVariable("PROGRAMDATA"))
+			+ u"/Microsoft/Windows/Start Menu/Programs"_q,
+		icon,
+		1);
+	UpdateUninstallIcon(icon);
+	RemoveOldIcons(icon);
 	SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
 #endif
 }

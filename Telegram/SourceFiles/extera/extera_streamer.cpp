@@ -386,6 +386,29 @@ void InjectKey(UINT vk, Qt::KeyboardModifiers modifiers) {
 	return result;
 }
 
+[[nodiscard]] bool AnyWindowOnScreen() {
+	auto found = false;
+	EnumWindows([](HWND hwnd, LPARAM data) -> BOOL {
+		auto pid = DWORD();
+		GetWindowThreadProcessId(hwnd, &pid);
+		if (pid != GetCurrentProcessId()
+			|| !IsWindowVisible(hwnd)
+			|| IsIconic(hwnd)
+			|| !MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL)) {
+			return TRUE;
+		}
+		auto rect = RECT();
+		if (!GetWindowRect(hwnd, &rect)
+			|| (rect.right - rect.left) < 64
+			|| (rect.bottom - rect.top) < 64) {
+			return TRUE;
+		}
+		*reinterpret_cast<bool*>(data) = true;
+		return FALSE;
+	}, reinterpret_cast<LPARAM>(&found));
+	return found;
+}
+
 LRESULT CALLBACK LowLevelKeyboard(int code, WPARAM wParam, LPARAM lParam) {
 	if (code == HC_ACTION) {
 		const auto data = reinterpret_cast<KBDLLHOOKSTRUCT*>(lParam);
@@ -430,12 +453,16 @@ LRESULT CALLBACK LowLevelKeyboard(int code, WPARAM wParam, LPARAM lParam) {
 				}
 				key->down = true;
 				if (key == &ShotKey()) {
+					if (!AnyWindowOnScreen()) {
+						key->down = false;
+						return CallNextHookEx(nullptr, code, wParam, lParam);
+					}
 					key->swallowUp = true;
 					const auto modifiers = key->modifiers;
 					crl::on_main([=] {
 						TriggerShot([=] {
 							std::thread([=] {
-								Sleep(40);
+								Sleep(20);
 								InjectKey(vk, modifiers);
 							}).detach();
 						});

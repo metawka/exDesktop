@@ -11,11 +11,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_media_types.h"
 #include "data/data_user.h"
 #include "extera/extera_ai_chat.h"
-
 #include <QtCore/QFile>
-
-#include "apiwrap.h"
 #include "api/api_text_entities.h"
+#include "apiwrap.h"
 #include "data/data_channel.h"
 #include "data/data_file_origin.h"
 #include "data/data_document.h"

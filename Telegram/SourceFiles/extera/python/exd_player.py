@@ -372,7 +372,22 @@ class ChatActivityEnterView(android_views.View):
         return self._fragment
 
     def getReplyingMessageObject(self):
-        return None
+        import json
+        import _extera
+        try:
+            reply = int(_extera.compose_reply() or 0)
+            dialog = int(_extera.current_peer() or 0)
+        except Exception:
+            return None
+        if not reply or not dialog:
+            return None
+        try:
+            data = json.loads(_extera.message_info(dialog, reply) or "{}")
+        except Exception:
+            data = {}
+        if not data:
+            data = {"id": reply, "dialog_id": dialog}
+        return exd_java.MessageObject(0, data)
 
     def isInScheduleMode(self):
         return False

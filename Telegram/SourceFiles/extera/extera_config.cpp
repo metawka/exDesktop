@@ -162,7 +162,6 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"favorite_emoji"_q, QString() },
 		{ u"auto_update"_q, 1 },
 		{ u"plugins_no_auto_safe"_q, false },
-		{ u"plugins_dev_server"_q, false },
 		{ u"quote_reply"_q, false },
 		{ u"name_accent"_q, false },
 		{ u"inline_math"_q, true },

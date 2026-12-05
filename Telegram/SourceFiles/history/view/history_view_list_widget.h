@@ -8,25 +8,26 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
-#include "ui/controls/swipe_handler.h"
-#include "ui/rp_widget.h"
-#include "ui/effects/animations.h"
-#include "ui/effects/message_sending_history.h"
-#include "ui/effects/thanos_effect_controller.h"
-#include "ui/dragging_scroll_manager.h"
-#include "ui/widgets/middle_click_autoscroll.h"
-#include "ui/widgets/tooltip.h"
-#include "mtproto/sender.h"
+#include "extera/exd_right_double.h"
 #include "data/data_messages.h"
 #include "data/data_report.h"
-#include "history/view/history_view_element.h"
 #include "history/view/history_view_cursor_state.h"
+#include "history/view/history_view_element.h"
 #include "history/view/history_view_keyboard_text_selection.h"
 #include "history/view/history_view_touch_scroll.h"
 #include "history/history_inner_widget_accessibility.h"
 #include "history/history_view_highlight_manager.h"
 #include "history/history_view_top_toast.h"
+#include "mtproto/sender.h"
 #include "tgw/tgw_scroll.h"
+#include "ui/controls/swipe_handler.h"
+#include "ui/effects/animations.h"
+#include "ui/effects/message_sending_history.h"
+#include "ui/effects/thanos_effect_controller.h"
+#include "ui/widgets/middle_click_autoscroll.h"
+#include "ui/widgets/tooltip.h"
+#include "ui/dragging_scroll_manager.h"
+#include "ui/rp_widget.h"
 
 struct ClickHandlerContext;
 struct HistorySelectedTextParts;
@@ -826,6 +827,8 @@ private:
 		crl::time duration = 0);
 
 	void trySwitchToWordSelection();
+	bool exdRightAction(not_null<Element*> view, int action);
+	Extera::RightDouble _exdRight;
 	void switchToWordSelection();
 	void validateTrippleClickStartTime();
 	SelectedItems collectSelectedItems() const;

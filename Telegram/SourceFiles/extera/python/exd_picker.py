@@ -233,29 +233,8 @@ def _deliver_result(request_code, paths, owner, requester=None):
         if len(paths) > 1:
             object.__setattr__(intent, "_clip", [_compat._Uri("file:///" + p.replace("\\", "/")) for p in paths])
     result_code = RESULT_OK if paths else RESULT_CANCELED
-    for record in list(extera_host._records.values()):
-        instance = record.instance
-        if instance is None:
-            continue
-        if requester and record.id != requester:
-            continue
-        handlers = list(instance.__dict__.get("_exd_virtual_activity_result") or ())
-        for handler in handlers:
-            param = base_plugin.VirtualParam([request_code, result_code, intent],
-                                             owner or _compat._LaunchActivity.instance,
-                                             _compat.Missing("LaunchActivity.onActivityResult"))
-            try:
-                with extera_host._plugin_context(record.id):
-                    before = getattr(handler, "before_hooked_method", None)
-                    after = getattr(handler, "after_hooked_method", None)
-                    replace = getattr(handler, "replace_hooked_method", None)
-                    if callable(replace):
-                        replace(param)
-                    else:
-                        if callable(before):
-                            before(param)
-                        if callable(after) and not param.returnEarly:
-                            after(param)
-            except Exception:
-                import traceback
-                extera_host.log("[%s] activity result failed:\n%s" % (record.id, traceback.format_exc(limit=4)))
+    records = [r for r in list(extera_host._records.values())
+               if r.instance is not None and (not requester or r.id == requester)]
+    extera_host._run_virtual("activity_result", owner or _compat._LaunchActivity.instance,
+                             "LaunchActivity.onActivityResult", [request_code, result_code, intent],
+                             records=records)

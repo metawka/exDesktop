@@ -9,6 +9,8 @@
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
+#include "mainwindow.h"
+#include "ui/ui_utility.h"
 #include "styles/palette.h"
 #include "styles/style_layers.h"
 #include "styles/style_window.h"
@@ -38,6 +40,111 @@
 namespace Extera::Views {
 namespace {
 
+[[nodiscard]] QPoint Translation(QWidget *widget) {
+	return QPoint(
+		int(widget->property("exdTx").toDouble()),
+		int(widget->property("exdTy").toDouble()));
+}
+
+class FrameBoxLayout final : public QVBoxLayout {
+public:
+	using QVBoxLayout::QVBoxLayout;
+
+	QSize sizeHint() const override {
+		return accumulate(false);
+	}
+	QSize minimumSize() const override {
+		return accumulate(true);
+	}
+	void setGeometry(const QRect &rect) override {
+		QLayout::setGeometry(rect);
+		const auto area = contentsRect();
+		for (auto i = 0; i != count(); ++i) {
+			const auto item = itemAt(i);
+			if (!item || item->isEmpty()) {
+				continue;
+			}
+			const auto align = item->alignment();
+			const auto hint = item->sizeHint();
+			const auto min = item->minimumSize();
+			const auto max = item->maximumSize();
+			const auto dirs = item->expandingDirections();
+			auto w = ((dirs & Qt::Horizontal)
+				&& !(align & Qt::AlignHorizontal_Mask))
+				? area.width()
+				: std::min(area.width(), hint.width());
+			auto h = ((dirs & Qt::Vertical)
+				&& !(align & Qt::AlignVertical_Mask))
+				? area.height()
+				: std::min(area.height(), hint.height());
+			w = std::clamp(w, min.width(), std::max(min.width(), max.width()));
+			h = std::clamp(h, min.height(), std::max(min.height(), max.height()));
+			auto x = area.x();
+			if (align & Qt::AlignRight) {
+				x = area.x() + area.width() - w;
+			} else if (align & Qt::AlignHCenter) {
+				x = area.x() + (area.width() - w) / 2;
+			}
+			auto y = area.y();
+			if (align & Qt::AlignBottom) {
+				y = area.y() + area.height() - h;
+			} else if (align & Qt::AlignVCenter) {
+				y = area.y() + (area.height() - h) / 2;
+			}
+			auto target = QRect(x, y, w, h);
+			if (const auto widget = item->widget()) {
+				target.translate(Translation(widget));
+			}
+			item->setGeometry(target);
+		}
+	}
+
+private:
+	[[nodiscard]] QSize accumulate(bool minimum) const {
+		auto result = QSize();
+		for (auto i = 0; i != count(); ++i) {
+			const auto item = itemAt(i);
+			if (!item || item->isEmpty()) {
+				continue;
+			}
+			result = result.expandedTo(minimum
+				? item->minimumSize()
+				: item->sizeHint());
+		}
+		const auto margins = contentsMargins();
+		return result + QSize(
+			margins.left() + margins.right(),
+			margins.top() + margins.bottom());
+	}
+
+};
+
+void SetTranslation(
+		QWidget *widget,
+		std::optional<double> tx,
+		std::optional<double> ty,
+		int duration,
+		QAnimationGroup *group) {
+	const auto old = Translation(widget);
+	if (tx) {
+		widget->setProperty("exdTx", *tx);
+	}
+	if (ty) {
+		widget->setProperty("exdTy", *ty);
+	}
+	const auto target = widget->pos() - old + Translation(widget);
+	if (!group || duration <= 0) {
+		widget->move(target);
+		return;
+	}
+	auto shift = new QPropertyAnimation(widget, "pos", group);
+	shift->setDuration(duration);
+	shift->setStartValue(widget->pos());
+	shift->setEndValue(target);
+	shift->setEasingCurve(QEasingCurve(QEasingCurve::OutQuad));
+	group->addAnimation(shift);
+}
+
 class SheetHolder : public Ui::RpWidget {
 public:
 	using Ui::RpWidget::RpWidget;
@@ -50,6 +157,31 @@ public:
 
 	void remeasure() {
 		resizeToWidth(widthNoMargins());
+	}
+
+	[[nodiscard]] int naturalWidth(int maxWidth = 0) const {
+		if (!content) {
+			return 0;
+		}
+		const auto hint = content->sizeHint().width();
+		if (maxWidth <= 0 || !content->hasHeightForWidth()) {
+			return hint;
+		}
+		const auto target = content->heightForWidth(maxWidth);
+		auto low = std::clamp(hint, 1, maxWidth);
+		if (content->heightForWidth(low) <= target) {
+			return low;
+		}
+		auto high = maxWidth;
+		while (low + 1 < high) {
+			const auto middle = (low + high) / 2;
+			if (content->heightForWidth(middle) <= target) {
+				high = middle;
+			} else {
+				low = middle;
+			}
+		}
+		return high;
 	}
 
 protected:
@@ -77,6 +209,18 @@ struct SheetEntry {
 };
 
 std::map<int64, SheetEntry> Sheets;
+
+struct OverlayEntry {
+	QPointer<Ui::RpWidget> frame;
+	QPointer<SheetHolder> holder;
+	int x = 0;
+	int y = 0;
+	int width = -2;
+	int height = -2;
+	int gravity = 0;
+};
+
+std::map<int64, OverlayEntry> Overlays;
 std::map<int64, QPointer<QWidget>> Widgets;
 QMutex CanvasMutex;
 std::map<int64, QImage> Canvases;
@@ -214,21 +358,45 @@ void BuildChildren(
 			ApplySize(holder, params);
 			wrapped = holder;
 		}
+		if (wrapped != child) {
+			wrapped->show();
+		}
+		auto stretch = 0;
+		const auto weight = params.value(u"weight"_q).toDouble();
+		if (!frame && weight > 0.) {
+			stretch = std::max(1, int(std::round(weight * 100.)));
+			const auto horizontal
+				= (layout->direction() == QBoxLayout::LeftToRight)
+				|| (layout->direction() == QBoxLayout::RightToLeft);
+			const auto policy = wrapped->sizePolicy();
+			if (horizontal && params.value(u"w"_q).toInt(-2) == 0) {
+				wrapped->setSizePolicy(
+					QSizePolicy::Ignored,
+					policy.verticalPolicy());
+			} else if (!horizontal && params.value(u"h"_q).toInt(-2) == 0) {
+				wrapped->setSizePolicy(
+					policy.horizontalPolicy(),
+					QSizePolicy::Ignored);
+			}
+		}
 		if (frame && gravity.isDouble()) {
 			layout->addWidget(wrapped, 0, AlignmentFromGravity(gravity.toInt()));
 		} else if (!frame && node.contains(u"child_gravity"_q)) {
-			layout->addWidget(wrapped, 0, AlignmentFromGravity(
+			layout->addWidget(wrapped, stretch, AlignmentFromGravity(
 				node.value(u"child_gravity"_q).toInt()));
 		} else {
-			layout->addWidget(wrapped);
+			layout->addWidget(wrapped, stretch);
 		}
 	}
 }
 
 [[nodiscard]] QBoxLayout *MakeLayout(const QJsonObject &node) {
-	const auto vertical = (node.value(u"type"_q).toString() != u"linearlayout"_q)
+	const auto type = node.value(u"type"_q).toString();
+	const auto vertical = (type != u"linearlayout"_q)
 		|| (node.value(u"orientation"_q).toInt(0) == 1);
-	auto layout = vertical
+	auto layout = (type == u"framelayout"_q)
+		? static_cast<QBoxLayout*>(new FrameBoxLayout())
+		: vertical
 		? static_cast<QBoxLayout*>(new QVBoxLayout())
 		: static_cast<QBoxLayout*>(new QHBoxLayout());
 	layout->setContentsMargins(0, 0, 0, 0);
@@ -434,6 +602,11 @@ void ApplyCommon(QWidget *widget, const QJsonObject &node) {
 	widget->setAttribute(Qt::WA_TransparentForMouseEvents, false);
 	auto layout = MakeLayout(node);
 	const auto frame = type == u"framelayout"_q;
+	widget->setProperty("exdFrame", frame);
+	widget->setProperty(
+		"exdVertical",
+		(type != u"linearlayout"_q)
+			|| (node.value(u"orientation"_q).toInt(0) == 1));
 	BuildChildren(node, layout, widget, frame);
 	widget->setLayout(layout);
 	ApplyCommon(widget, node);
@@ -452,6 +625,9 @@ void RebuildChildren(QWidget *widget, const QJsonObject &payload) {
 			Widgets.erase(it);
 		}
 	}
+	const auto padding = widget->layout()
+		? widget->layout()->contentsMargins()
+		: QMargins();
 	delete widget->layout();
 	const auto leftovers = widget->findChildren<QWidget*>(
 		QString(),
@@ -459,17 +635,18 @@ void RebuildChildren(QWidget *widget, const QJsonObject &payload) {
 	for (auto child : leftovers) {
 		child->deleteLater();
 	}
-	auto layout = new QVBoxLayout(widget);
-	layout->setContentsMargins(0, 0, 0, 0);
+	const auto frame = widget->property("exdFrame").toBool();
+	const auto vertical = !widget->property("exdVertical").isValid()
+		|| widget->property("exdVertical").toBool();
+	auto layout = frame
+		? static_cast<QBoxLayout*>(new FrameBoxLayout())
+		: vertical
+		? static_cast<QBoxLayout*>(new QVBoxLayout())
+		: static_cast<QBoxLayout*>(new QHBoxLayout());
+	layout->setContentsMargins(padding);
 	layout->setSpacing(0);
-	for (const auto &value : children) {
-		const auto entry = value.toObject();
-		auto child = BuildNode(entry.value(u"view"_q).toObject(), widget);
-		if (child) {
-			ApplySize(child, entry.value(u"params"_q).toObject());
-			layout->addWidget(child);
-		}
-	}
+	BuildChildren(payload, layout, widget, frame);
+	widget->setLayout(layout);
 }
 
 void RunAnimation(QWidget *widget, const QJsonObject &op) {
@@ -487,23 +664,15 @@ void RunAnimation(QWidget *widget, const QJsonObject &op) {
 		fade->setEasingCurve(QEasingCurve(QEasingCurve::OutQuad));
 		group->addAnimation(fade);
 	}
-	if (op.contains(u"tx"_q)) {
-		auto shift = new QPropertyAnimation(widget, "pos", group);
-		shift->setDuration(int(op.value(u"duration"_q).toInt()));
-		shift->setStartValue(widget->pos());
-		shift->setEndValue(widget->pos()
-			+ QPoint(int(op.value(u"tx"_q).toDouble()), 0));
-		shift->setEasingCurve(QEasingCurve(QEasingCurve::OutQuad));
-		group->addAnimation(shift);
-	}
-	if (op.contains(u"ty"_q)) {
-		auto shift = new QPropertyAnimation(widget, "pos", group);
-		shift->setDuration(int(op.value(u"duration"_q).toInt()));
-		shift->setStartValue(widget->pos());
-		shift->setEndValue(widget->pos()
-			+ QPoint(0, int(op.value(u"ty"_q).toDouble())));
-		shift->setEasingCurve(QEasingCurve(QEasingCurve::OutQuad));
-		group->addAnimation(shift);
+	const auto tx = op.value(u"tx"_q);
+	const auto ty = op.value(u"ty"_q);
+	if (tx.isDouble() || ty.isDouble()) {
+		SetTranslation(
+			widget,
+			tx.isDouble() ? std::make_optional(tx.toDouble()) : std::nullopt,
+			ty.isDouble() ? std::make_optional(ty.toDouble()) : std::nullopt,
+			int(op.value(u"duration"_q).toInt()),
+			group);
 	}
 	group->start(QAbstractAnimation::DeleteWhenStopped);
 }
@@ -576,9 +745,19 @@ void ApplyUpdate(const QJsonObject &payload) {
 		}
 		existing->setOpacity(payload.value(u"value"_q).toDouble());
 	} else if (op == u"translation_x"_q) {
-		widget->move(widget->x() + int(payload.value(u"value"_q).toDouble()), widget->y());
+		SetTranslation(
+			widget,
+			payload.value(u"value"_q).toDouble(),
+			std::nullopt,
+			0,
+			nullptr);
 	} else if (op == u"translation_y"_q) {
-		widget->move(widget->x(), widget->y() + int(payload.value(u"value"_q).toDouble()));
+		SetTranslation(
+			widget,
+			std::nullopt,
+			payload.value(u"value"_q).toDouble(),
+			0,
+			nullptr);
 	} else if (op == u"child_gravity"_q) {
 		if (auto layout = widget->layout()) {
 			const auto alignment = AlignmentFromGravity(
@@ -645,6 +824,7 @@ void ApplyUpdate(const QJsonObject &payload) {
 	} else if (op == u"orientation"_q) {
 		const auto vertical = payload.value(u"value"_q).toInt(0) == 1;
 		const auto old = widget->layout();
+		const auto padding = old ? old->contentsMargins() : QMargins();
 		auto items = std::vector<QPair<QWidget*, QMargins>>();
 		if (old) {
 			for (auto i = 0; i != old->count(); ++i) {
@@ -655,10 +835,13 @@ void ApplyUpdate(const QJsonObject &payload) {
 			}
 			delete old;
 		}
-		auto layout = vertical
+		widget->setProperty("exdVertical", vertical);
+		auto layout = widget->property("exdFrame").toBool()
+			? static_cast<QBoxLayout*>(new FrameBoxLayout(widget))
+			: vertical
 			? static_cast<QBoxLayout*>(new QVBoxLayout(widget))
 			: static_cast<QBoxLayout*>(new QHBoxLayout(widget));
-		layout->setContentsMargins(0, 0, 0, 0);
+		layout->setContentsMargins(padding);
 		layout->setSpacing(0);
 		for (auto &[child, margins] : items) {
 			layout->addWidget(child);
@@ -790,6 +973,55 @@ void PaintOps(QPainter &p, const QJsonArray &ops) {
 		| uint32(c.blue()));
 }
 
+void PlaceOverlay(OverlayEntry &entry) {
+	const auto frame = entry.frame.data();
+	const auto holder = entry.holder.data();
+	if (!frame || !holder || !frame->parentWidget()) {
+		return;
+	}
+	const auto outer = frame->parentWidget()->size();
+	const auto width = (entry.width > 0)
+		? std::min(entry.width, outer.width())
+		: (entry.width == -1)
+		? outer.width()
+		: std::min(
+			outer.width(),
+			std::max(holder->naturalWidth(outer.width()), 1));
+	holder->resizeToWidth(width);
+	const auto height = (entry.height > 0)
+		? std::min(entry.height, outer.height())
+		: (entry.height == -1)
+		? outer.height()
+		: std::min(holder->height(), outer.height());
+	const auto horizontal = entry.gravity & 0x07;
+	const auto vertical = entry.gravity & 0x70;
+	const auto left = (horizontal == 0x03)
+		? entry.x
+		: (horizontal == 0x05)
+		? (outer.width() - width - entry.x)
+		: ((outer.width() - width) / 2 + entry.x);
+	const auto top = (vertical == 0x30)
+		? entry.y
+		: (vertical == 0x50)
+		? (outer.height() - height - entry.y)
+		: ((outer.height() - height) / 2 + entry.y);
+	frame->setGeometry(
+		std::clamp(left, 0, std::max(outer.width() - width, 0)),
+		std::clamp(top, 0, std::max(outer.height() - height, 0)),
+		width,
+		height);
+	holder->setGeometry(0, 0, width, std::max(holder->height(), height));
+	frame->raise();
+}
+
+void ReadOverlayGeometry(OverlayEntry &entry, const QJsonObject &data) {
+	entry.x = int(data.value(u"x"_q).toDouble());
+	entry.y = int(data.value(u"y"_q).toDouble());
+	entry.width = int(data.value(u"width"_q).toDouble(-2));
+	entry.height = int(data.value(u"height"_q).toDouble(-2));
+	entry.gravity = int(data.value(u"gravity"_q).toDouble());
+}
+
 } // namespace
 
 bool FillBox(not_null<Ui::GenericBox*> box, int64 id, const QJsonObject &rootJson) {
@@ -815,6 +1047,72 @@ bool FillBox(not_null<Ui::GenericBox*> box, int64 id, const QJsonObject &rootJso
 		Sheets.erase(id);
 	});
 	return true;
+}
+
+void ShowOverlay(const QString &payload) {
+	const auto data = QJsonDocument::fromJson(payload.toUtf8()).object();
+	const auto id = int64(data.value(u"id"_q).toDouble());
+	const auto rootJson = data.value(u"root"_q).toObject();
+	crl::on_main([=] {
+		const auto controller = ActiveController();
+		if (!controller) {
+			return;
+		}
+		const auto body = controller->widget()->bodyWidget();
+		if (!body) {
+			return;
+		}
+		EnsureMetrics();
+		auto root = BuildNode(rootJson, nullptr);
+		if (!root) {
+			return;
+		}
+		if (const auto old = Overlays.find(id); old != Overlays.end()) {
+			delete old->second.frame.data();
+			Overlays.erase(old);
+		}
+		const auto frame = Ui::CreateChild<Ui::RpWidget>(body);
+		const auto holder = Ui::CreateChild<SheetHolder>(frame);
+		holder->setContent(root);
+		auto &entry = Overlays[id];
+		entry.frame = frame;
+		entry.holder = holder;
+		ReadOverlayGeometry(entry, data);
+		body->sizeValue() | rpl::on_next([=] {
+			if (const auto i = Overlays.find(id); i != Overlays.end()) {
+				PlaceOverlay(i->second);
+			}
+		}, frame->lifetime());
+		QObject::connect(frame, &QObject::destroyed, [=] {
+			Overlays.erase(id);
+			Extera::Plugins::Call(u"event"_q, QJsonObject{
+				{ u"type"_q, u"sheet_closed"_q },
+				{ u"id"_q, double(id) },
+			});
+		});
+		frame->show();
+		holder->show();
+		PlaceOverlay(entry);
+	});
+}
+
+void UpdateOverlay(const QString &payload) {
+	const auto data = QJsonDocument::fromJson(payload.toUtf8()).object();
+	const auto id = int64(data.value(u"id"_q).toDouble());
+	crl::on_main([=] {
+		if (const auto i = Overlays.find(id); i != Overlays.end()) {
+			ReadOverlayGeometry(i->second, data);
+			PlaceOverlay(i->second);
+		}
+	});
+}
+
+void RemoveOverlay(int64 id) {
+	crl::on_main([=] {
+		if (const auto i = Overlays.find(id); i != Overlays.end()) {
+			delete i->second.frame.data();
+		}
+	});
 }
 
 void ShowSheet(const QString &payload) {
@@ -886,6 +1184,9 @@ void Update(const QString &payload) {
 			if (pair.second.holder && pair.second.root) {
 				pair.second.holder->remeasure();
 			}
+		}
+		for (auto &pair : Overlays) {
+			PlaceOverlay(pair.second);
 		}
 	});
 }

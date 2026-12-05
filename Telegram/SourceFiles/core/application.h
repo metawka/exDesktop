@@ -215,6 +215,7 @@ public:
 
 	// Media view interface.
 	bool hideMediaView();
+	[[nodiscard]] bool mediaViewShown() const;
 
 	[[nodiscard]] QPoint getPointForCallPanelCenter() const;
 	[[nodiscard]] bool isSharingScreen() const;
@@ -315,6 +316,7 @@ public:
 		not_null<Main::Account*> account,
 		const TextWithEntities &explanation);
 	[[nodiscard]] bool uploadPreventsQuit();
+	[[nodiscard]] bool storyPostPreventsQuit();
 	[[nodiscard]] bool downloadPreventsQuit();
 	void checkLocalTime();
 	void lockByPasscode();

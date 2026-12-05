@@ -119,6 +119,17 @@ def cleanup_context(scope):
     yield
 
 
+@contextlib.contextmanager
+def plugin_context(plugin_id):
+    try:
+        import extera_host
+        context = extera_host._plugin_context(plugin_id)
+    except Exception:
+        context = contextlib.nullcontext()
+    with context:
+        yield
+
+
 def bind_task(fn, *, once=False, scope=None):
     return ManagedCallback(fn, scope=scope or _scope(), once=once)
 

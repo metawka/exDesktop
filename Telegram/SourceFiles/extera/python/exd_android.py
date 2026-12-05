@@ -2,6 +2,8 @@ import io
 import os
 import random
 import string
+import threading
+import time
 import zlib
 
 import _extera
@@ -351,6 +353,13 @@ def post_new_message(account, update, message):
 
 # Files
 
+def _later(fn):
+    try:
+        _extera.run_on_main(fn, 0)
+    except Exception:
+        fn()
+
+
 class FileLoader(JavaObject):
     _java_name = "org.telegram.messenger.FileLoader"
     PRIORITY_LOW = 0
@@ -393,13 +402,36 @@ class FileLoader(JavaObject):
 
     @staticmethod
     def getAttachFileName(obj, ext=None, *args):
-        name = FileLoader.getDocumentFileName(obj)
-        if name:
-            return name
         ident = getattr(obj, "id", None) or getattr(getattr(obj, "location", None), "local_id", None) or 0
         dc = getattr(obj, "dc_id", 0) or 0
-        suffix = ext if isinstance(ext, str) else ".jpg"
-        return "%s_%s%s" % (dc, ident, suffix)
+        if isinstance(ext, str):
+            return "%s_%s%s" % (dc, ident, ext)
+        mime = getattr(obj, "mime_type", None)
+        if isinstance(mime, str) or FileLoader.getDocumentFileName(obj):
+            name = FileLoader.getDocumentFileName(obj)
+            suffix = ""
+            if "." in name:
+                suffix = "." + name.rsplit(".", 1)[-1]
+            if len(suffix) <= 1:
+                suffix = FileLoader.getExtensionByMimeType(mime)
+            return "%s_%s%s" % (dc, ident, suffix)
+        return "%s_%s.jpg" % (dc, ident)
+
+    @staticmethod
+    def getExtensionByMimeType(mime):
+        known = {
+            "video/mp4": ".mp4",
+            "video/x-matroska": ".mkv",
+            "audio/ogg": ".ogg",
+            "image/webp": ".webp",
+            "application/x-tgsticker": ".tgs",
+            "video/webm": ".webm",
+        }
+        mime = str(mime or "").lower()
+        if mime in known:
+            return known[mime]
+        import mimetypes
+        return mimetypes.guess_extension(mime) or ""
 
     @staticmethod
     def getDocumentFileName(document):
@@ -444,14 +476,95 @@ class FileLoader(JavaObject):
         document = getattr(media, "document", None) or getattr(media, "photo", None)
         return self.getPathToAttach(document or message)
 
-    def loadFile(self, *args):
+    _loading = {}
+
+    @staticmethod
+    def _document_of(obj):
+        for _ in range(4):
+            if obj is None:
+                return None
+            if getattr(obj, "document", None) is not None:
+                obj = obj.document
+                continue
+            media = getattr(obj, "media", None)
+            if media is not None and getattr(media, "document", None) is not None:
+                obj = media.document
+                continue
+            owner = getattr(obj, "messageOwner", None)
+            if owner is not None:
+                obj = owner
+                continue
+            break
+        try:
+            return obj if int(getattr(obj, "id", 0) or 0) else None
+        except Exception:
+            return None
+
+    def loadFile(self, obj=None, *args):
+        import exd_java
+        document = FileLoader._document_of(obj)
+        if document is None:
+            return None
+        name = FileLoader.getAttachFileName(document)
+        target = self.getPathToAttach(document)
+        path = target.getAbsolutePath()
+        expected = int(getattr(document, "size", 0) or 0)
+        if os.path.isfile(path) and (not expected or os.path.getsize(path) == expected):
+            _later(lambda: post(NotificationCenter.fileLoaded, self.account, name, target))
+            return None
+        if name in FileLoader._loading:
+            return None
+        try:
+            started = bool(_extera.download_document(int(document.id), path))
+        except Exception:
+            started = False
+        if not started:
+            _later(lambda: post(NotificationCenter.fileLoadFailed, self.account, name, 0))
+            return None
+        FileLoader._loading[name] = int(document.id)
+        account = self.account
+
+        def watch():
+            deadline = time.monotonic() + 900
+            while time.monotonic() < deadline:
+                time.sleep(0.5)
+                if name not in FileLoader._loading:
+                    return
+                try:
+                    state = int(_extera.document_state(int(document.id)) or 0)
+                except Exception:
+                    state = 0
+                ready = os.path.isfile(path) and (not expected or os.path.getsize(path) >= expected)
+                if ready and state != 1:
+                    FileLoader._loading.pop(name, None)
+                    _later(lambda: post(NotificationCenter.fileLoaded, account, name, exd_java.File(path)))
+                    return
+                if state == 2:
+                    break
+            FileLoader._loading.pop(name, None)
+            _later(lambda: post(NotificationCenter.fileLoadFailed, account, name, 0))
+
+        threading.Thread(target=watch, name="exd-file-loader", daemon=True).start()
         return None
 
-    def cancelLoadFile(self, *args):
+    def cancelLoadFile(self, obj=None, *args):
+        document = FileLoader._document_of(obj)
+        name = FileLoader.getAttachFileName(document) if document is not None else str(obj or "")
+        ident = FileLoader._loading.pop(name, None)
+        if ident is None and document is not None:
+            ident = int(document.id)
+        if ident:
+            try:
+                _extera.document_state(int(ident), 1)
+            except Exception:
+                pass
         return None
 
-    def isLoadingFile(self, *args):
-        return False
+    def isLoadingFile(self, name=None, *args):
+        if not isinstance(name, str):
+            document = FileLoader._document_of(name)
+            name = FileLoader.getAttachFileName(document) if document is not None else ""
+        return name in FileLoader._loading
 
     def getBufferedProgressFromPosition(self, *args):
         return 0.0
@@ -847,8 +960,11 @@ class ExteraConfig(JavaObject, metaclass=_LenientConfigMeta):
         return default
 
     @staticmethod
-    def getAvatarCorners(*args):
-        return 0.0
+    def getAvatarCorners(size=56, *args):
+        try:
+            return float(size) / 2.0
+        except Exception:
+            return 28.0
 
     @staticmethod
     def getExtendedFramesPerSecond(*args):
@@ -1047,6 +1163,33 @@ class SendMessagesHelper(JavaObject):
 
     @staticmethod
     def prepareSendingMedia(*args):
+        import client_utils
+        dialog = next((a for a in args if isinstance(a, int) and not isinstance(a, bool) and abs(a) > 1000), 0)
+        infos = next((a for a in args if isinstance(a, (list, tuple)) or (
+            hasattr(a, "size") and hasattr(a, "get") and not isinstance(a, (str, dict)))), None)
+        if not dialog or infos is None:
+            return None
+        try:
+            items = list(infos) if isinstance(infos, (list, tuple)) else [infos.get(i) for i in range(int(infos.size()))]
+        except Exception:
+            return None
+        for info in items:
+            path = getattr(info, "path", None)
+            if not isinstance(path, str) or not path:
+                uri = getattr(info, "uri", None)
+                getter = getattr(uri, "getPath", None)
+                path = getter() if callable(getter) else (uri if isinstance(uri, str) else None)
+            if not isinstance(path, str) or not os.path.exists(path):
+                continue
+            caption = getattr(info, "caption", None)
+            caption = str(caption) if caption is not None else None
+            extension = os.path.splitext(path)[1].lower()
+            if extension in (".jpg", ".jpeg", ".png", ".webp", ".bmp"):
+                client_utils.send_photo(dialog, path, caption or "")
+            elif extension in (".mp4", ".mov", ".mkv", ".webm", ".avi"):
+                client_utils.send_video(dialog, path, caption or "")
+            else:
+                client_utils.send_document(dialog, path, caption or "")
         return None
 
 
@@ -1164,14 +1307,68 @@ class PluginsController(JavaObject):
         except Exception:
             return default
 
-    def getPluginEngine(self):
+    def getPluginEngine(self, *args):
         return PythonPluginsEngine
+
+    def showInstallDialog(self, fragment=None, target=None, *args):
+        path = install_path(target if target is not None else fragment)
+        if path:
+            try:
+                _extera.install_file(path)
+            except Exception:
+                pass
 
     def getEngine(self):
         return PythonPluginsEngine
 
 
 _Controller = PluginsController
+
+
+def install_path(target):
+    if target is None:
+        return ""
+    if isinstance(target, str):
+        return target
+    for name in ("path", "filePath", "file_path"):
+        value = getattr(target, name, None)
+        if isinstance(value, str) and value:
+            return value
+    for name in ("getPath", "getAbsolutePath", "getFilePath"):
+        getter = getattr(target, name, None)
+        if callable(getter):
+            try:
+                value = getter()
+            except Exception:
+                continue
+            if isinstance(value, str) and value:
+                return value
+    return ""
+
+
+class InstallPluginBottomSheet(JavaObject):
+    _java_name = "com.exteragram.messenger.plugins.ui.components.InstallPluginBottomSheet"
+
+    class PluginInstallParams(JavaObject):
+        _java_name = "com.exteragram.messenger.plugins.ui.components.InstallPluginBottomSheet$PluginInstallParams"
+
+        def __init__(self, path=None, *args):
+            self.path = str(path or "")
+            self.filePath = self.path
+
+        def getPath(self):
+            return self.path
+
+    def __init__(self, *args):
+        self._params = None
+        for value in args:
+            if install_path(value):
+                self._params = value
+
+    def show(self):
+        path = install_path(self._params)
+        if path:
+            _extera.install_file(path)
 
 
 class PythonPluginsEngine(JavaObject):

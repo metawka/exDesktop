@@ -113,7 +113,10 @@ Transcoder::Transcoder(const QString &path) {
 	}
 	const auto video = _format->streams[_videoIndex];
 	_rotation = FFmpeg::ReadRotationFromMetadata(video);
-	_videoDecoder = FFmpeg::MakeCodecPointer({ .stream = video });
+	_videoDecoder = FFmpeg::MakeCodecPointer({
+		.parameters = video->codecpar,
+		.timeBase = video->time_base,
+	});
 	_audioIndex = av_find_best_stream(
 		_format.get(),
 		AVMEDIA_TYPE_AUDIO,
@@ -122,8 +125,10 @@ Transcoder::Transcoder(const QString &path) {
 		nullptr,
 		0);
 	if (_audioIndex >= 0) {
+		const auto audio = _format->streams[_audioIndex];
 		_audioDecoder = FFmpeg::MakeCodecPointer({
-			.stream = _format->streams[_audioIndex],
+			.parameters = audio->codecpar,
+			.timeBase = audio->time_base,
 		});
 		if (!_audioDecoder) {
 			_audioIndex = -1;
@@ -575,6 +580,7 @@ void ShowCropBox(
 						VoiceWaveform(),
 						result.duration,
 						true,
+						nullptr,
 						action);
 				});
 			});

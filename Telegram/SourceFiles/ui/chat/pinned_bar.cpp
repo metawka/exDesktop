@@ -9,14 +9,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/painter.h"
 #include "ui/style/style_core.h"
-
+#include "styles/palette.h"
 #include "ui/chat/message_bar.h"
 #include "ui/effects/spoiler_mess.h"
-#include "ui/widgets/shadow.h"
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/shadow.h"
 #include "ui/wrap/fade_wrap.h"
+
 #include "styles/style_chat_helpers.h"
-#include "styles/palette.h"
 
 #include <QtGui/QtEvents>
 
@@ -52,14 +52,17 @@ PinnedBar::PinnedBar(
 		}
 		const auto plaque = QRectF(_wrap.entity()->rect()).marginsRemoved(
 			QMarginsF(st::exdPinnedPlaqueMargins));
-		const auto radius = std::min(
-			float64(st::exdPinnedPlaqueRadius),
-			plaque.height() / 2.);
 		auto hq = PainterHighQualityEnabler(p);
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::topBarBg);
-		p.drawRoundedRect(plaque, radius, radius);
+		p.fillPath(
+			Ui::Md3StackPlaque(
+				_wrap.entity(),
+				plaque,
+				float64(st::exdPinnedPlaqueRadius)),
+			st::topBarBg);
 	}, lifetime());
+	if (md3) {
+		Ui::MarkMd3StackBar(_wrap.entity());
+	}
 	if (!md3) {
 		_wrap.setAttribute(Qt::WA_OpaquePaintEvent);
 	}

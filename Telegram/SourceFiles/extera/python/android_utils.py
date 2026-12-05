@@ -19,6 +19,27 @@ def log(data):
         _extera.log(message)
     except Exception:
         print(f"[extera:sdk] {message}", file=sys.stderr)
+    _log_hooks(message)
+
+
+_log_guard = [False]
+
+
+def _log_hooks(message):
+    if _log_guard[0]:
+        return
+    try:
+        import exd_java
+        found = exd_java.lookup("com.exteragram.messenger.utils.AppUtils")
+        cls = found._class if isinstance(found, exd_java.JavaClassInfo) else found
+        if isinstance(cls, type) and exd_java.has_shim_hooks(cls, "logInternal"):
+            _log_guard[0] = True
+            try:
+                cls.logInternal("plugin", message)
+            finally:
+                _log_guard[0] = False
+    except Exception:
+        pass
 
 
 def safe_call(fn, *args, **kwargs):
@@ -63,7 +84,8 @@ class OnClickListener:
     def __init__(self, fn):
         self.fn = fn
 
-    def onClick(self, view=None):
+    def onClick(self, _view=None):
+        view = _view
         return safe_call(self.fn, view)
 
 
@@ -71,7 +93,8 @@ class OnLongClickListener:
     def __init__(self, fn):
         self.fn = fn
 
-    def onLongClick(self, view=None):
+    def onLongClick(self, _view=None):
+        view = _view
         return bool(safe_call(self.fn, view))
 
 

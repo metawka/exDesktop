@@ -8,22 +8,23 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
+#include "extera/exd_right_double.h"
 #include "data/data_report.h"
-#include "ui/rp_widget.h"
-#include "ui/controls/swipe_handler_data.h"
-#include "ui/effects/animations.h"
-#include "ui/effects/thanos_effect_controller.h"
-#include "ui/dragging_scroll_manager.h"
-#include "ui/widgets/middle_click_autoscroll.h"
-#include "ui/widgets/tooltip.h"
-#include "ui/widgets/elastic_scroll.h"
-#include "ui/userpic_view.h"
-#include "history/history_message_selection.h"
-#include "history/history_inner_widget_accessibility.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_keyboard_text_selection.h"
 #include "history/view/history_view_top_bar_widget.h"
 #include "history/view/history_view_touch_scroll.h"
+#include "history/history_inner_widget_accessibility.h"
+#include "history/history_message_selection.h"
+#include "ui/controls/swipe_handler_data.h"
+#include "ui/effects/animations.h"
+#include "ui/effects/thanos_effect_controller.h"
+#include "ui/widgets/elastic_scroll.h"
+#include "ui/widgets/middle_click_autoscroll.h"
+#include "ui/widgets/tooltip.h"
+#include "ui/dragging_scroll_manager.h"
+#include "ui/rp_widget.h"
+#include "ui/userpic_view.h"
 
 #include <QtGui/QPainterPath>
 
@@ -568,6 +569,10 @@ private:
 		const HistoryView::TextState &replyState) const
 	-> HistoryView::ReplyButton::ButtonParameters;
 	void toggleFavoriteReaction(not_null<Element*> view) const;
+public:
+	void setExdTopInset(int inset);
+	void setExdBottomInset(int inset);
+private:
 	bool exteraDoubleAction(
 		not_null<Element*> view,
 		int action,
@@ -690,10 +695,9 @@ private:
 
 	QPoint _trippleClickPoint;
 	base::Timer _trippleClickTimer;
-	base::Timer _exdRightTimer;
-	FullMsgId _exdRightItem;
-	QPoint _exdRightPos;
-	bool _exdRightBypass = false;
+	int _exdTopInset = 0;
+	int _exdBottomInset = 0;
+	Extera::RightDouble _exdRight;
 
 	Element *_dragSelFrom = nullptr;
 	Element *_dragSelTo = nullptr;

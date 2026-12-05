@@ -1,7 +1,8 @@
 from typing import Any
 
 
-def find_class(name: str) -> Any:
+def find_class(class_name: str = None, **kwargs) -> Any:
+    name = kwargs.get("name", class_name)
     import _compat
     import exd_java
     found = exd_java.lookup(str(name))
@@ -48,7 +49,72 @@ def set_static_private_field(clazz: Any, field_name: str, new_value: Any) -> boo
     return set_private_field(_as_class(clazz), field_name, new_value)
 
 
-get_field = get_private_field
+def java_class(clazz: Any) -> Any:
+    import exd_java
+    if isinstance(clazz, str):
+        name = clazz.strip()
+        while name.endswith("[]"):
+            name = name[:-2]
+        found = find_class(name)
+        if found is None or type(found).__name__ == "Missing":
+            return None
+        clazz = found
+    if isinstance(clazz, exd_java.JavaClassInfo):
+        return clazz
+    if isinstance(clazz, type):
+        return exd_java.JavaClassInfo(getattr(clazz, "_java_name", clazz.__name__), clazz)
+    getter = getattr(clazz, "getClass", None)
+    if callable(getter):
+        try:
+            return getter()
+        except Exception:
+            return None
+    return None
+
+
+def get_method(clazz: Any, method_name: str, *param_types: Any) -> Any:
+    owner = java_class(clazz)
+    if owner is None:
+        return None
+    method = owner.getDeclaredMethod(method_name, *param_types)
+    if method is None or type(method).__name__ == "Missing":
+        return None
+    try:
+        method.setAccessible(True)
+    except Exception:
+        pass
+    return method
+
+
+def get_constructor(clazz: Any, *param_types: Any) -> Any:
+    owner = java_class(clazz)
+    if owner is None:
+        return None
+    constructor = owner.getDeclaredConstructor(*param_types)
+    if constructor is None or type(constructor).__name__ == "Missing":
+        return None
+    try:
+        constructor.setAccessible(True)
+    except Exception:
+        pass
+    return constructor
+
+
+def get_field(clazz: Any, field_name: str = None, *args) -> Any:
+    import exd_java
+    owner = java_class(clazz) if isinstance(clazz, (str, type, exd_java.JavaClassInfo)) else None
+    if owner is not None and field_name is not None and not args:
+        field = owner.getDeclaredField(field_name)
+        if field is not None and type(field).__name__ != "Missing":
+            try:
+                field.setAccessible(True)
+            except Exception:
+                pass
+            return field
+        return None
+    return get_private_field(clazz, field_name)
+
+
 set_field = set_private_field
 
 

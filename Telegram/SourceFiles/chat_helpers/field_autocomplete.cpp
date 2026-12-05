@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_element.h"
 
 #include "extera/extera_config.h"
+#include "extera/extera_plugins.h"
 
 #include "api/api_chat_participants.h"
 #include "api/api_common.h"
@@ -58,6 +59,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "ui/round_rect.h"
 #include "ui/ui_utility.h"
+
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_dialogs.h"
@@ -101,8 +103,8 @@ template <typename T, typename U>
 class FieldAutocomplete::Inner final : public Ui::RpWidget {
 public:
 	struct ScrollTo {
-		int top;
-		int bottom;
+		int top = 0;
+		int bottom = 0;
 	};
 
 	Inner(
@@ -403,6 +405,16 @@ void FieldAutocomplete::showFiltered(
 		not_null<PeerData*> peer,
 		QString query,
 		bool addInlineBots) {
+	if (!query.isEmpty()) {
+		[[maybe_unused]] const auto ignored
+			= Extera::Plugins::InterceptClientEvent(
+				u"mention_search"_q,
+				nullptr,
+				QJsonObject{
+					{ u"dialog_id"_q, double(Extera::Plugins::DialogId(peer)) },
+					{ u"query"_q, query },
+				});
+	}
 	_chat = peer->asChat();
 	_user = peer->asUser();
 	_channel = peer->asChannel();

@@ -425,7 +425,8 @@ void Complete(
 }
 
 bool Suggested(const QJsonObject &info) {
-	return info.value(u"format"_q).toString() != u"elyx"_q;
+	return (info.value(u"format"_q).toString() != u"elyx"_q)
+		|| info.value(u"has_dex"_q).toBool();
 }
 
 std::shared_ptr<Job> Run(

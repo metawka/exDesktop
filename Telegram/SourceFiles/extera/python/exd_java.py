@@ -561,14 +561,20 @@ class System(JavaObject):
 class Thread(JavaObject):
     _java_name = "java.lang.Thread"
 
-    def __init__(self, target=None, name=None):
+    def __init__(self, target=None, name=None, *args):
+        if isinstance(target, str) and name is None:
+            target, name = None, target
         run = getattr(target, "run", target)
+        self._target = run
         self._thread = threading.Thread(target=run or self.run, name=name, daemon=True)
 
     def start(self):
         self._thread.start()
 
     def run(self):
+        target = self.__dict__.get("_target")
+        if callable(target):
+            return target()
         return None
 
     def join(self, timeout=None):
@@ -1558,21 +1564,62 @@ class Handler(JavaObject):
 
     def __init__(self, looper=None, callback=None):
         self._callback = callback
+        self._queue()
+
+    def _queue(self):
+        values = self.__dict__
+        if "_pending" not in values:
+            values["_pending"] = []
+            values["_lock"] = threading.Lock()
+        return values["_pending"], values["_lock"]
 
     def post(self, runnable):
         return self.postDelayed(runnable, 0)
 
-    def postDelayed(self, runnable, delay=0):
+    def postAtFrontOfQueue(self, runnable):
+        return self.postDelayed(runnable, 0)
+
+    def postDelayed(self, runnable, delay=0, *args):
         import android_utils
+        if not isinstance(delay, (int, float)) and args:
+            delay = args[0]
         run = getattr(runnable, "run", runnable)
-        android_utils.run_on_ui_thread(run, int(delay or 0))
+        pending, lock = self._queue()
+        entry = [runnable, False]
+        with lock:
+            pending.append(entry)
+
+        def fire():
+            with lock:
+                if entry in pending:
+                    pending.remove(entry)
+            if not entry[1]:
+                run()
+
+        android_utils.run_on_ui_thread(fire, int(delay or 0))
         return True
 
-    def removeCallbacks(self, *args):
+    def removeCallbacks(self, runnable=None, *args):
+        pending, lock = self._queue()
+        with lock:
+            for entry in list(pending):
+                if runnable is None or entry[0] is runnable or entry[0] == runnable:
+                    entry[1] = True
+                    pending.remove(entry)
         return None
 
-    def removeCallbacksAndMessages(self, *args):
+    def removeCallbacksAndMessages(self, token=None, *args):
+        pending, lock = self._queue()
+        with lock:
+            for entry in pending:
+                entry[1] = True
+            pending.clear()
         return None
+
+    def hasCallbacks(self, runnable):
+        pending, lock = self._queue()
+        with lock:
+            return any(entry[0] is runnable for entry in pending)
 
     def sendEmptyMessage(self, *args):
         return True
@@ -1825,8 +1872,8 @@ class BuildVars(JavaObject):
     DEBUG_VERSION = False
     DEBUG_PRIVATE_VERSION = False
     LOGS_ENABLED = False
-    BUILD_VERSION = 0
-    BUILD_VERSION_STRING = "12.5.1"
+    BUILD_VERSION = 67000
+    BUILD_VERSION_STRING = "13.2.2"
     APP_ID = 0
     APP_HASH = ""
     isStandaloneApp = staticmethod(lambda: True)
@@ -2325,10 +2372,12 @@ class MessageObject(JavaObject):
         return int(getattr(reply, "reply_to_msg_id", 0) or 0) if reply is not None else 0
 
     def getReplyTopMsgId(self, *args):
-        return 0
+        data = getattr(self.messageOwner, "_exd_data", {}) or {}
+        return int(data.get("topic_id") or 0)
 
     def getTopicId(self, *args):
-        return 0
+        data = getattr(self.messageOwner, "_exd_data", {}) or {}
+        return int(data.get("topic_id") or 0)
 
     def hasValidReplyMessageObject(self):
         return self.replyMessageObject is not None

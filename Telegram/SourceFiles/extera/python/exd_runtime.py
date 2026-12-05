@@ -76,7 +76,7 @@ def _plugin_of_frame(frame):
     if not path.startswith(root):
         return None
     rest = path[len(root):].split(os.sep)
-    if rest[0] == "elyxplugins" and len(rest) > 1:
+    if rest[0].lower() == "elyxplugins" and len(rest) > 1:
         for record in list(extera_host._records.values()):
             if os.path.normcase(record.id) == rest[1]:
                 return record.id

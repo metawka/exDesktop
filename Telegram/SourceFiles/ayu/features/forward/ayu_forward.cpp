@@ -26,6 +26,7 @@
 #include "styles/style_boxes.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/text/text_utilities.h"
+#include "ui/widgets/fields/input_field.h"
 
 namespace AyuForward {
 
@@ -233,8 +234,34 @@ bool isAyuForwardNeeded(const std::vector<not_null<HistoryItem*>> &items) {
 	return std::ranges::any_of(items, needAyuForward);
 }
 
+[[nodiscard]] TextWithTags WithSourceHeader(
+		not_null<HistoryItem*> item,
+		TextWithTags text) {
+	const auto sender = item->originalSender();
+	const auto from = sender ? sender : item->history()->peer.get();
+	auto header = tr::lng_forwarded(tr::now, lt_user, from->name());
+	const auto length = int(header.size());
+	auto tag = Ui::InputField::kTagBlockquote;
+	const auto username = item->history()->peer->username();
+	if (!username.isEmpty() && item->isRegular()) {
+		tag = TextUtilities::TagWithAdded(
+			tag,
+			u"https://t.me/"_q + username + u"/"_q + QString::number(item->id.bare));
+	}
+	auto result = TextWithTags{ header, { { 0, length, tag } } };
+	if (!text.empty()) {
+		const auto shift = length + 1;
+		result.text += QChar('\n') + text.text;
+		for (auto entry : text.tags) {
+			entry.offset += shift;
+			result.tags.push_back(std::move(entry));
+		}
+	}
+	return result;
+}
+
 bool isAyuForwardNeeded(not_null<HistoryItem*> item) {
-	if (exdIsDeleted(item) || item->forbidsForward() || (item->media() && item->media()->ttlSeconds())) {
+	if (exdIsDeleted(item) || item->exdForbidsForwardRaw() || (item->media() && item->media()->ttlSeconds())) {
 		return true;
 	}
 	return false;
@@ -431,6 +458,11 @@ void forwardMessages(
 
 		if (draft.options != Data::ForwardOptions::NoNamesAndCaptions) {
 			message.textWithTags = extractedText;
+		}
+		if (draft.options == Data::ForwardOptions::PreserveInfo) {
+			message.textWithTags = WithSourceHeader(
+				item,
+				std::move(message.textWithTags));
 		}
 
 		if (!mediaDownloadable(item->media())) {

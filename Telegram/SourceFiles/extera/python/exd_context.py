@@ -305,7 +305,27 @@ class Display(JavaObject):
         self.getSize(point)
 
     def getMetrics(self, metrics):
+        if metrics is None:
+            return None
+        scale = float(android_views.density() or 1.0)
+        values = {
+            "widthPixels": int(android_views.displaySize.x),
+            "heightPixels": int(android_views.displaySize.y),
+            "density": scale,
+            "scaledDensity": scale,
+            "densityDpi": int(round(160 * scale)),
+            "xdpi": 160.0 * scale,
+            "ydpi": 160.0 * scale,
+        }
+        for key, value in values.items():
+            try:
+                setattr(metrics, key, value)
+            except Exception:
+                pass
         return None
+
+    def getRealMetrics(self, metrics):
+        return self.getMetrics(metrics)
 
     def getWidth(self):
         return int(android_views.displaySize.x)
@@ -330,18 +350,14 @@ class WindowManager(JavaObject):
     def getDefaultDisplay(self):
         return Display()
 
-    def addView(self, view, params=None):
-        handle = android_views._show_sheet(view, "sheet")
-        self._views[id(view)] = handle
+    def addView(self, view=None, params=None, *args):
+        return android_views.show_overlay(view, params)
 
-    def updateViewLayout(self, view, params=None):
-        android_views.ViewGroup.requestLayout(view) if hasattr(android_views.ViewGroup, "requestLayout") else None
+    def updateViewLayout(self, view=None, params=None, *args):
+        return android_views.update_overlay(view, params)
 
-    def removeView(self, view):
-        handle = self._views.pop(id(view), None)
-        dismiss = getattr(handle, "dismiss", None)
-        if callable(dismiss):
-            dismiss()
+    def removeView(self, view=None, *args):
+        return android_views.remove_overlay(view)
 
     removeViewImmediate = removeView
 

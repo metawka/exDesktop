@@ -39,3 +39,26 @@ def parse_markdown(markdown: Any) -> ParsedMessage:
 
 def parse_html(text: Any) -> ParsedMessage:
     return _parse(text, "HTML")
+
+
+def count_chars_until(string: str, stop_chars: str, start_index: int = 0) -> int:
+    for index, char in enumerate(string[start_index:], start=start_index):
+        if char in stop_chars:
+            return index - start_index
+    return len(string) - start_index
+
+
+def to_utf16_len(s: str) -> int:
+    return len(s.encode("utf-16-le")) // 2
+
+
+class _EntitiesMap(dict):
+    def __missing__(self, key):
+        from org.telegram.tgnet import TLRPC
+        from text_formatting import _TL_NAMES
+        value = getattr(TLRPC, _TL_NAMES[TLEntityType.from_(key).value])
+        self[key] = value
+        return value
+
+
+TLRPC_ENTITIES_MAP = _EntitiesMap()

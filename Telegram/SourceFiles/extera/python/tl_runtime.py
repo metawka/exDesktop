@@ -380,16 +380,33 @@ def _write_value(writer, type_, value):
     else:
         if value is None:
             raise ValueError(f"missing value of type {type_}")
+        if isinstance(value, int) and not isinstance(value, bool):
+            value = _input_from_id(type_, value)
         _write_object(writer, value)
+
+
+def _input_from_id(type_, value):
+    getter = {"InputPeer": "getInputPeer", "InputUser": "getInputUser",
+              "InputChannel": "getInputChannel"}.get(type_)
+    if getter is not None:
+        try:
+            import tgnet_bridge
+            controller = tgnet_bridge.MessagesController.getInstance(0)
+            result = getattr(controller, getter)(value)
+            if result is not None and getattr(type(result), "_tl", None) is not None:
+                return result
+        except Exception:
+            pass
+    raise ValueError(f"cannot serialize int {value} as {type_}, pass a {type_} object")
 
 
 def _write_object(writer, obj):
     if isinstance(obj, (bool,)):
         writer.uint(BOOL_TRUE if obj else BOOL_FALSE)
         return
-    combinator = type(obj)._tl
+    combinator = getattr(type(obj), "_tl", None)
     if combinator is None:
-        raise ValueError(f"cannot serialize {type(obj).__name__}")
+        raise ValueError(f"cannot serialize {type(obj).__name__} value {obj!r} as a TL object")
     writer.uint(combinator.id)
     flags = {}
     for param in combinator.params:
@@ -542,7 +559,7 @@ def deserialize(data, result_type=None):
 
 
 def result_type(request):
-    combinator = type(request)._tl
+    combinator = getattr(type(request), "_tl", None)
     return combinator.result if combinator else None
 
 

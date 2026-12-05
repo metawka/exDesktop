@@ -111,8 +111,10 @@ def _resolve_scoped_account(account) -> int:
 
 # Dispatch queues
 
-def get_queue_by_name(name: str):
-    return _compat.Stub(str(name))
+def get_queue_by_name(queue_name: str = None, **kwargs):
+    if queue_name is None:
+        queue_name = kwargs.get("name", PLUGINS_QUEUE)
+    return _compat.Stub(str(queue_name))
 
 
 def show_error_bulletin(message, fragment=None):
@@ -125,8 +127,9 @@ def show_info_bulletin(message, fragment=None):
     BulletinHelper.show_info(message, fragment)
 
 
-def run_on_queue(fn, queue: str = PLUGINS_QUEUE, delay: int = 0, delay_ms: int = None):
+def run_on_queue(fn, queue_name: str = PLUGINS_QUEUE, delay: int = 0, delay_ms: int = None, **kwargs):
     from android_utils import safe_call
+    queue = kwargs.get("queue", queue_name)
     if delay_ms is not None:
         delay = delay_ms
     account = get_hook_account()
@@ -288,7 +291,8 @@ def _dispatch_callback(callback_id, response, error, raw=None, code=0):
 # Controllers
 
 def get_account_instance(account=None):
-    return _compat.Stub("AccountInstance")
+    import exd_java_more2
+    return exd_java_more2.AccountInstance.getInstance(int(account or 0))
 
 
 def get_last_fragment():
@@ -303,16 +307,33 @@ def get_current_fragment():
 _CONTROLLER_PACKAGES = ("org.telegram.messenger.", "org.telegram.tgnet.", "org.telegram.ui.")
 
 
+def _controller_class(name):
+    import exd_java
+    for package in _CONTROLLER_PACKAGES:
+        try:
+            found = exd_java.lookup(package + name)
+        except Exception:
+            found = None
+        cls = found._class if isinstance(found, exd_java.JavaClassInfo) else found
+        if isinstance(cls, type) and cls.__dict__.get("_exd_stub") is not True:
+            return cls
+    return None
+
+
 def _stub_controller(name):
     def getter(account=None):
-        try:
-            import exd_java
-            for package in _CONTROLLER_PACKAGES:
-                cls = exd_java._CLASSES.get(package + name)
-                if cls is not None and callable(getattr(cls, "getInstance", None)):
-                    return cls.getInstance(int(account or 0))
-        except Exception:
-            pass
+        cls = _controller_class(name)
+        if cls is not None:
+            try:
+                instance = getattr(cls, "getInstance", None)
+                if callable(instance):
+                    try:
+                        return instance(int(account or 0))
+                    except TypeError:
+                        return instance()
+                return cls()
+            except Exception:
+                pass
         return _compat.Stub(name)
     return getter
 
@@ -386,7 +407,29 @@ def _parse_entities(text, parse_mode, is_caption=False):
     return parsed.get(key, str(text)), parsed.get("entities") or []
 
 
-def send_text(peer_id, text, replyToMsg=None, parse_mode=None, account=None):
+def _legacy_peer(peer, kwargs):
+    if peer is None:
+        peer = kwargs.pop("peer_id", 0)
+    else:
+        kwargs.pop("peer_id", None)
+    return peer
+
+
+def _legacy_path(file_path, kwargs):
+    if file_path is None:
+        file_path = kwargs.pop("path", None)
+    else:
+        kwargs.pop("path", None)
+    return file_path
+
+
+def send_text(peer=None, text="", *legacy, account=None, parse_mode=None, **kwargs):
+    peer_id = _legacy_peer(peer, kwargs)
+    replyToMsg = legacy[0] if legacy else kwargs.pop("replyToMsg", None)
+    if _len_ok(legacy, 2):
+        parse_mode = legacy[1]
+    if _len_ok(legacy, 3):
+        account = legacy[2]
     resolved = _resolve_account(account, "send_text")
     plain, entities = _parse_entities(text, parse_mode)
     native = _native("send_message")
@@ -436,28 +479,42 @@ def send_media(peer_id, kind, path, caption=None, parse_mode=None,
            json.dumps(entities), _reply_id(replyToMsg), bool(high_quality))
 
 
-def send_photo(peer_id, path, caption=None, high_quality=False, parse_mode=None,
-               replyToMsg=None, account=None):
-    send_media(peer_id, "photo", path, caption, parse_mode=parse_mode,
-               replyToMsg=replyToMsg, high_quality=high_quality, account=account)
+def _len_ok(values, count):
+    return len(values) >= count
 
 
-def send_video(peer_id, path, caption=None, parse_mode=None,
-               replyToMsg=None, account=None):
-    send_media(peer_id, "video", path, caption, parse_mode=parse_mode,
-               replyToMsg=replyToMsg, account=account)
+def _send_file(kind, peer, file_path, caption, legacy, account, parse_mode, kwargs, high_quality=False):
+    peer_id = _legacy_peer(peer, kwargs)
+    path = _legacy_path(file_path, kwargs)
+    if "caption" in kwargs and caption in (None, ""):
+        caption = kwargs.pop("caption")
+    reply = kwargs.pop("replyToMsg", None)
+    if _len_ok(legacy, 1):
+        parse_mode = legacy[0]
+    if _len_ok(legacy, 2):
+        reply = legacy[1]
+    if _len_ok(legacy, 3):
+        account = legacy[2]
+    send_media(peer_id, kind, path, caption or None, parse_mode=parse_mode,
+               replyToMsg=reply, high_quality=high_quality, account=account)
 
 
-def send_document(peer_id, path, caption=None, parse_mode=None,
-                  replyToMsg=None, account=None, replyToTopMsg=None):
-    send_media(peer_id, "document", path, caption, parse_mode=parse_mode,
-               replyToMsg=replyToMsg, account=account)
+def send_photo(peer=None, file_path=None, caption="", high_quality=False, *legacy, account=None,
+               parse_mode=None, **kwargs):
+    _send_file("photo", peer, file_path, caption, legacy, account, parse_mode, kwargs,
+               bool(kwargs.pop("sendingHighQuality", high_quality)))
 
 
-def send_audio(peer_id, path, caption=None, parse_mode=None,
-               replyToMsg=None, account=None):
-    send_media(peer_id, "audio", path, caption, parse_mode=parse_mode,
-               replyToMsg=replyToMsg, account=account)
+def send_video(peer=None, file_path=None, caption="", *legacy, account=None, parse_mode=None, **kwargs):
+    _send_file("video", peer, file_path, caption, legacy, account, parse_mode, kwargs)
+
+
+def send_document(peer=None, file_path=None, caption="", *legacy, account=None, parse_mode=None, **kwargs):
+    _send_file("document", peer, file_path, caption, legacy, account, parse_mode, kwargs)
+
+
+def send_audio(peer=None, file_path=None, caption="", *legacy, account=None, parse_mode=None, **kwargs):
+    _send_file("audio", peer, file_path, caption, legacy, account, parse_mode, kwargs)
 
 
 def edit_message(message_obj, text=None, file_path=None, with_spoiler=False,
@@ -554,34 +611,33 @@ class AccountClient:
     def send_request(self, request, fn) -> int:
         return send_request(request, fn, account=self.account)
 
-    def run_on_queue(self, fn, queue: str = PLUGINS_QUEUE, delay: int = 0,
-                     delay_ms: int = None):
-        return run_on_queue(fn, queue=queue, delay=delay, delay_ms=delay_ms)
+    def run_on_queue(self, fn, queue_name: str = PLUGINS_QUEUE, delay: int = 0,
+                     delay_ms: int = None, **kwargs):
+        return run_on_queue(fn, kwargs.get("queue", queue_name), delay=delay, delay_ms=delay_ms)
 
-    def send_text(self, peer_id, text, replyToMsg=None, parse_mode=None):
-        return send_text(peer_id, text, replyToMsg=replyToMsg,
-                         parse_mode=parse_mode, account=self.account)
+    def send_text(self, peer=None, text="", *legacy, parse_mode=None, **kwargs):
+        return send_text(peer, text, *legacy[:2], account=self.account,
+                         parse_mode=parse_mode, **kwargs)
 
     def send_message(self, params: dict, parse_mode=None):
         return send_message(params, parse_mode=parse_mode, account=self.account)
 
-    def send_photo(self, peer_id, path, caption=None, high_quality=False,
-                   parse_mode=None, replyToMsg=None):
-        return send_photo(peer_id, path, caption=caption, high_quality=high_quality,
-                          parse_mode=parse_mode, replyToMsg=replyToMsg,
-                          account=self.account)
+    def send_photo(self, peer=None, file_path=None, caption="", high_quality=False, *legacy,
+                   parse_mode=None, **kwargs):
+        return send_photo(peer, file_path, caption, high_quality, *legacy[:2], account=self.account,
+                          parse_mode=parse_mode, **kwargs)
 
-    def send_video(self, peer_id, path, caption=None, parse_mode=None, replyToMsg=None):
-        return send_video(peer_id, path, caption=caption, parse_mode=parse_mode,
-                          replyToMsg=replyToMsg, account=self.account)
+    def send_video(self, peer=None, file_path=None, caption="", *legacy, parse_mode=None, **kwargs):
+        return send_video(peer, file_path, caption, *legacy[:2], account=self.account,
+                          parse_mode=parse_mode, **kwargs)
 
-    def send_document(self, peer_id, path, caption=None, parse_mode=None, replyToMsg=None):
-        return send_document(peer_id, path, caption=caption, parse_mode=parse_mode,
-                             replyToMsg=replyToMsg, account=self.account)
+    def send_document(self, peer=None, file_path=None, caption="", *legacy, parse_mode=None, **kwargs):
+        return send_document(peer, file_path, caption, *legacy[:2], account=self.account,
+                             parse_mode=parse_mode, **kwargs)
 
-    def send_audio(self, peer_id, path, caption=None, parse_mode=None, replyToMsg=None):
-        return send_audio(peer_id, path, caption=caption, parse_mode=parse_mode,
-                          replyToMsg=replyToMsg, account=self.account)
+    def send_audio(self, peer=None, file_path=None, caption="", *legacy, parse_mode=None, **kwargs):
+        return send_audio(peer, file_path, caption, *legacy[:2], account=self.account,
+                          parse_mode=parse_mode, **kwargs)
 
     def edit_message(self, message_obj, text=None, file_path=None,
                      with_spoiler=False, parse_mode=None):
@@ -597,6 +653,9 @@ def get_client(account=None) -> AccountClient:
 # NotificationCenter
 
 class NotificationCenterDelegate:
+    def __init__(self):
+        super().__init__()
+
     def didReceivedNotification(self, notification_id, account, args):
         pass
 
@@ -616,3 +675,15 @@ class NotificationCenterDelegate:
 
 
 from android_utils import log, run_on_ui_thread  # noqa: E402,F401
+
+
+try:
+    from java import dynamic_proxy
+except Exception:
+    def dynamic_proxy(*interfaces):
+        return object
+
+
+def _prepare_document(file_path=None, mime_type_str=None, **kwargs):
+    path = kwargs.get("path", file_path)
+    return path if path else None

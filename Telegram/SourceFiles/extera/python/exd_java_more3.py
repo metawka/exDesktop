@@ -1157,7 +1157,6 @@ exd_java_more2.MediaStore.Images = _Images
 
 class MediaMetadataRetriever(JavaObject):
     _java_name = "android.media.MediaMetadataRetriever"
-    _exd_stub = True
     METADATA_KEY_DURATION = 9
     METADATA_KEY_TITLE = 7
     METADATA_KEY_ARTIST = 2
@@ -1169,18 +1168,103 @@ class MediaMetadataRetriever(JavaObject):
 
     def __init__(self):
         self._path = None
+        self._info = None
 
     def setDataSource(self, path, *args):
         self._path = path.getAbsolutePath() if hasattr(path, "getAbsolutePath") else str(path)
+        self._info = None
+
+    def _media(self):
+        if self._info is None:
+            self._info = {}
+            if self._path:
+                import json
+                import tempfile
+                import hashlib
+                import _extera
+                digest = hashlib.sha1(self._path.encode("utf-8", "replace")).hexdigest()[:16]
+                frame = os.path.join(tempfile.gettempdir(), "exd_frames", digest + ".png")
+                try:
+                    self._info = json.loads(_extera.media_info(self._path, frame) or "{}")
+                except Exception:
+                    self._info = {}
+        return self._info
 
     def extractMetadata(self, key):
-        if int(key) == 12 and self._path:
+        if not self._path:
+            return None
+        key = int(key)
+        info = self._media()
+        if key == 12:
+            if info.get("mime"):
+                return info["mime"]
             import mimetypes
             return mimetypes.guess_type(self._path)[0]
-        return None
+        values = {
+            9: info.get("duration_ms"),
+            18: info.get("width"),
+            19: info.get("height"),
+            7: info.get("title"),
+            2: info.get("performer"),
+        }
+        value = values.get(key)
+        if value is None or value == "" or (key == 9 and float(value) < 0):
+            return None
+        return str(int(value)) if isinstance(value, (int, float)) else str(value)
 
-    def getFrameAtTime(self, *args):
-        return None
+    def _frame_at(self, position_ms):
+        import exd_android
+        if position_ms <= 0:
+            frame = self._media().get("frame")
+            if frame and os.path.isfile(frame):
+                return exd_android.BitmapFactory.decodeFile(frame)
+        if not self._path:
+            return None
+        import tempfile
+        import hashlib
+        import _extera
+        digest = hashlib.sha1(("%s:%d" % (self._path, position_ms)).encode("utf-8", "replace")).hexdigest()[:16]
+        target = os.path.join(tempfile.gettempdir(), "exd_frames", digest + ".png")
+        try:
+            if not os.path.isfile(target) and not _extera.video_frame(self._path, int(position_ms), target):
+                return None
+        except Exception:
+            return None
+        return exd_android.BitmapFactory.decodeFile(target)
+
+    def getFrameAtTime(self, time_us=-1, *args):
+        try:
+            position = int(time_us)
+        except Exception:
+            position = -1
+        return self._frame_at(position // 1000 if position > 0 else 0)
+
+    def getScaledFrameAtTime(self, time_us=-1, *args):
+        bitmap = self.getFrameAtTime(time_us)
+        if bitmap is None or len(args) < 3:
+            return bitmap
+        try:
+            import android_views
+            return android_views.Bitmap.createScaledBitmap(bitmap, int(args[1]), int(args[2]), True)
+        except Exception:
+            return bitmap
+
+    def getFrameAtIndex(self, index=0, *args):
+        try:
+            index = int(index)
+        except Exception:
+            index = 0
+        if index <= 0:
+            return self._frame_at(0)
+        rate = 30.0
+        try:
+            count = float(self.extractMetadata(32) or 0)
+            duration = float(self.extractMetadata(9) or 0)
+            if count > 0 and duration > 0:
+                rate = count * 1000.0 / duration
+        except Exception:
+            pass
+        return self._frame_at(int(index * 1000.0 / rate))
 
     def release(self):
         self._path = None

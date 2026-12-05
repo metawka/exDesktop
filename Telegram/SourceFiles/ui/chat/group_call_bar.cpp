@@ -7,18 +7,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/group_call_bar.h"
 
-#include "ui/chat/group_call_userpics.h"
-#include "ui/widgets/shadow.h"
-#include "ui/widgets/buttons.h"
-#include "ui/painter.h"
-#include "lang/lang_keys.h"
 #include "base/unixtime.h"
+#include "lang/lang_keys.h"
+#include "styles/palette.h"
+#include "ui/chat/group_call_userpics.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/shadow.h"
+#include "ui/painter.h"
+
+#include "styles/style_calls.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
-#include "styles/style_calls.h"
 #include "styles/style_info.h" // st::topBarArrowPadding, like TopBarWidget.
 #include "styles/style_window.h" // st::columnMinimalWidthLeft
-#include "styles/palette.h"
 
 #include <QtGui/QtEvents>
 #include <QtCore/QLocale>
@@ -105,6 +106,21 @@ void GroupCallScheduledLeft::update() {
 	}
 }
 
+namespace {
+
+[[nodiscard]] style::margins ExdMargins() {
+	return style::Md3Enabled()
+		? st::exdPinnedPlaqueMargins
+		: style::margins();
+}
+
+[[nodiscard]] int ExdBarHeight() {
+	const auto margins = ExdMargins();
+	return st::historyReplyHeight + margins.top() + margins.bottom();
+}
+
+} // namespace
+
 GroupCallBar::GroupCallBar(
 	not_null<QWidget*> parent,
 	rpl::producer<GroupCallBarContent> content,
@@ -119,11 +135,15 @@ GroupCallBar::GroupCallBar(
 	_wrap.hide(anim::type::instant);
 	_shadow->hide();
 
-	_wrap.entity()->paintRequest(
-	) | rpl::on_next([=](QRect clip) {
-		QPainter(_wrap.entity()).fillRect(clip, st::historyPinnedBg);
-	}, lifetime());
-	_wrap.setAttribute(Qt::WA_OpaquePaintEvent);
+	if (!style::Md3Enabled()) {
+		_wrap.entity()->paintRequest(
+		) | rpl::on_next([=](QRect clip) {
+			QPainter(_wrap.entity()).fillRect(clip, st::historyPinnedBg);
+		}, lifetime());
+		_wrap.setAttribute(Qt::WA_OpaquePaintEvent);
+	} else {
+		Ui::MarkMd3StackBar(_inner);
+	}
 
 	auto copy = std::move(
 		content
@@ -212,7 +232,7 @@ void GroupCallBar::refreshScheduledProcess() {
 }
 
 void GroupCallBar::setupInner() {
-	_inner->resize(0, st::historyReplyHeight);
+	_inner->resize(0, ExdBarHeight());
 	_inner->paintRequest(
 	) | rpl::on_next([=](QRect rect) {
 		auto p = Painter(_inner);
@@ -251,6 +271,7 @@ void GroupCallBar::setupRightButton(not_null<RoundButton*> button) {
 		button->widthValue()
 	) | rpl::on_next([=](int outerWidth, int buttonWidth) {
 		// Skip shadow of the bar above.
+		const auto margins = ExdMargins();
 		const auto top = (st::historyReplyHeight
 			- st::lineWidth
 			- button->height()) / 2 + st::lineWidth;
@@ -258,10 +279,13 @@ void GroupCallBar::setupRightButton(not_null<RoundButton*> button) {
 		if (narrow) {
 			button->moveToLeft(
 				(outerWidth - buttonWidth) / 2,
-				top,
+				top + margins.top(),
 				outerWidth);
 		} else {
-			button->moveToRight(top, top, outerWidth);
+			button->moveToRight(
+				top + margins.right(),
+				top + margins.top(),
+				outerWidth);
 		}
 	}, button->lifetime());
 
@@ -273,7 +297,19 @@ void GroupCallBar::setupRightButton(not_null<RoundButton*> button) {
 }
 
 void GroupCallBar::paint(Painter &p) {
-	p.fillRect(_inner->rect(), st::historyComposeAreaBg);
+	const auto margins = ExdMargins();
+	if (style::Md3Enabled()) {
+		auto hq = PainterHighQualityEnabler(p);
+		p.fillPath(
+			Ui::Md3StackPlaque(
+				_inner,
+				QRectF(_inner->rect()).marginsRemoved(QMarginsF(margins)),
+				float64(st::exdPinnedPlaqueRadius)),
+			st::topBarBg);
+		p.translate(margins.left(), margins.top());
+	} else {
+		p.fillRect(_inner->rect(), st::historyComposeAreaBg);
+	}
 
 	const auto narrow = (_inner->width() < st::columnMinimalWidthLeft / 2);
 	if (!narrow) {
@@ -286,12 +322,15 @@ void GroupCallBar::paintTitleAndStatus(Painter &p) {
 	const auto left = st::topBarArrowPadding.right();
 	const auto titleTop = st::msgReplyPadding.top();
 	const auto textTop = titleTop + st::msgServiceNameFont->height;
-	const auto width = _inner->width();
+	const auto margins = ExdMargins();
+	const auto width = _inner->width() - margins.left() - margins.right();
 	const auto &font = st::defaultMessageBar.title.font;
 	p.setPen(st::defaultMessageBar.textFg);
 	p.setFont(font);
 
-	const auto available = (_join ? _join->x() : _open->x()) - left;
+	const auto available = (_join ? _join->x() : _open->x())
+		- margins.left()
+		- left;
 	const auto titleWidth = font->width(_content.title);
 	p.drawTextLeft(
 		left,
@@ -359,11 +398,18 @@ void GroupCallBar::paintUserpics(Painter &p) {
 	// Skip shadow of the bar above.
 	const auto top = (st::historyReplyHeight - st::lineWidth - size) / 2
 		+ st::lineWidth;
-	_userpics->paint(p, _inner->width() / 2, top, size);
+	const auto margins = ExdMargins();
+	_userpics->paint(
+		p,
+		(_inner->width() - margins.left() - margins.right()) / 2,
+		top,
+		size);
 }
 
 void GroupCallBar::updateControlsGeometry(QRect wrapGeometry) {
-	const auto hidden = _wrap.isHidden() || !wrapGeometry.height();
+	const auto hidden = style::Md3Enabled()
+		|| _wrap.isHidden()
+		|| !wrapGeometry.height();
 	if (_shadow->isHidden() != hidden) {
 		_shadow->setVisible(!hidden);
 	}
@@ -403,7 +449,7 @@ void GroupCallBar::show() {
 	_forceHidden = false;
 	if (_shouldBeShown) {
 		_wrap.show(anim::type::instant);
-		_shadow->show();
+		_shadow->setVisible(!style::Md3Enabled());
 	}
 }
 
@@ -438,7 +484,7 @@ int GroupCallBar::height() const {
 	return !_forceHidden
 		? _wrap.height()
 		: _shouldBeShown
-		? st::historyReplyHeight
+		? ExdBarHeight()
 		: 0;
 }
 

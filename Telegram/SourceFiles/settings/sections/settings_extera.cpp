@@ -121,7 +121,9 @@ void AddToggle(
 		bool longSubtitle = false,
 		const style::icon *icon = nullptr) {
 	const auto withSubtitle = bool(subtitle);
-	const auto &subtitleSt = st::exteraButtonWithSubtitle;
+	const auto &subtitleSt = icon
+		? st::exteraButtonWithSubtitleIcon
+		: st::exteraButtonWithSubtitle;
 	const auto button = builder.addButton({
 		.id = u"extera/"_q + key,
 		.title = std::move(title),
@@ -327,6 +329,123 @@ void AddLink(
 	});
 }
 
+class SliderPopup final {
+public:
+	SliderPopup(
+		not_null<QWidget*> slider,
+		std::vector<int> values,
+		Fn<QSize(int)> size,
+		Fn<void(QPainter&, QRect, int)> paint)
+	: _slider(slider)
+	, _size(std::move(size))
+	, _paint(std::move(paint)) {
+		for (const auto value : values) {
+			_maxSize = _maxSize.expandedTo(_size(value));
+		}
+	}
+
+	void show(int value) {
+		_value = value;
+		ensureWidget();
+		if (!_shown) {
+			reposition();
+		}
+		_widget->show();
+		_widget->raise();
+		_widget->update();
+		if (!_shown) {
+			_shown = true;
+			_animation.start(
+				[=] { _widget->update(); },
+				0.,
+				1.,
+				st::slideWrapDuration);
+		}
+	}
+
+	void hide() {
+		if (!_shown || !_widget) {
+			return;
+		}
+		_shown = false;
+		_animation.start([=] {
+			_widget->update();
+			if (!_shown && !_animation.animating()) {
+				_widget->hide();
+			}
+		}, 1., 0., st::slideWrapDuration);
+	}
+
+private:
+	void ensureWidget() {
+		if (_widget && _widget->parentWidget() == _slider->window()) {
+			return;
+		}
+		_widget = std::make_unique<Ui::RpWidget>(_slider->window());
+		_widget->setAttribute(Qt::WA_TransparentForMouseEvents);
+		_widget->paintRequest() | rpl::on_next([=] {
+			paintPopup();
+		}, _widget->lifetime());
+	}
+
+	void reposition() {
+		const auto shadow = st::boxRoundShadow.extend;
+		const auto pad = style::ConvertScale(12);
+		const auto outer = QSize(
+			_maxSize.width() + 2 * pad + shadow.left() + shadow.right(),
+			_maxSize.height() + 2 * pad + shadow.top() + shadow.bottom());
+		const auto window = _widget->parentWidget();
+		const auto anchor = _slider->mapTo(
+			window,
+			QPoint(_slider->width() / 2, 0));
+		const auto gap = style::ConvertScale(8);
+		const auto left = std::clamp(
+			anchor.x() - outer.width() / 2,
+			0,
+			std::max(window->width() - outer.width(), 0));
+		auto top = anchor.y() - outer.height() - gap;
+		if (top < 0) {
+			top = anchor.y() + _slider->height() + gap;
+		}
+		top = std::clamp(
+			top,
+			0,
+			std::max(window->height() - outer.height(), 0));
+		_widget->setGeometry(left, top, outer.width(), outer.height());
+	}
+
+	void paintPopup() {
+		auto p = QPainter(_widget.get());
+		p.setOpacity(_animation.value(_shown ? 1. : 0.));
+		const auto inner = _widget->rect().marginsRemoved(
+			st::boxRoundShadow.extend);
+		Ui::Shadow::paint(p, inner, _widget->width(), st::boxRoundShadow);
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::boxBg);
+		p.drawRoundedRect(inner, st::boxRadius, st::boxRadius);
+		const auto pad = style::ConvertScale(12);
+		const auto area = inner.marginsRemoved({ pad, pad, pad, pad });
+		const auto size = _size(_value);
+		const auto content = QRect(
+			area.x() + (area.width() - size.width()) / 2,
+			area.y() + area.height() - size.height(),
+			size.width(),
+			size.height());
+		_paint(p, content, _value);
+	}
+
+	not_null<QWidget*> _slider;
+	Fn<QSize(int)> _size;
+	Fn<void(QPainter&, QRect, int)> _paint;
+	std::unique_ptr<Ui::RpWidget> _widget;
+	Ui::Animations::Simple _animation;
+	QSize _maxSize;
+	int _value = 0;
+	bool _shown = false;
+
+};
+
 void AddSlider(
 		SectionBuilder &builder,
 		const QString &key,
@@ -334,7 +453,9 @@ void AddSlider(
 		std::vector<int> values,
 		std::vector<const Phrase*> captions,
 		Fn<QString(int)> text,
-		bool withTitle = true) {
+		bool withTitle = true,
+		Fn<QSize(int)> previewSize = nullptr,
+		Fn<void(QPainter&, QRect, int)> previewPaint = nullptr) {
 	if (withTitle) {
 		builder.add([=](const WidgetContext &ctx) {
 			return SectionBuilder::WidgetToAdd{
@@ -381,17 +502,31 @@ void AddSlider(
 				}
 			}
 			label->setText(text(values[index]));
+			const auto popup = previewPaint
+				? raw->lifetime().make_state<SliderPopup>(
+					slider,
+					values,
+					previewSize,
+					previewPaint)
+				: nullptr;
 			slider->setPseudoDiscrete(
 				int(values.size()),
 				[=](int i) { return values[i]; },
 				values[index],
 				[=](int value) {
 					label->setText(text(value));
-					Config().setInt(key, value);
+					if (popup) {
+						popup->show(value);
+					} else {
+						Config().setInt(key, value);
+					}
 				},
 				[=](int value) {
 					label->setText(text(value));
 					Config().setInt(key, value);
+					if (popup) {
+						popup->hide();
+					}
 				});
 
 			const auto padding = st::settingsBigScalePadding;
@@ -727,30 +862,46 @@ void PaintFolderTabsPreview(QPainter &p, QRect frame) {
 	}
 }
 
-[[nodiscard]] int StickerPreviewHeight() {
-	return HistoryView::Sticker::Size().height()
-		+ st::exteraPreviewBubble
-		+ st::exteraPreviewSkip * 3;
-}
 
 [[nodiscard]] int RoundPreviewSide(int mode) {
-	const auto full = (mode == 1)
+	return (mode == 1)
 		? style::ConvertScale(320)
 		: (mode == 2)
 		? style::ConvertScale(400)
 		: int(st::maxVideoMessageSize);
-	return full / 2;
 }
 
-[[nodiscard]] int RoundPreviewHeight() {
-	return RoundPreviewSide(Extera::Int(u"exd_round_size"_q))
-		+ st::exteraPreviewSkip * 2;
+[[nodiscard]] QSize RoundPopupSize(int mode) {
+	const auto skip = st::exteraPreviewSkip;
+	const auto side = RoundPreviewSide(mode);
+	const auto &font = st::msgDateFont;
+	const auto time = QLocale().toString(QTime(12, 30), QLocale::ShortFormat);
+	const auto timeWidth = font->width(time) + style::ConvertScale(7) * 2;
+	return QSize(
+		skip + timeWidth + skip / 2 + side + skip,
+		side + skip * 2);
 }
 
-void PaintRoundPreview(QPainter &p, QRect frame) {
+[[nodiscard]] int StickerPreviewSide(int value) {
+	return std::clamp(
+		int(st::maxStickerSize) * value / 14,
+		style::ConvertScale(50),
+		style::ConvertScale(512));
+}
+
+[[nodiscard]] QSize StickerPopupSize(int value) {
+	const auto skip = st::exteraPreviewSkip;
+	const auto side = StickerPreviewSide(value);
+	return QSize(
+		std::max(side * 2 + skip * 3, style::ConvertScale(260)),
+		side + st::exteraPreviewBubble + skip * 3);
+}
+
+
+void PaintRoundPreview(QPainter &p, QRect frame, int mode) {
 	static const auto image = QImage(u":/gui/art/exd_round_preview.jpg"_q);
 	const auto skip = st::exteraPreviewSkip;
-	const auto side = RoundPreviewSide(Extera::Int(u"exd_round_size"_q));
+	const auto side = RoundPreviewSide(mode);
 	const auto circle = QRect(
 		frame.x() + frame.width() - skip - side,
 		frame.y() + skip,
@@ -830,7 +981,7 @@ void PaintRoundPreview(QPainter &p, QRect frame) {
 void PaintStickerPreview(QPainter &p, QRect frame, int value) {
 	static const auto image = QImage(u":/gui/art/exteradesktop.png"_q);
 	const auto skip = st::exteraPreviewSkip;
-	const auto side = HistoryView::Sticker::Size().width();
+	const auto side = StickerPreviewSide(value);
 	const auto bubble = QRectF(
 		frame.x() + skip,
 		frame.y() + skip,
@@ -1204,13 +1355,13 @@ void ShowAppIconBox(not_null<Window::SessionController*> controller) {
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 		const auto variants = Extera::AppIcon::Variants();
 		const auto count = int(variants.size());
-		const auto titles = std::vector<QString>{
-			tr::lng_extera_app_icon_default(tr::now),
-			tr::lng_exd_app_icon_telegram(tr::now),
-			tr::lng_exd_app_icon_accent(tr::now),
-			tr::lng_exd_app_icon_dark(tr::now),
-			tr::lng_exd_app_icon_light(tr::now),
-		};
+		const auto titles = [&] {
+			auto result = std::vector<QString>();
+			for (const auto &variant : variants) {
+				result.push_back(Extera::AppIcon::Title(variant.id));
+			}
+			return result;
+		}();
 		const auto currentId = Extera::String(u"app_icon"_q);
 		const auto currentSquare = Extera::Bool(u"app_icon_square"_q);
 		const auto current = [&] {
@@ -2170,14 +2321,12 @@ void PartChats0(SectionBuilder &builder) {
 			tr::lng_exd_round_size,
 			{ 0, 1, 2 },
 			{ &tr::lng_exd_round_size_small, &tr::lng_exd_round_size_large },
-			[=](int value) { return (*rounds[value])(tr::now); });
-		AddLivePreview(
-			builder,
-			RoundPreviewHeight,
-			[](QPainter &p, QRect frame) {
-				PaintRoundPreview(p, frame);
-			},
-			{ u"exd_round_size"_q });
+			[=](int value) { return (*rounds[value])(tr::now); },
+			true,
+			RoundPopupSize,
+			[](QPainter &p, QRect frame, int value) {
+				PaintRoundPreview(p, frame, value);
+			});
 		auto sizes = std::vector<int>();
 		for (auto i = 4; i <= 20; ++i) {
 			sizes.push_back(i);
@@ -2188,14 +2337,12 @@ void PartChats0(SectionBuilder &builder) {
 			tr::lng_extera_sticker_size,
 			std::move(sizes),
 			{ &tr::lng_extera_sticker_small, &tr::lng_extera_sticker_large },
-			[](int value) { return QString::number(value); });
-		AddLivePreview(
-			builder,
-			StickerPreviewHeight,
-			[](QPainter &p, QRect frame) {
-				PaintStickerPreview(p, frame, 0);
-			},
-			{ u"sticker_size"_q, u"sticker_time"_q });
+			[](int value) { return QString::number(value); },
+			true,
+			StickerPopupSize,
+			[](QPainter &p, QRect frame, int value) {
+				PaintStickerPreview(p, frame, value);
+			});
 		AddChoice(
 			builder,
 			u"sticker_time"_q,
@@ -2707,12 +2854,6 @@ void PartPluginsSecurity(SectionBuilder &builder) {
 			},
 			.keywords = { u"security"_q, u"sandbox"_q, u"protection"_q },
 		});
-		AddIconToggle(
-			builder,
-			u"plugins_dev_server"_q,
-			tr::lng_exd_plugins_dev_server(),
-			st::menuIconNetwork,
-			{ u"dev"_q, u"debug"_q, u"reload"_q });
 		AddIconToggle(
 			builder,
 			u"sbx_leak_tokens"_q,

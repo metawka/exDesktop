@@ -7,27 +7,28 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_corner_buttons.h"
 
+#include "api/api_unread_things.h"
+#include "apiwrap.h"
+#include "base/qt/qt_key_modifiers.h"
+#include "base/event_filter.h"
+#include "data/data_document.h"
+#include "data/data_forum_topic.h"
+#include "data/data_messages.h"
+#include "data/data_session.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "history/history_unread_things.h"
+#include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "menu/menu_send.h"
 #include "ui/chat/chat_style.h"
 #include "ui/controls/jump_down_button.h"
+#include "ui/toast/toast.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/widgets/shadow.h"
-#include "base/event_filter.h"
-#include "base/qt/qt_key_modifiers.h"
-#include "history/history.h"
-#include "history/history_item.h"
-#include "history/history_unread_things.h"
-#include "main/main_session.h"
-#include "menu/menu_send.h"
-#include "apiwrap.h"
-#include "api/api_unread_things.h"
-#include "data/data_document.h"
-#include "data/data_messages.h"
-#include "data/data_session.h"
-#include "data/data_forum_topic.h"
-#include "lang/lang_keys.h"
-#include "ui/toast/toast.h"
+
 #include "styles/style_chat_helpers.h"
 #include "styles/style_widgets.h"
 
@@ -525,6 +526,14 @@ void CornerButtons::updateJumpDownVisibility(std::optional<int> counter) {
 	}
 }
 
+void CornerButtons::setExdBottomSkip(int skip) {
+	if (_exdBottomSkip == skip) {
+		return;
+	}
+	_exdBottomSkip = skip;
+	updatePositions();
+}
+
 void CornerButtons::updatePositions() {
 	const auto checkVisibility = [](CornerButton &button) {
 		const auto shouldBeHidden = !button.shown
@@ -541,7 +550,7 @@ void CornerButtons::updatePositions() {
 
 	const auto columnWidth = st::historyToDown.width
 		+ 2 * st::historyToDownPosition.x();
-	_column.resize(columnWidth, _parent->height());
+	_column.resize(columnWidth, (_parent->height() - _exdBottomSkip));
 	_column.moveToRight(0, 0, _parent->width());
 
 	const auto historyDownShown = shown(_down);
@@ -557,7 +566,7 @@ void CornerButtons::updatePositions() {
 			historyDownShown);
 		_down.widget->moveToRight(
 			st::historyToDownPosition.x(),
-			_parent->height() - top);
+			(_parent->height() - _exdBottomSkip) - top);
 	}
 	{
 		const auto right = anim::interpolate(
@@ -568,7 +577,7 @@ void CornerButtons::updatePositions() {
 			0,
 			_down.widget->height() + skip,
 			historyDownShown);
-		const auto top = _parent->height()
+		const auto top = (_parent->height() - _exdBottomSkip)
 			- _mentions.widget->height()
 			- st::historyToDownPosition.y()
 			- shift;
@@ -587,7 +596,7 @@ void CornerButtons::updatePositions() {
 			0,
 			_mentions.widget->height() + skip,
 			unreadMentionsShown);
-		const auto top = _parent->height()
+		const auto top = (_parent->height() - _exdBottomSkip)
 			- _reactions.widget->height()
 			- st::historyToDownPosition.y()
 			- shift;
@@ -610,7 +619,7 @@ void CornerButtons::updatePositions() {
 				0,
 				_reactions.widget->height() + skip,
 				unreadReactionsShown);
-		const auto top = _parent->height()
+		const auto top = (_parent->height() - _exdBottomSkip)
 			- _pollVotes.widget->height()
 			- st::historyToDownPosition.y()
 			- shift;
@@ -637,7 +646,7 @@ void CornerButtons::updatePositions() {
 				0,
 				_pollVotes.widget->height() + skip,
 				unreadPollVotesShown);
-		const auto top = _parent->height()
+		const auto top = (_parent->height() - _exdBottomSkip)
 			- _stash.widget->height()
 			- st::historyToDownPosition.y()
 			- shift;

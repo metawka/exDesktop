@@ -1,5 +1,6 @@
 import json
 import sys
+import traceback
 from abc import ABC
 from dataclasses import dataclass, field
 from enum import Enum
@@ -138,6 +139,43 @@ class MethodReplacement(XposedHook):
         return None
 
 
+class PartialChain:
+    __slots__ = ("java", "threw", "_param_types", "_param")
+
+    def __init__(self, chain, param_types):
+        self.java = chain
+        self.threw = False
+        self._param_types = param_types
+        self._param = chain
+
+    @property
+    def this_object(self):
+        return getattr(self._param, "thisObject", None)
+
+    @property
+    def caller(self):
+        return None
+
+    @property
+    def args(self):
+        return list(getattr(self._param, "args", None) or ())
+
+    def arg(self, index: int):
+        values = self.args
+        return values[index] if 0 <= index < len(values) else None
+
+    def proceed(self, *args):
+        if args and self._param_types and len(args) != len(self._param_types):
+            raise TypeError(f"proceed() takes {len(self._param_types)} arguments, got {len(args)}")
+        if args and self._param_types == ["value"]:
+            return args[0]
+        return self._param.getResult()
+
+    def throw_to_caller(self, throwable):
+        self.threw = True
+        self._param.setThrowable(throwable)
+
+
 class BaseHook(MethodHook):
     def __init__(self, plugin=None, *, before=None, after=None, before_filters=None, after_filters=None):
         if plugin is not None and not isinstance(plugin, BasePlugin) and callable(plugin) and before is None:
@@ -217,6 +255,9 @@ class _FunctionalHook:
     pass
 
 _VIRTUAL_HOOKS = {
+    ("ProfileActivity", "onBindViewHolder"): "profile_bind",
+    ("MessageObject", "updateTranslation"): "message_text",
+    ("MainTabsActivity", "selectTab"): "dialogs_open",
     ("SendMessagesHelper", "sendMessage"): "send",
     ("MessagesController", "processNewMessages"): "incoming",
     ("LaunchActivity", "onActivityResult"): "activity_result",
@@ -304,6 +345,229 @@ _VIRTUAL_HOOKS = {
     ("BaseFragment", "onBecomeFullyVisible"): "chat_open",
 }
 
+def _this_enter_view(this, args):
+    getter = getattr(this, "getChatActivityEnterView", None)
+    view = getter() if callable(getter) else None
+    return view, args
+
+
+def _this_first_arg(this, args):
+    return (args[0] if args else None), []
+
+
+def _this_player(this, args):
+    import exd_player
+    return exd_player.current() or exd_player.AudioPlayerAlert(), args
+
+
+def _this_options(this, args):
+    return (args[0] if args else this), []
+
+
+def _this_avatar_container(this, args):
+    import extera_host
+    dialog = int(getattr(this, "dialog_id", 0) or 0)
+    return extera_host._ChatAvatarContainer(dialog, None), []
+
+
+def _this_messages_controller(this, args):
+    import tgnet_bridge
+    return tgnet_bridge.MessagesController.getInstance(0), [0]
+
+
+def _this_photo_viewer(this, args):
+    import exd_java_more2
+    return exd_java_more2.PhotoViewer.getInstance(), args
+
+
+def _this_create_view(this, args):
+    import _compat
+    import android_views
+    context = _compat._Context() if hasattr(_compat, "_Context") else None
+    view = getattr(this, "fragmentView", None) if this is not None else None
+    if not isinstance(view, android_views.View):
+        view = android_views.FrameLayout(context)
+        try:
+            this.fragmentView = view
+        except Exception:
+            pass
+    return this, [context], view
+
+
+def _this_resume(this, args):
+    return this, []
+
+
+def _this_app_paused(this, args):
+    import tgnet_bridge
+    return tgnet_bridge.ConnectionsManager.getInstance(0), [True, True]
+
+
+def _this_dialog_filters(this, args):
+    import tgnet_bridge
+    controller = tgnet_bridge.MessagesController.getInstance(0)
+    getter = getattr(controller, "getDialogFilters", None)
+    return controller, [], (getter() if callable(getter) else None)
+
+
+def _this_dialogs_array(this, args):
+    import tgnet_bridge
+    controller = tgnet_bridge.MessagesController.getInstance(0)
+    return this, [0, 0, 0, False], controller.getDialogs(0)
+
+
+def _this_dialogs_controller(this, args):
+    import tgnet_bridge
+    return tgnet_bridge.MessagesController.getInstance(0), []
+
+
+def _this_search_count(this, args):
+    import exd_java_more5
+    return exd_java_more5._DialogsSearchAdapter(), []
+
+
+def _this_screen(this, args):
+    import _compat
+    import android_views
+    context = _compat._Context() if hasattr(_compat, "_Context") else None
+    return this, [context], android_views.FrameLayout(context)
+
+
+def _this_premium(this, args):
+    import tgnet_bridge
+    config = tgnet_bridge.UserConfig.getInstance(0)
+    return config, [], bool(config.isPremium())
+
+
+def _this_premium_blocked(this, args):
+    import tgnet_bridge
+    return tgnet_bridge.MessagesController.getInstance(0), [], False
+
+
+_VIRTUAL_THIS = {
+    ("UserConfig", "isPremium"): _this_premium,
+    ("UserConfig", "hasPremiumOnAccounts"): _this_premium,
+    ("MessagesController", "premiumFeaturesBlocked"): _this_premium_blocked,
+    ("PluginCell", "set"): _this_resume,
+    ("PluginsActivity", "createView"): _this_screen,
+    ("SessionsActivity", "createView"): _this_screen,
+    ("ProxyListActivity", "createView"): _this_screen,
+    ("ProxySettingsActivity", "createView"): _this_screen,
+    ("DialogsActivity", "getDialogsArray"): _this_dialogs_array,
+    ("MessagesController", "sortDialogs"): _this_dialogs_controller,
+    ("DialogsSearchAdapter", "updateSearchCountText"): _this_search_count,
+    ("DialogsSearchAdapter", "searchDialogs"): _this_search_count,
+    ("ChatActivity", "createView"): _this_create_view,
+    ("ConnectionsManager", "setAppPaused"): _this_app_paused,
+    ("MessagesController", "getDialogFilters"): _this_dialog_filters,
+    ("DialogsActivity", "createView"): _this_create_view,
+    ("ProfileActivity", "createView"): _this_create_view,
+    ("MainTabsActivity", "createView"): _this_create_view,
+    ("TopicsFragment", "createView"): _this_create_view,
+    ("PluginSettingsActivity", "createView"): _this_create_view,
+    ("ChatAvatarContainer", "<init>"): _this_avatar_container,
+    ("MessagesController", "<init>"): _this_messages_controller,
+    ("PhotoViewer", "setParentActivity"): _this_photo_viewer,
+    ("ItemOptions", "show"): _this_options,
+    ("ChatActivityEnterView", "checkSendButton"): _this_enter_view,
+    ("ChatActivityEnterView", "onTextChanged"): _this_enter_view,
+    ("ChatActivityEnterView", "<init>"): _this_enter_view,
+    ("ChatActivityEnterView", "onAttachedToWindow"): _this_enter_view,
+    ("ChatMessageCell", "onLongPress"): _this_first_arg,
+    ("ChatMessageCell", "performLongClick"): _this_first_arg,
+    ("AudioPlayerAlert", "<init>"): _this_player,
+    ("AudioPlayerAlert", "show"): _this_player,
+}
+_VIRTUAL_HOOKS.update({
+    ("ChatActivityEnterView", "<init>"): "chat_open",
+    ("ChatActivityEnterView", "onAttachedToWindow"): "chat_open",
+    ("ChatMessageCell", "onLongPress"): "message_menu",
+    ("ChatMessageCell", "performLongClick"): "message_menu",
+    ("AudioPlayerAlert", "<init>"): "player_title",
+    ("AudioPlayerAlert", "show"): "player_title",
+    ("ChatActivity", "onAttachedToWindow"): "chat_open",
+    ("ProfileActivity", "onAttachedToWindow"): "profile_open",
+    ("DialogsActivity", "onAttachedToWindow"): "dialogs_open",
+    ("TopicsFragment", "onFragmentCreate"): "chat_open",
+    ("TopicsFragment", "onFragmentDestroy"): "chat_close",
+    ("ChatAvatarContainer", "<init>"): "chat_open",
+    ("MessagesController", "<init>"): "app_create",
+    ("PhotoViewer", "openPhoto"): "media_view_open",
+    ("PhotoViewer", "openPhotoForSelect"): "media_view_open",
+    ("PhotoViewer", "setParentActivity"): "media_view_open",
+    ("PhotoViewer", "openMedia"): "media_view_open",
+    ("UserConfig", "isPremium"): "app_create",
+    ("UserConfig", "hasPremiumOnAccounts"): "app_create",
+    ("MessagesController", "premiumFeaturesBlocked"): "app_create",
+    ("ChatActivity", "showGreetInfo"): "chat_open",
+    ("ChatActivity", "updateTopPanel"): "chat_open",
+    ("ChatActivity", "updateTopPanelView"): "chat_open",
+    ("PluginCell", "set"): "screen_plugins",
+    ("PluginsActivity", "createView"): "screen_plugins",
+    ("PluginsActivity", "fillItems"): "screen_plugins",
+    ("PluginsActivity", "onResume"): "screen_plugins",
+    ("SessionsActivity", "createView"): "screen_sessions",
+    ("SessionsActivity", "onResume"): "screen_sessions",
+    ("ProxyListActivity", "createView"): "screen_proxies",
+    ("ProxySettingsActivity", "createView"): "screen_proxies",
+    ("ConnectionsManager", "setAppPaused"): "app_pause",
+    ("MessagesController", "getDialogFilters"): "dialogs_open",
+    ("MessagesController", "deleteMessages"): "messages_deleted",
+    ("MessagesController", "markDialogMessageAsDeleted"): "messages_deleted",
+    ("ChatActivity", "removeMessageObject"): "messages_deleted",
+    ("ChatActivity", "processDeletedMessages"): "messages_deleted",
+    ("MediaController", "updatePlayingMessageProgress"): "player_title",
+    ("DialogsActivity", "getDialogsArray"): "dialogs_open",
+    ("DialogsActivity", "updateFilterTabs"): "dialogs_open",
+    ("DialogsActivity", "updateDialogsHint"): "dialogs_open",
+    ("DialogsActivity", "updateProxyButton"): "dialogs_open",
+    ("DialogsActivity", "updateRows"): "dialogs_open",
+    ("MessagesController", "sortDialogs"): "dialogs_open",
+    ("DialogsSearchAdapter", "updateSearchCountText"): "dialogs_search",
+    ("DialogsSearchAdapter", "searchDialogs"): "dialogs_search",
+    ("ChatActivity", "onActivityResult"): "activity_result",
+    ("ChatActivity", "processSelectedOption"): "message_menu",
+    ("EditTextCaption", "performMenuAction"): "compose_changed",
+    ("EditTextCaption", "onTextContextMenuItem"): "compose_changed",
+    ("ReactionsContainerLayout", "setVisibleReactionsList"): "message_menu",
+    ("ChatMessageCell", "updateWaveform"): "message_text",
+    ("ChatActivity", "openForward"): "forward",
+    ("ChatActivity", "forwardMessages"): "forward",
+    ("ChatActivity", "updatePinnedMessageView"): "pinned_update",
+    ("ChatActivity", "updatePinnedListButton"): "pinned_update",
+    ("ChatActivity", "updateMessagesVisiblePart"): "pinned_update",
+    ("Theme", "applyTheme"): "theme_changed",
+    ("Theme", "applyChatTheme"): "theme_changed",
+    ("Theme", "removeCustomColors"): "theme_changed",
+    ("Theme", "refreshThemeColors"): "theme_changed",
+    ("SharedMediaLayout", "setUserInfo"): "profile_open",
+    ("SharedMediaLayout", "setChatInfo"): "profile_open",
+    ("ProfileActivity", "setUserInfo"): "profile_open",
+    ("ChatActivity", "openAttachMenu"): "attach_menu",
+    ("ChatActivityEnterView", "openAttachMenu"): "attach_menu",
+    ("ChatActivity", "createChatAttachView"): "attach_menu",
+    ("MentionsAdapter", "searchUsernameOrHashtag"): "mention_search",
+    ("MentionsAdapter", "searchForContextBot"): "mention_search",
+    ("MessageSendPreview", "setItemOptions"): "send_menu",
+    ("ItemOptions", "show"): "send_menu",
+    ("ChatActivity", "startMultiselect"): "selection_start",
+    ("ChatActivity", "fillActionModeMenu"): "selection_start",
+    ("ChatActivity", "showActionMode"): "selection_start",
+    ("ChatActivity", "hideActionMode"): "selection_end",
+    ("ChatActivity", "clearSelection"): "selection_end",
+    ("ChatActivityEnterView", "checkSendButton"): "compose_changed",
+    ("ChatActivityEnterView", "onTextChanged"): "compose_changed",
+    ("DialogsActivity", "showSearch"): "dialogs_search",
+    ("DialogsActivity", "onSearchExpand"): "dialogs_search",
+    ("ChatActivity", "didPressMessageUrl"): "link_click",
+    ("ChatActivity", "openUrl"): "link_click",
+    ("AndroidUtilities", "openUrl"): "link_click",
+    ("MessagesController", "processUpdates"): "incoming",
+    ("MessagesController", "processUpdateArray"): "incoming",
+    ("MessagesController", "didReceivedNewMessages"): "incoming",
+    ("NotificationCenter", "didReceivedNewMessages"): "incoming",
+})
+
 _UI_KINDS = {"message_text": "message_text", "chat_subtitle": "chat_subtitle", "chat_subtitle_set": "chat_subtitle",
              "copy_text": "copy_text", "chat_title": "chat_title", "dialog_name": "dialog_name",
              "dialog_update": "dialog_name"}
@@ -313,6 +577,11 @@ _EVENT_KINDS = {
     "send_reaction": "send_reaction", "notification": "notification", "avatar_click": "avatar_click",
     "player_next": "player_next", "player_prev": "player_prev", "player_stop": "player_stop",
     "select_message": "select_message", "send_media": "send_media",
+    "send_menu": "send_menu", "selection_start": "selection_start", "selection_end": "selection_end",
+    "compose_changed": "compose_changed", "dialogs_search": "dialogs_search",
+    "media_view_open": "media_view_open", "attach_menu": "attach_menu", "mention_search": "mention_search",
+    "forward": "forward", "pinned_update": "pinned_update", "theme_changed": "theme_changed",
+    "messages_deleted": "messages_deleted", "screen_plugins": "screen_open", "screen_sessions": "screen_open", "screen_proxies": "screen_open",
 }
 _HOST_KINDS = dict(_UI_KINDS, **_EVENT_KINDS)
 
@@ -526,6 +795,13 @@ class BasePlugin:
     enabled: bool = True
     error_message: Optional[str] = None
 
+    def __init__(self):
+        values = self.__dict__
+        values.setdefault("_lifecycle", None)
+        values.setdefault("requirements", [])
+        values.setdefault("icon", None)
+        values.setdefault("initialized", False)
+
     def on_plugin_load(self):
         pass
 
@@ -667,6 +943,10 @@ class BasePlugin:
 
     def add_file_hook(self, file_info):
         import file_utils
+        _host._perm(self.id, "files", True, "add_file_hook(%s)" % (getattr(file_info, "ext", ""),))
+        if _host._perm_denied(self.id, "files"):
+            self.log("add_file_hook: permission files is denied")
+            return None
         secret = file_utils.FilesController.register(file_info)
         self._extera_state("_exd_file_hooks", dict)[file_info.ext] = secret
         return secret
@@ -680,6 +960,10 @@ class BasePlugin:
 
     def add_intent_hook(self, info, type=IntentHookType.BEFORE):
         import intents
+        _host._perm(self.id, "intents", True, "add_intent_hook()")
+        if _host._perm_denied(self.id, "intents"):
+            self.log("add_intent_hook: permission intents is denied")
+            return None
         kind = type.value if isinstance(type, IntentHookType) else type
         if kind in (IntentHookType.AFTER.value, "after", "AFTER"):
             handle = intents.IntentsManager.new_global_after_handler(info)
@@ -697,8 +981,10 @@ class BasePlugin:
             hooks.remove(handler_id)
 
 
-    def log(self, msg):
-        _host.log(f"[{self._extera_plugin_id or '?'}] {msg}")
+    def log(self, message=None, **kwargs):
+        if message is None:
+            message = kwargs.get("msg", "")
+        _host.log(f"[{self._extera_plugin_id or '?'}] {message}")
 
     @property
     def logger(self):
@@ -841,6 +1127,10 @@ class BasePlugin:
                 value = None
             if isinstance(value, str) and value:
                 name = value
+        if not name and not isinstance(target, (type, str)):
+            type_name = type(target).__dict__.get("_java_name") or type(target).__name__.lstrip("_")
+            if isinstance(type_name, str) and type_name[:1].isupper():
+                name = type_name
         if not name:
             try:
                 name = str(target)
@@ -872,9 +1162,20 @@ class BasePlugin:
     def _exd_virtual_hook(self, target, method_name, handler_obj, priority):
         key = self._exd_target(target, method_name)
         kind = _VIRTUAL_HOOKS.get(key)
+        if kind is None and isinstance(key, tuple) and len(key) == 2:
+            import exd_java
+            known = {clazz for (clazz, _) in _VIRTUAL_HOOKS}
+            if key[0] not in known or exd_java.lookup(str(key[0])) is None:
+                kinds = {k for (clazz, method), k in _VIRTUAL_HOOKS.items() if method == key[1]}
+                if len(kinds) == 1 and key[1] not in ("<init>", "show", "dismiss", "run", "onClick"):
+                    kind = kinds.pop()
         if kind is None:
             return None
         handlers = self.__dict__.setdefault("_exd_virtual_" + kind, [])
+        try:
+            handler_obj._exd_key = key
+        except Exception:
+            pass
         handlers.append(handler_obj)
         if kind == "send":
             _host.add_send_hook(self.id, int(priority or 0))
@@ -928,7 +1229,12 @@ class BasePlugin:
 
     def hook_method(self, method_or_constructor=None, xposed_hook=None, priority=None, filters=None, *,
                     before=None, after=None, before_filters=None, after_filters=None, method=None, handler=None):
+        _host._perm(self.id, "hooks", True, "hook_method(%s)" % (self._exd_perm_target(
+            method if method_or_constructor is None else method_or_constructor),))
         method_or_constructor = method if method_or_constructor is None else method_or_constructor
+        if _host._perm_denied(self.id, "hooks"):
+            self.log("hook_method %s: permission hooks is denied" % (self._exd_perm_target(method_or_constructor),))
+            return _xposed.Unhook("exd_denied", method_or_constructor, xposed_hook or handler, self)
         xposed_hook = handler if xposed_hook is None else xposed_hook
         if isinstance(method_or_constructor, str) and isinstance(xposed_hook, str):
             real = priority if not isinstance(priority, int) else filters
@@ -949,8 +1255,13 @@ class BasePlugin:
     def hook_all_methods(self, hook_class=None, method_name=None, xposed_hook=None, priority=None, filters=None, *,
                          before=None, after=None, before_filters=None, after_filters=None,
                          clazz=None, handler=None) -> list:
+        _host._perm(self.id, "hooks", True, "hook_all_methods(%s, \"%s\")" % (
+            self._exd_perm_target(clazz if hook_class is None else hook_class), method_name))
         hook_class = clazz if hook_class is None else hook_class
         xposed_hook = handler if xposed_hook is None else xposed_hook
+        if _host._perm_denied(self.id, "hooks"):
+            self.log("hook_all_methods %s: permission hooks is denied" % (method_name,))
+            return []
         handler_obj = self._extera_build_method_handler(xposed_hook, before, after, before_filters, after_filters)
         return self._extera_hook_all("methods", hook_class, method_name, handler_obj,
                                      self._exd_priority(xposed_hook, priority))
@@ -958,13 +1269,89 @@ class BasePlugin:
     def hook_all_constructors(self, hook_class=None, xposed_hook=None, priority=None, filters=None, *,
                               before=None, after=None, before_filters=None, after_filters=None,
                               clazz=None, handler=None) -> list:
+        _host._perm(self.id, "hooks", True, "hook_all_constructors(%s)" % (self._exd_perm_target(
+            clazz if hook_class is None else hook_class),))
         hook_class = clazz if hook_class is None else hook_class
         xposed_hook = handler if xposed_hook is None else xposed_hook
+        if _host._perm_denied(self.id, "hooks"):
+            self.log("hook_all_constructors: permission hooks is denied")
+            return []
         handler_obj = self._extera_build_method_handler(xposed_hook, before, after, before_filters, after_filters)
         return self._extera_hook_all("constructors", hook_class, None, handler_obj,
                                      self._exd_priority(xposed_hook, priority))
 
-    def unhook_method(self, unhook_obj):
+    def _exd_perm_target(self, target):
+        try:
+            if isinstance(target, str):
+                return target
+            return str(self._exd_target(target))
+        except Exception:
+            return type(target).__name__
+
+    def _partial_missing(self, kind, **targets):
+        missing = [name for name, value in targets.items() if value is None]
+        if missing:
+            self.log(f"Cannot install a partial {kind} hook: {', '.join(missing)} is None")
+        return bool(missing)
+
+    def _partial_after(self, target, callback, priority, param_types, description):
+        if callback is None:
+            raise TypeError("callback cannot be None")
+        plugin = self
+
+        def after(param):
+            chain = PartialChain(param, param_types)
+            try:
+                result = callback(chain)
+            except Exception:
+                if not chain.threw:
+                    plugin.log(f"Partial hook error on {description}: {traceback.format_exc(limit=4)}")
+                return
+            if not chain.threw:
+                param.setResult(result)
+
+        try:
+            return self.hook_method(target, after=after, priority=priority)
+        except Exception as e:
+            self.log(f"Error while installing a partial hook on {description}: {e}")
+            return None
+
+    def hook_call_site(self, in_method, callee, callback, occurrence: int = -1, priority=None):
+        if self._partial_missing("call site", in_method=in_method, callee=callee):
+            return None
+        return self._partial_after(callee, callback, priority, None,
+                                   f"{self._exd_target(callee)} in {self._exd_target(in_method)}")
+
+    def hook_field_read(self, in_method, field, callback, occurrence: int = -1, priority=None):
+        if self._partial_missing("field read", in_method=in_method, field=field):
+            return None
+        self.log(f"hook_field_read in {self._exd_target(in_method)} is not available on desktop")
+        return None
+
+    def hook_field_write(self, in_method, field, callback, occurrence: int = -1, priority=None):
+        if self._partial_missing("field write", in_method=in_method, field=field):
+            return None
+        self.log(f"hook_field_write in {self._exd_target(in_method)} is not available on desktop")
+        return None
+
+    def hook_string_constant(self, in_method, text: str, callback, occurrence: int = -1, priority=None):
+        if self._partial_missing("string constant", in_method=in_method):
+            return None
+        self.log(f"hook_string_constant in {self._exd_target(in_method)} is not available on desktop")
+        return None
+
+    def hook_return_value(self, in_method, callback, occurrence: int = -1, priority=None):
+        if self._partial_missing("return value", in_method=in_method):
+            return None
+        return self._partial_after(in_method, callback, priority, ["value"],
+                                   f"returns of {self._exd_target(in_method)}")
+
+    def unhook_partial(self, handle):
+        if handle is not None:
+            self.unhook_method(handle)
+
+    def unhook_method(self, unhook=None, **kwargs):
+        unhook_obj = kwargs.get("unhook_obj", unhook)
         if unhook_obj is None:
             return
         ids = unhook_obj if isinstance(unhook_obj, (list, tuple, set)) else [unhook_obj]
@@ -1019,3 +1406,6 @@ class BasePlugin:
                 getattr(module, cleanup)(self._extera_plugin_id)
             except Exception:
                 pass
+
+
+from android_utils import log

@@ -9,6 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/weak_ptr.h"
 #include "base/unique_qptr.h"
+#include "dialogs/dialogs_key.h"
 #include "ui/effects/animations.h"
 #include "media/player/media_player_float.h"
 #include "mtproto/sender.h"
@@ -367,6 +368,8 @@ private:
 	Ui::Animations::Simple _exdThirdFade;
 	Ui::Animations::Simple _exdThirdSlide;
 	bool _exdNoThirdSlide = false;
+	Dialogs::Key _exdThirdKey;
+	bool _exdThirdCanWrite = false;
 	bool _exdNoThirdRestore = false;
 	bool _exdFocusHistory = false;
 	base::unique_qptr<Ui::RpWidget> _exdThirdGap;

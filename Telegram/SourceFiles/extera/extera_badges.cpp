@@ -5,6 +5,7 @@
 #include "styles/style_basic.h"
 
 #include "data/data_peer.h"
+#include "data/data_user.h"
 #include "settings.h"
 
 #include <QtCore/QDateTime>
@@ -145,7 +146,6 @@ bool Apply(const QByteArray &bytes) {
 	auto result = base::flat_map<uint64, OwnBadge>();
 	auto number = 0;
 	for (const auto &entry : value.toArray()) {
-		++number;
 		const auto object = entry.toObject();
 		const auto id = ReadId(object.value(u"id"_q));
 		if (!id) {
@@ -162,7 +162,7 @@ bool Apply(const QByteArray &bytes) {
 			continue;
 		}
 		auto badge = OwnBadge{
-			.number = number,
+			.number = ++number,
 			.type = object.value(u"type"_q).toString(),
 			.documentId = emoji,
 			.text = text,
@@ -622,35 +622,33 @@ bool BadgeIsCustom(not_null<PeerData*> peer) {
 	return Data().custom.contains(BareId(peer));
 }
 
+[[nodiscard]] const OwnBadge *FindNumbered(not_null<PeerData*> peer) {
+	const auto user = peer->asUser();
+	if (!user || user->isBot()) {
+		return nullptr;
+	}
+	const auto &users = Own().users;
+	const auto i = users.find(BareId(peer));
+	return (i != end(users)) ? &i->second : nullptr;
+}
+
 int BadgeHolders(not_null<PeerData*> peer) {
-	const auto own = FindOwn(peer);
+	const auto own = FindNumbered(peer);
 	if (!own || own->type.isEmpty()) {
 		return 0;
 	}
 	auto result = 0;
-	for (const auto map : { &Own().users, &Own().channels, &Own().bots }) {
-		for (const auto &[id, badge] : *map) {
-			if (badge.type == own->type) {
-				++result;
-			}
+	for (const auto &[id, badge] : Own().users) {
+		if (badge.type == own->type) {
+			++result;
 		}
 	}
 	return result;
 }
 
 int BadgeNumber(not_null<PeerData*> peer) {
-	if (const auto own = FindOwn(peer)) {
-		return own->number;
-	}
-	if (const auto &trusted = Own().trusted) {
-		const auto id = BareId(peer);
-		for (auto i = 0; i != int(trusted->size()); ++i) {
-			if ((*trusted)[i].id == id) {
-				return i + 1;
-			}
-		}
-	}
-	return 0;
+	const auto own = FindNumbered(peer);
+	return own ? own->number : 0;
 }
 
 QString BadgeCustomText(not_null<PeerData*> peer) {

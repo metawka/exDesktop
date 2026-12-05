@@ -29,9 +29,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
-#include "ui/rect.h"
 #include "ui/wrap/slide_wrap.h"
 #include "extera/extera_config.h"
+#include "ui/rect.h"
+
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
 
@@ -214,7 +215,10 @@ void DeleteMessagesBox::prepare() {
 				}, _revokeRemember->lifetime());
 				_revokeRemember->heightValue(
 				) | rpl::on_next([=](int h) {
-					setDimensions(st::boxWidth, _fullHeight + h);
+					setDimensions(
+						st::boxWidth,
+						_fullHeight + (h > 0 ? h + st::boxLittleSkip : 0));
+					resizeEvent(nullptr);
 				}, lifetime());
 				appendDetails(std::move(revoke->description));
 			} else if (peer->isChannel()) {
@@ -463,7 +467,10 @@ void DeleteMessagesBox::resizeEvent(QResizeEvent *e) {
 		if (_revokeRemember) {
 			_revokeRemember->resizeToNaturalWidth(availableWidth);
 			_revokeRemember->moveToLeft(padding.left(),top);
-			top += _revokeRemember->heightNoMargins();
+			const auto remember = _revokeRemember->heightNoMargins();
+			if (remember > 0) {
+				top += remember + st::boxLittleSkip;
+			}
 		}
 	}
 	if (_exdKeep) {

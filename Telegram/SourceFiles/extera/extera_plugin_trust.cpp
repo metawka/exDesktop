@@ -9,14 +9,143 @@
 #include "main/main_session.h"
 #include "mtproto/facade.h"
 
+#include "settings.h"
+
 #include <QtCore/QCryptographicHash>
+#include <QtCore/QDateTime>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtNetwork/QNetworkAccessManager>
+#include <QtNetwork/QNetworkReply>
+#include <QtNetwork/QNetworkRequest>
+#include <openssl/bio.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
 
 namespace Extera::PluginTrust {
 namespace {
 
 constexpr auto kChunk = 512 * 1024;
+constexpr auto kKpmBlockedChannel = 2189715950ULL;
+constexpr auto kKpmCacheAge = 6 * 60 * 60;
+constexpr auto kKpmPublicKey = "-----BEGIN PUBLIC KEY-----\n"
+	"MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1sul8iqoFj4QVHIUTNAq\n"
+	"cPz+tsrq9bYx3L6SkSddsU8bnWd/2SpRBthtKyLZ4hZoE58veOSBEPk34vL8qrMU\n"
+	"rIfJ27l/Jdyr02Rkc0SiB4K6MHc8iT7s6QbzuW19/scAxxgPZ81kGlkyg7YrNoir\n"
+	"f7/gakye9onlVBas66FlkqSQjvH1C8fgtsJIZMD48lR3GE7AC/fB2UAkT7PgFrn5\n"
+	"0dqWFX7V0SlPraVx6VCLYltc7dfuyTMTz7V+kQbVWmCBGzgVMrYTwyST4B4twDTQ\n"
+	"nEa4pnNsHjq35dxlouOfcZETEFXZVESENe3APy7UWAAkUsPY8cNXUZlOxwBjYi6D\n"
+	"4QIDAQAB\n"
+	"-----END PUBLIC KEY-----\n";
+
+struct KpmSigned {
+	QString id;
+	QString version;
+	QString signature;
+};
+
+struct KpmCache {
+	base::flat_map<QString, KpmSigned> hashes;
+	bool loaded = false;
+	int64 stamp = 0;
+	std::vector<Fn<void()>> waiting;
+	bool fetching = false;
+};
+
+[[nodiscard]] KpmCache &Kpm() {
+	static auto result = KpmCache();
+	return result;
+}
+
+[[nodiscard]] QString KpmCachePath() {
+	return cWorkingDir() + u"tdata/exd_kpm_store.json"_q;
+}
+
+void KpmParse(const QByteArray &data) {
+	auto &cache = Kpm();
+	cache.hashes.clear();
+	const auto object = QJsonDocument::fromJson(data).object();
+	for (auto i = object.begin(); i != object.end(); ++i) {
+		const auto info = i.value().toObject();
+		const auto add = [&](const QJsonObject &entry, const QString &version) {
+			const auto hash = entry.value(u"hash"_q).toString().toLower();
+			const auto signature = entry.value(u"signature"_q).toString();
+			if (!hash.isEmpty() && !signature.isEmpty()) {
+				cache.hashes[hash] = { i.key(), version, signature };
+			}
+		};
+		add(info, info.value(u"version"_q).toString());
+		const auto legacy = info.value(u"legacy_version"_q).toObject();
+		for (auto j = legacy.begin(); j != legacy.end(); ++j) {
+			add(j.value().toObject(), j.key());
+		}
+	}
+}
+
+void KpmLoadCache() {
+	auto &cache = Kpm();
+	if (cache.loaded) {
+		return;
+	}
+	cache.loaded = true;
+	auto file = QFile(KpmCachePath());
+	if (file.open(QIODevice::ReadOnly)) {
+		KpmParse(file.readAll());
+		cache.stamp = QFileInfo(file).lastModified().toSecsSinceEpoch();
+	}
+}
+
+[[nodiscard]] QStringList KpmStoreUrls() {
+	return {
+		u"https://git.kangel.xyz/KangelPlugins/Plugins-Store/raw/branch/main/store.json"_q,
+		u"https://raw.githubusercontent.com/Kangel-Plugins/Plugins-Store/main/store.json"_q,
+		u"https://codeberg.org/Kangel/Plugins-Store/raw/branch/main/store.json"_q,
+		u"https://gitverse.ru/api/repos/bigfishtheory/Plugins-Store/raw/branch/main/store.json"_q,
+	};
+}
+
+void KpmFetchStore(QStringList urls) {
+	static auto manager = (QNetworkAccessManager*)nullptr;
+	if (!manager) {
+		manager = new QNetworkAccessManager();
+	}
+	const auto finish = [] {
+		auto &cache = Kpm();
+		cache.fetching = false;
+		for (const auto &callback : base::take(cache.waiting)) {
+			callback();
+		}
+	};
+	if (urls.isEmpty()) {
+		finish();
+		return;
+	}
+	auto request = QNetworkRequest(QUrl(urls.takeFirst()));
+	request.setRawHeader("User-Agent", "Mozilla/5.0");
+	request.setTransferTimeout(15000);
+	const auto reply = manager->get(request);
+	QObject::connect(reply, &QNetworkReply::finished, [=] {
+		reply->deleteLater();
+		const auto data = (reply->error() == QNetworkReply::NoError)
+			? reply->readAll()
+			: QByteArray();
+		if (data.isEmpty() || !QJsonDocument::fromJson(data).isObject()) {
+			KpmFetchStore(urls);
+			return;
+		}
+		KpmRemember(data);
+		finish();
+	});
+}
+
+[[nodiscard]] bool KpmFind(const QString &hash) {
+	KpmLoadCache();
+	const auto i = Kpm().hashes.find(hash.toLower());
+	return (i != Kpm().hashes.end())
+		&& KpmValid(i->second.id, i->second.version, hash.toLower(), i->second.signature);
+}
 constexpr auto kMaxSize = int64(8 * 1024 * 1024);
 
 struct Verification {
@@ -167,9 +296,88 @@ void Search(
 
 } // namespace
 
+bool KpmValid(
+		const QString &id,
+		const QString &version,
+		const QString &hash,
+		const QString &signature) {
+	const auto sign = QByteArray::fromBase64(signature.toLatin1());
+	if (sign.isEmpty()) {
+		return false;
+	}
+	const auto message = (id + ':' + version + ':' + hash).toUtf8();
+	const auto bio = BIO_new_mem_buf(kKpmPublicKey, -1);
+	if (!bio) {
+		return false;
+	}
+	const auto key = PEM_read_bio_PUBKEY(bio, nullptr, nullptr, nullptr);
+	BIO_free(bio);
+	if (!key) {
+		return false;
+	}
+	const auto context = EVP_MD_CTX_new();
+	const auto ok = context
+		&& (EVP_DigestVerifyInit(
+			context,
+			nullptr,
+			EVP_sha256(),
+			nullptr,
+			key) == 1)
+		&& (EVP_DigestVerify(
+			context,
+			reinterpret_cast<const unsigned char*>(sign.constData()),
+			sign.size(),
+			reinterpret_cast<const unsigned char*>(message.constData()),
+			message.size()) == 1);
+	if (context) {
+		EVP_MD_CTX_free(context);
+	}
+	EVP_PKEY_free(key);
+	return ok;
+}
+
+void KpmRemember(const QByteArray &store) {
+	auto &cache = Kpm();
+	cache.loaded = true;
+	KpmParse(store);
+	cache.stamp = QDateTime::currentSecsSinceEpoch();
+	auto file = QFile(KpmCachePath());
+	if (file.open(QIODevice::WriteOnly)) {
+		file.write(store);
+	}
+}
+
+void KpmCheck(const QString &sha256, Fn<void(bool)> done) {
+	if (sha256.isEmpty()) {
+		done(false);
+		return;
+	}
+	if (KpmFind(sha256)) {
+		done(true);
+		return;
+	}
+	auto &cache = Kpm();
+	const auto fresh = (QDateTime::currentSecsSinceEpoch() - cache.stamp)
+		< kKpmCacheAge;
+	if (fresh && !cache.hashes.empty()) {
+		done(false);
+		return;
+	}
+	cache.waiting.push_back([=] {
+		done(KpmFind(sha256));
+	});
+	if (!cache.fetching) {
+		cache.fetching = true;
+		KpmFetchStore(KpmStoreUrls());
+	}
+}
+
+bool IsKpmSigned(const QString &path) {
+	return KpmFind(Sha256(path));
+}
+
 std::vector<Source> Sources() {
 	auto result = std::vector<Source>{
-		{ .id = 2189715950ULL, .username = u"exteraPluginsSup"_q },
 		{ .id = 3914431400ULL, .username = u"exDesktopPlugins"_q },
 	};
 	if (const auto remote = Extera::TrustedSources()) {
@@ -178,7 +386,7 @@ std::vector<Source> Sources() {
 				result,
 				source.id,
 				&Source::id);
-			if (!exists) {
+			if (!exists && source.id != kKpmBlockedChannel) {
 				result.push_back({
 					.id = source.id,
 					.username = source.username,
@@ -237,6 +445,18 @@ void Verify(
 		Finish(state, true);
 		return;
 	}
+	if (KpmFind(state->hash)) {
+		Finish(state, true);
+		return;
+	}
+	++state->pending;
+	KpmCheck(state->hash, [=](bool kpm) {
+		if (kpm) {
+			Finish(state, true);
+		} else {
+			Release(state);
+		}
+	});
 	++state->pending;
 	const auto query = info.completeBaseName();
 	for (const auto &source : Sources()) {

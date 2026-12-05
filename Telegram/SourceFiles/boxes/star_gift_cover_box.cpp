@@ -30,6 +30,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/labels.h"
 #include "ui/wrap/vertical_layout.h"
 #include "ui/dynamic_image.h"
+#include "ui/image/image_prepare.h"
+#include "ui/layers/box_content.h"
 #include "ui/dynamic_thumbnails.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
@@ -1259,7 +1261,47 @@ void UniqueGiftCoverWidget::layoutContent(
 }
 
 void UniqueGiftCoverWidget::paintEvent(QPaintEvent *e) {
+	const auto radius = st::boxRadius;
+	auto box = (QWidget*)nullptr;
+	for (auto parent = parentWidget(); parent; parent = parent->parentWidget()) {
+		if (dynamic_cast<Ui::BoxContent*>(parent)) {
+			box = parent;
+			break;
+		}
+	}
+	const auto rounded = (radius > 8)
+		&& box
+		&& (mapTo(box, QPoint()).y() + box->y() < radius);
+	if (!rounded) {
+		auto p = QPainter(this);
+		paintContent(p);
+		return;
+	}
+	const auto ratio = style::DevicePixelRatio();
+	auto image = QImage(
+		size() * ratio,
+		QImage::Format_ARGB32_Premultiplied);
+	image.setDevicePixelRatio(ratio);
+	image.fill(Qt::transparent);
+	{
+		auto q = QPainter(&image);
+		paintContent(q);
+	}
+	static auto masks = std::array<QImage, 4>();
+	static auto maskRadius = 0;
+	if (maskRadius != radius * ratio) {
+		maskRadius = radius * ratio;
+		masks = Images::CornersMask(radius);
+	}
+	image = Images::Round(
+		std::move(image),
+		masks,
+		RectPart::TopLeft | RectPart::TopRight);
 	auto p = QPainter(this);
+	p.drawImage(0, 0, image);
+}
+
+void UniqueGiftCoverWidget::paintContent(QPainter &p) {
 	auto progress = _state->crossfade.value(_state->crossfading ? 1. : 0.);
 	if (_state->updateAttributesPending && progress >= 0.5) {
 		_state->updateAttributesPending = false;

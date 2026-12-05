@@ -76,3 +76,4 @@ settings.local.json
 /docs/changelog/
 /tests/test_extera_plugins
 bin/
+MAIN_PLAN.md

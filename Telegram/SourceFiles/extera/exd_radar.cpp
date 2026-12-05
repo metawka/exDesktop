@@ -110,7 +110,8 @@ namespace {
 bool Matches(not_null<HistoryItem*> item) {
 	if (!Extera::Bool(u"exd_keyword_radar"_q)
 		|| item->out()
-		|| item->history()->peer->isSelf()) {
+		|| !(item->history()->peer->isChat()
+			|| item->history()->peer->isMegagroup())) {
 		return false;
 	}
 	const auto text = item->originalText().text;

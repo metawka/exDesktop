@@ -10,6 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 
 #include "ui/effects/ripple_animation.h"
+
 #include "styles/style_widgets.h"
 
 namespace Ui {

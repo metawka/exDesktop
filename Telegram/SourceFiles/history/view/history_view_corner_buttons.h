@@ -7,10 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
-#include "ui/effects/animations.h"
-#include "ui/rp_widget.h"
 #include "base/object_ptr.h"
 #include "base/unique_qptr.h"
+#include "ui/effects/animations.h"
+#include "ui/rp_widget.h"
 
 class History;
 class HistoryItem;
@@ -93,6 +93,7 @@ public:
 	void updateUnreadThingsVisibility();
 	void updateJumpDownVisibility(std::optional<int> counter = {});
 	void updatePositions();
+	void setExdBottomSkip(int skip);
 
 	[[nodiscard]] rpl::producer<> stashClicks() const;
 	void setStashMenuFiller(Fn<void(not_null<Ui::PopupMenu*>)> filler);
@@ -154,6 +155,8 @@ private:
 	QVector<FullMsgId> _replyReturns;
 
 	bool _replyReturnStarted = false;
+
+	int _exdBottomSkip = 0;
 
 };
 

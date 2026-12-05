@@ -55,17 +55,16 @@ Read with `self.get_setting("enabled", True)`, write with `self.set_setting(key,
 
 ## ui
 `from ui.bulletin import BulletinHelper` and `BulletinHelper.show_info(text)`, `show_error`, `show_success`.
-`from ui.alert import AlertDialogBuilder`: `builder = AlertDialogBuilder(None)`, `set_title`, `set_message`, `set_items(items, on_click)`, `set_positive_button(text, on_click)`, `show()`.
+`from ui.alert import AlertDialogBuilder`: `builder = AlertDialogBuilder(None)`, `set_title`, `set_message`, `set_items(items, on_click)`, `set_view(view)`, `set_positive_button(text, on_click)`, `show()`.
 `from android_utils import run_on_ui_thread, copy_to_clipboard`.
-Custom Android views, Canvas, cells and screens are not available.
+Android views work and are shown in client windows: LinearLayout, FrameLayout, ScrollView, TextView, EditText, Button, Switch, CheckBox, SeekBar, ProgressBar, ImageView, Canvas with Paint, BottomSheet, AlertDialog.Builder with setView, Dialog, PopupWindow, WindowManager.addView for floating windows, Telegram cells (TextCell, TextCheckCell, TextSettingsCell, HeaderCell, UserCell), BaseFragment and UniversalFragment screens opened with presentFragment. android.webkit.WebView and ui.webapp.WebApp open web pages.
 
 ## client
 `from client_utils import send_text, send_message, send_photo, send_document, edit_message, run_on_queue, get_last_fragment, get_selected_account`.
 `send_text(dialog_id, text)`, `run_on_queue(fn)` runs work in background.
 
 ## files
-Paths must work on Windows, Linux and macOS: os.path.join(get_plugin_dir(), "data.json"), never "folder\\file" or "C:/...". Linux file names are case-sensitive. Text files: open(path, encoding="utf-8").
-`from file_utils import get_plugin_dir, get_plugin_cache_dir, pick_file`. `pick_file(callback, title, filters, multiple)` opens a file dialog, callback gets a list of paths. Relative paths in open() and sqlite3.connect() point to the plugin folder. Folders outside need user consent.
+`file_utils.get_plugin_dir()`, `get_cache_dir()`, `get_files_dir()` and plain `open` inside them. FileLoader.loadFile downloads Telegram documents to getPathToAttach and posts NotificationCenter.fileLoaded. MediaMetadataRetriever reads duration, size and frames of local media. MediaPlayer plays local audio files.
 
 ## hooks
 These Android hooks work on desktop with `self.hook_all_methods(find_class("org.telegram.ui.ChatActivity"), "onResume", Handler())` or `self.hook_method(cls.getDeclaredMethod("onResume"), Handler())`, where Handler has before_hooked_method(self, param) and after_hooked_method(self, param):

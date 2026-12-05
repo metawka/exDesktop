@@ -916,12 +916,15 @@ def _ensure_api():
         "settings": {"SettingsController": SettingsController},
     }
     parts["assets"].update({"load_data_file": load_data_file, "normalize_name": normalize_name})
+    parts["_plugin"] = {"ElyxPlugin": ElyxPlugin}
+    parts["_plugin_engine"] = {"ElyxEngine": ElyxEngine}
     top = {"Asset": Asset, "Assets": Assets, "AssetNotFoundException": AssetNotFoundException,
            "AssetsDirNotFoundException": AssetsDirNotFoundException, "Strings": Strings,
            "SettingsController": SettingsController, "LazyDict": LazyDict, "gen": gen, "gen2": gen2,
            "mvel_execute": mvel_execute, "OnClickListener": OnClickListener, "Runnable": Runnable,
            "Callback": Callback, "Callback2": Callback2, "Callback3": Callback3, "CallbackReturn": CallbackReturn,
-           "get_environment": get_environment, "import_module": import_module}
+           "get_environment": get_environment, "import_module": import_module,
+           "ElyxPlugin": ElyxPlugin, "ElyxEngine": ElyxEngine}
     for root in ("elyx", "elyxcore"):
         for key, value in top.items():
             if key not in sys.modules[root].__dict__:
@@ -933,6 +936,35 @@ def _ensure_api():
                 sub = types.ModuleType(full)
                 sub.__dict__.update(values)
                 sys.modules[full] = sub
+
+
+class ElyxPlugin:
+    def __init__(self, plzip=None, raise_errors=True, **kwargs):
+        self.plzip = plzip
+        self.raise_errors = raise_errors
+        self.path = getattr(plzip, "filename", None) or kwargs.get("path") or ""
+
+
+class _ElyxEngineInstance:
+    def showInstallDialog(self, fragment=None, params=None, *args):
+        import exd_android
+        exd_android.PluginsController.getInstance().showInstallDialog(fragment, params)
+
+    def load_from_archive(self, plugin, *args):
+        path = getattr(plugin, "path", "") or ""
+        callbacks = [value for value in args if callable(value)]
+        if not path:
+            if len(callbacks) > 1:
+                callbacks[1](RuntimeError("archive path is unknown"))
+            return
+        import exd_android
+        exd_android.PluginsController.getInstance().showInstallDialog(None, path)
+        if callbacks:
+            callbacks[0]()
+
+
+class ElyxEngine:
+    instance = _ElyxEngineInstance()
 
 
 def get_environment():

@@ -10,21 +10,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extera/extera_badges.h"
 #include "extera/extera_plugin_trust.h"
 #include "extera/extera_plugins_ui.h"
-
+#include "data/stickers/data_custom_emoji.h"
 #include "data/data_changes.h"
 #include "data/data_emoji_statuses.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
-#include "data/stickers/data_custom_emoji.h"
-#include "info/profile/info_profile_values.h"
 #include "info/profile/info_profile_emoji_status_panel.h"
+#include "info/profile/info_profile_values.h"
 #include "lang/lang_keys.h"
+#include "main/main_session.h"
+#include "ui/text/text_custom_emoji.h"
 #include "ui/widgets/buttons.h"
 #include "ui/painter.h"
 #include "ui/power_saving.h"
-#include "ui/text/text_custom_emoji.h"
-#include "main/main_session.h"
+
 #include "styles/style_info.h"
 
 namespace Info::Profile {
@@ -153,10 +153,20 @@ void Badge::setContent(Content content) {
 					sizeTag()),
 				std::max(_customStatusLoopsLimit, 1));
 		}
-		_exdSecondLeft = _exdSecond ? (emoji + secondGap / 2) : -1;
+		const auto verifiedFirst = id
+			&& icon
+			&& (_content.badge == BadgeType::Verified);
+		const auto iconLeft = verifiedFirst ? 0 : emoji;
+		const auto emojiLeft = verifiedFirst
+			? (icon->width() + secondGap)
+			: 0;
+		_exdSecondLeft = _exdSecond
+			? (emojiLeft + emoji + secondGap / 2)
+			: -1;
 		const auto width = emoji
 			+ (_exdSecond ? (emoji + secondGap) : 0)
-			+ (icon ? icon->width() : 0);
+			+ (icon ? icon->width() : 0)
+			+ (verifiedFirst ? secondGap : 0);
 		const auto height = std::max(emoji, icon ? icon->height() : 0);
 		_view->resize(width, height);
 		_view->paintRequest(
@@ -165,6 +175,7 @@ void Badge::setContent(Content content) {
 				auto args = Ui::Text::CustomEmoji::Context{
 					.textColor = style.premiumFg->c,
 					.now = crl::now(),
+					.position = QPoint(emojiLeft, 0),
 					.paused = ((_animationPaused && _animationPaused())
 						|| On(PowerSaving::kEmojiStatus)),
 				};
@@ -182,7 +193,9 @@ void Badge::setContent(Content content) {
 					}
 					if (_exdSecond) {
 						auto second = badgeArgs;
-						second.position = QPoint(emoji + secondGap, 0);
+						second.position = QPoint(
+							emojiLeft + emoji + secondGap,
+							0);
 						Extera::PaintBadgeEmoji(p, _exdSecond.get(), second);
 					}
 				}
@@ -192,23 +205,23 @@ void Badge::setContent(Content content) {
 				if (_overrideSt && !iconForeground) {
 					icon->paint(
 						p,
-						emoji,
+						iconLeft,
 						0,
 						check->width(),
 						_overrideSt->premiumFg->c);
 				} else {
-					icon->paint(p, emoji, 0, check->width());
+					icon->paint(p, iconLeft, 0, check->width());
 				}
 				if (iconForeground) {
 					if (_overrideSt) {
 						iconForeground->paint(
 							p,
-							emoji,
+							iconLeft,
 							0,
 							check->width(),
 							_overrideSt->premiumFg->c);
 					} else {
-						iconForeground->paint(p, emoji, 0, check->width());
+						iconForeground->paint(p, iconLeft, 0, check->width());
 					}
 				}
 			}
@@ -381,6 +394,12 @@ rpl::producer<Badge::Content> VerifiedContentForPeer(
 				};
 			}
 			badge = BadgeType::None;
+		} else if (extera) {
+			return Badge::Content{
+				BadgeType::Verified,
+				EmojiStatusId{ .documentId = extera },
+				Extera::BadgeSecondEmoji(peer),
+			};
 		}
 		return Badge::Content{ badge };
 	});

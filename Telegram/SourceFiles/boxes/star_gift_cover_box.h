@@ -94,6 +94,7 @@ private:
 	struct GiftView;
 
 	void paintEvent(QPaintEvent *e) override;
+	void paintContent(QPainter &p);
 
 	[[nodiscard]] QImage prepareBackdrop(
 		BackdropView &backdrop,

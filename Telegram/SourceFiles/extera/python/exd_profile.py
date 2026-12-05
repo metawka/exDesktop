@@ -141,7 +141,9 @@ def _hooked(kinds):
 
 def rows(dialog_id, info):
     import extera_host
-    if not dialog_id or not _hooked(("profile_rows", "profile_bind")):
+    import exd_java
+    typed = exd_java.has_shim_hooks(ListAdapter, "getItemViewType")
+    if not dialog_id or not (_hooked(("profile_rows", "profile_bind")) or typed):
         return []
     act = activity(dialog_id)
     for name in _ROW_NAMES:
@@ -184,7 +186,11 @@ def rows(dialog_id, info):
         if kind:
             cell.setTextAndValue(str(info.get(kind) or ""), _LABELS[kind], False)
         before = cell._texts()
-        holder = ViewHolder(cell, index, 2)
+        try:
+            view_type = int(adapter.getItemViewType(index))
+        except Exception:
+            view_type = 2
+        holder = ViewHolder(cell, index, view_type)
         extera_host._run_virtual("profile_bind", adapter, "ListAdapter.onBindViewHolder", [holder, index])
         text, value = cell._texts()
         if kind:

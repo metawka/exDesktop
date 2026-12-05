@@ -12,6 +12,34 @@ import uuid
 import _extera
 import _compat
 
+
+# SSL
+def _install_ssl_roots():
+    try:
+        import ssl
+        import certifi
+        bundle = certifi.where()
+    except Exception:
+        return
+    if not os.path.isfile(bundle):
+        return
+    base = ssl.create_default_context
+
+    def create_default_context(purpose=ssl.Purpose.SERVER_AUTH, *, cafile=None, capath=None, cadata=None):
+        context = base(purpose, cafile=cafile, capath=capath, cadata=cadata)
+        if cafile is None and capath is None and cadata is None and purpose == ssl.Purpose.SERVER_AUTH:
+            try:
+                context.load_verify_locations(cafile=bundle)
+            except Exception:
+                pass
+        return context
+
+    ssl.create_default_context = create_default_context
+    ssl._create_default_https_context = create_default_context
+
+
+_install_ssl_roots()
+
 PLUGINS_DIR = ""
 SETTINGS_DIR = ""
 _lock = threading.RLock()
@@ -126,7 +154,38 @@ def reload_settings(plugin_id):
 
 # Registrations
 
+def _perm(plugin_id, key, prompt=False, code=None):
+    check = globals().get("_exd_perm")
+    if check is None:
+        return True
+    try:
+        return bool(check(plugin_id, key, prompt, code))
+    except Exception:
+        return False
+
+
+def consent(plugin_id, granted, shown):
+    query = globals().get("_exd_query")
+    if query is None:
+        return False
+    try:
+        return query("consent", plugin_id, ",".join(granted), ",".join(shown), None) == "true"
+    except Exception:
+        return False
+
+
+def _perm_denied(plugin_id, key):
+    state = globals().get("_exd_perm_state")
+    if state is None:
+        return False
+    try:
+        return state(plugin_id, key) == "deny"
+    except Exception:
+        return False
+
+
 def add_send_hook(plugin_id, priority=0):
+    _perm(plugin_id, "messages.send", True, "add_on_send_message_hook()")
     _send_hooks[plugin_id] = priority
 
 
@@ -135,6 +194,7 @@ def remove_send_hook(plugin_id):
 
 
 def add_request_hook(plugin_id, name, match_substring, priority):
+    _perm(plugin_id, "messages.read", True, "add_hook(\"%s\")" % name)
     _request_hooks.setdefault(plugin_id, {})[name] = (match_substring, priority)
 
 
@@ -229,11 +289,27 @@ class Record:
             "app_version": self.meta.get("app_version"),
             "capabilities": self.capabilities or {},
             "format": "elyx" if self.elyx else "plugin",
+            "has_dex": self._has_dex(),
             "desktop": bool(self.meta.get("desktop")),
             "ported_from": self.meta.get("ported_from") or "",
             "unsupported": list(getattr(self.instance, "__dict__", {}).get("_exd_unsupported", []))
             if self.instance is not None else [],
         }
+
+    def _has_dex(self):
+        cached = self.__dict__.get("_dex_cache")
+        if cached is None:
+            try:
+                import zipfile
+                if self.path and zipfile.is_zipfile(self.path):
+                    with zipfile.ZipFile(self.path) as archive:
+                        cached = any(name.lower().endswith(".dex") for name in archive.namelist())
+                else:
+                    cached = False
+            except Exception:
+                cached = False
+            self.__dict__["_dex_cache"] = cached
+        return cached
 
     def _has_settings(self):
         if not self.instance:
@@ -424,7 +500,21 @@ def _activate(record):
     _activate_core(record)
 
 
+_loading_threads = set()
+
+
 def _activate_core(record):
+    ident = threading.get_ident()
+    fresh = ident not in _loading_threads
+    _loading_threads.add(ident)
+    try:
+        _activate_core_inner(record)
+    finally:
+        if fresh:
+            _loading_threads.discard(ident)
+
+
+def _activate_core_inner(record):
     if record.instance is not None and record.instance.__dict__.get("initialized"):
         return
     record.error = None
@@ -552,6 +642,13 @@ def load_all():
             continue
         record = Record(path, meta)
         _records[record.id] = record
+    seed = globals().get("_exd_query")
+    if seed is not None:
+        try:
+            seed("seed_declared", "\n".join(r.id for r in _records.values() if r.meta.get("permissions")),
+                 None, None, None)
+        except Exception as e:
+            log(f"permission seed failed: {e}")
     _install_plugin_importer()
     for record in list(_records.values()):
         if is_enabled(record.id) and not _safe_mode:
@@ -605,7 +702,8 @@ def _send_hook(args):
     modified = False
     for plugin_id, _ in ordered:
         record = _records.get(plugin_id)
-        if not record or not record.instance:
+        if not record or not record.instance or not _perm(plugin_id, "messages.send", True,
+                                                           "on_send_message_hook()"):
             continue
         try:
             with client_utils.hook_scope(args.get("account", 0)):
@@ -619,7 +717,7 @@ def _send_hook(args):
         for handler in virtual:
             before_text = _params_text(params)
             before_entities = list(getattr(params, "entities", None) or [])
-            param = base.VirtualParam([params], _compat.Stub("SendMessagesHelper"),
+            param = base.VirtualParam([params], _controller("SendMessagesHelper", int(args.get("account", 0) or 0)),
                                       _compat.Missing("SendMessagesHelper.sendMessage"))
             try:
                 with client_utils.hook_scope(args.get("account", 0)):
@@ -839,6 +937,8 @@ def _menu_click(args):
 def _matching_request_plugins(name):
     matches = []
     for plugin_id, hooks in _request_hooks.items():
+        if not _perm(plugin_id, "messages.read", True, "add_hook(\"%s\")" % name):
+            continue
         best = None
         for hook_name, (match_substring, priority) in hooks.items():
             if hook_name == name or (match_substring and hook_name in name):
@@ -859,21 +959,43 @@ def _run_virtual(kind, this, name, args=(), original=None, account=0, records=No
     import _compat
     base = _base()
     entries = []
+    adapted = {}
     for record in records if records is not None else list(_records.values()):
         if not record.instance:
             continue
-        for handler in list(record.instance.__dict__.get("_exd_virtual_" + kind) or ()):
-            entries.append({"plugin": record.id, "handler": handler,
-                            "priority": getattr(handler, "priority", 50) if isinstance(
-                                getattr(handler, "priority", 50), int) else 50})
+        handlers = list(record.instance.__dict__.get("_exd_virtual_" + kind) or ())
+        if not handlers or not _perm(record.id, "hooks", True, "hook_method(%s)" % (name,)):
+            continue
+        for handler in handlers:
+            entry = {"plugin": record.id, "handler": handler,
+                     "priority": getattr(handler, "priority", 50) if isinstance(
+                         getattr(handler, "priority", 50), int) else 50}
+            key = getattr(handler, "_exd_key", None)
+            adapter = base._VIRTUAL_THIS.get(key) if key is not None else None
+            if adapter is not None:
+                adapted.setdefault(key, []).append(entry)
+            else:
+                entries.append(entry)
     param = base.VirtualParam(list(args), this, _compat.Missing(name))
-    if not entries:
+    if not entries and not adapted:
         return param, False
     with client_utils.hook_scope(account):
-        try:
-            exd_xposed.run(entries, param, original or (lambda p: None))
-        except Exception:
-            log(f"{name} hook failed: {traceback.format_exc(limit=4)}")
+        if entries:
+            try:
+                exd_xposed.run(entries, param, original or (lambda p: None))
+            except Exception:
+                log(f"{name} hook failed: {traceback.format_exc(limit=4)}")
+        for key, group in adapted.items():
+            try:
+                adapted_value = base._VIRTUAL_THIS[key](this, list(param.args))
+                target_this, target_args = adapted_value[0], adapted_value[1]
+                default = adapted_value[2] if len(adapted_value) > 2 else None
+                sub = base.VirtualParam(target_args, target_this, _compat.Missing(key[0] + "." + key[1]))
+                exd_xposed.run(group, sub, lambda p, value=default: value)
+                if sub.returnEarly:
+                    param.returnEarly = True
+            except Exception:
+                log(f"{key[0]}.{key[1]} hook failed: {traceback.format_exc(limit=4)}")
     return param, bool(param.returnEarly)
 
 
@@ -1125,21 +1247,102 @@ def _client_event(args):
     if kind == "avatar_click":
         return _run_virtual("avatar_click", _ChatAvatarContainer(dialog_id, None),
                             "ChatAvatarContainer.onAvatarClick", [False])[1]
+    if kind == "selection_start":
+        chat = tgnet_bridge.ChatActivity(dialog_id) if dialog_id else None
+        _run_virtual("selection_start", chat, "ChatActivity.startMultiselect", [0])
+        return False
+    if kind == "selection_end":
+        chat = tgnet_bridge.ChatActivity(dialog_id) if dialog_id else None
+        _run_virtual("selection_end", chat, "ChatActivity.hideActionMode", [])
+        return False
+    if kind == "compose_changed":
+        chat = tgnet_bridge.ChatActivity(dialog_id) if dialog_id else None
+        _run_virtual("compose_changed", chat, "ChatActivityEnterView.checkSendButton", [True])
+        return False
+    if kind == "screen_open":
+        import exd_java
+        screen = str(args.get("screen") or "")
+        target = {"plugins": ("screen_plugins", "com.exteragram.messenger.plugins.ui.PluginsActivity",
+                              "PluginsActivity.createView"),
+                  "sessions": ("screen_sessions", "org.telegram.ui.SessionsActivity", "SessionsActivity.createView"),
+                  "proxies": ("screen_proxies", "org.telegram.ui.ProxyListActivity",
+                              "ProxyListActivity.createView")}.get(screen)
+        if target is not None:
+            cls = exd_java.lookup(target[1])
+            inner = cls._class if isinstance(cls, exd_java.JavaClassInfo) else cls
+            try:
+                this = inner() if isinstance(inner, type) else inner
+            except Exception:
+                this = inner
+            _run_virtual(target[0], this, target[2], [])
+        return False
+    if kind == "forward":
+        chat = tgnet_bridge.ChatActivity(dialog_id) if dialog_id else None
+        return _run_virtual("forward", chat, "ChatActivity.openForward",
+                            [exd_java.ArrayList([message] if message is not None else [])])[1]
+    if kind == "pinned_update":
+        chat = tgnet_bridge.ChatActivity(dialog_id) if dialog_id else None
+        _run_virtual("pinned_update", chat, "ChatActivity.updatePinnedMessageView", [True])
+        return False
+    if kind == "theme_changed":
+        theme = exd_java.lookup("org.telegram.ui.ActionBar.Theme")
+        _run_virtual("theme_changed", theme, "Theme.applyTheme", [None])
+        return False
+    if kind == "attach_menu":
+        chat = tgnet_bridge.ChatActivity(dialog_id) if dialog_id else None
+        return _run_virtual("attach_menu", chat, "ChatActivity.openAttachMenu", [])[1]
+    if kind == "mention_search":
+        import exd_java_more5
+        adapter = exd_java_more5._MentionsAdapter(dialog_id)
+        query = str(args.get("query") or "")
+        _run_virtual("mention_search", adapter, "MentionsAdapter.searchUsernameOrHashtag",
+                     [query, len(query), exd_java.ArrayList([]), False, False])
+        return False
+    if kind == "media_view_open":
+        import exd_java_more2
+        viewer = exd_java_more2.PhotoViewer.getInstance()
+        return _run_virtual("media_view_open", viewer, "PhotoViewer.openPhoto",
+                            [message, None, 0, 0, None])[1]
+    if kind == "dialogs_search":
+        _run_virtual("dialogs_search", tgnet_bridge.DialogsActivity(0), "DialogsActivity.showSearch",
+                     [bool(args.get("show")), True, True])
+        return False
     return False
 
 
-def _dev_server(args):
-    import dev_server
+_send_menu_actions = {}
+
+
+def _send_menu(args):
+    import exd_java_more2
+    import tgnet_bridge
+    options = exd_java_more2.ItemOptions()
     try:
-        if args.get("enabled"):
-            dev_server.DevServer.start_server()
-        else:
-            dev_server.DevServer.stop_server()
-            dev_server.DevServer.stop_remote_debugging(dev_server.DebuggerPlatform.VSCode)
-        return True
+        dialog_id = int(_extera.current_peer() or 0)
     except Exception:
-        log(f"dev server failed:\n{traceback.format_exc(limit=4)}")
+        dialog_id = 0
+    preview = tgnet_bridge.ChatActivity(dialog_id) if dialog_id else None
+    _run_virtual("send_menu", preview, "MessageSendPreview.setItemOptions", [options])
+    _send_menu_actions.clear()
+    result = []
+    for index, (text, action) in enumerate(options._items):
+        if not text:
+            continue
+        _send_menu_actions[index + 1] = action
+        result.append({"id": index + 1, "text": str(text)})
+    return result
+
+
+def _send_menu_click(args):
+    import exd_java_more2
+    action = _send_menu_actions.get(int(args.get("id") or 0))
+    if action is None:
         return False
+    try:
+        exd_java_more2._run_action(action)
+    except Exception:
+        log(f"send menu action failed:\n{traceback.format_exc(limit=4)}")
+    return True
 
 
 def _profile_rows(args):
@@ -1220,7 +1423,8 @@ def _file_open_hook(args):
     message = exd_java.message_object(data, 0) if data else None
     dialog_id = int((data or {}).get("dialog_id") or 0)
     fragment = tgnet_bridge.ChatActivity(dialog_id) if dialog_id else None
-    _, cancelled = _run_virtual("file_open", _compat.Stub("AndroidUtilities"), "AndroidUtilities.openForView",
+    _, cancelled = _run_virtual("file_open", __import__("exd_java").lookup("org.telegram.messenger.AndroidUtilities"),
+                                "AndroidUtilities.openForView",
                                 [message, _compat._LaunchActivity.instance, None, False])
     if cancelled:
         return True
@@ -1236,10 +1440,22 @@ def _file_open_hook(args):
 def _open_url_hook(args):
     import _compat
     import exd_java
+    url = str(args.get("url") or "")
+    if any(r.instance and r.instance.__dict__.get("_exd_virtual_link_click") for r in _records.values()):
+        import exd_java_more
+        import tgnet_bridge
+        try:
+            dialog_id = int(_extera.current_peer() or 0)
+        except Exception:
+            dialog_id = 0
+        span = exd_java_more.URLSpan(url)
+        chat = tgnet_bridge.ChatActivity(dialog_id) if dialog_id else None
+        _, cancelled = _run_virtual("link_click", chat, "ChatActivity.didPressMessageUrl", [span, False, None, None])
+        if cancelled:
+            return True
     cls = _compat._Browser
     if not exd_java.has_shim_hooks(cls, "openUrl"):
         return False
-    url = str(args.get("url") or "")
     _compat._BROWSER_EXTERNAL[0] = False
     try:
         cls.openUrl(_compat._LaunchActivity.instance, url)
@@ -1282,7 +1498,9 @@ def _virtual_incoming(account, update):
         return
     message = exd_java.message_object(update, account)
     values = exd_java.ArrayList([message])
-    _run_virtual("incoming", _compat.Stub("MessagesController"), "MessagesController.processNewMessages",
+    import tgnet_bridge
+    _run_virtual("incoming", tgnet_bridge.MessagesController.getInstance(account),
+                 "MessagesController.processNewMessages",
                  [values, int(update.get("dialog_id") or 0), False, False], account=account)
 
 
@@ -1294,6 +1512,14 @@ def _event(args):
     if kind == "update":
         name = args.get("name", "")
         update = args.get("update") or {}
+        if name == "updateDeleteMessages" and isinstance(update, dict):
+            import tgnet_bridge
+            import exd_java
+            _run_virtual("messages_deleted", tgnet_bridge.MessagesController.getInstance(account),
+                         "MessagesController.deleteMessages",
+                         [exd_java.ArrayList([int(update.get("id") or 0)]), int(update.get("dialog_id") or 0)],
+                         account=account)
+            return True
         if name == "updateNewMessage" and isinstance(update, dict):
             _virtual_incoming(account, update)
             try:
@@ -1494,6 +1720,8 @@ def _install(args):
     except Exception:
         record.capabilities = {}
     _records[record.id] = record
+    if isinstance(args.get("shown"), list):
+        consent(record.id, [str(k) for k in args.get("granted") or []], [str(k) for k in args["shown"]])
     _set_enabled_state(record.id, True)
     if not _safe_mode:
         _activate(record)
@@ -1505,6 +1733,12 @@ def _delete(args):
     if not record:
         return False
     _deactivate(record)
+    query = globals().get("_exd_query")
+    if query is not None:
+        try:
+            query("forget", record.id, None, None, None)
+        except Exception:
+            pass
     try:
         os.remove(record.path)
     except Exception:
@@ -1609,6 +1843,21 @@ def _trust(args):
     return True
 
 
+def _untrust(args):
+    path = args.get("path")
+    digest = args.get("hash") or (file_sha256(path) if path else None)
+    hashes = _trusted_hashes()
+    if not digest or digest not in hashes:
+        return False
+    hashes.discard(digest)
+    try:
+        with open(_trusted_path(), "w", encoding="utf-8") as f:
+            json.dump(sorted(hashes), f)
+    except Exception as e:
+        log(f"trusted save failed: {e}")
+    return True
+
+
 def _is_trusted(args):
     return is_trusted_file(args["path"])
 
@@ -1636,9 +1885,13 @@ def _source(args):
     path = args.get("path")
     if not path and args.get("id") in _records:
         path = _records[args["id"]].path
-    with open(path, "rb") as f:
-        data = f.read(4 * 1024 * 1024)
-    return data.decode("utf-8", "replace")
+    try:
+        import exd_dex
+        return exd_dex.code_text(path)
+    except Exception:
+        with open(path, "rb") as f:
+            data = f.read(4 * 1024 * 1024)
+        return data.decode("utf-8", "replace")
 
 
 def _guard_preview(args):
@@ -1660,6 +1913,38 @@ def _guard_scan(args):
     return plugin_guard.scan(path)
 
 
+_JAVA_ROOTS = ("java", "javax", "android", "androidx", "org", "com", "kotlin", "dalvik", "de", "me")
+
+
+def api_gaps(path):
+    import ast
+    import exd_java
+    import metadata_parser
+    try:
+        tree = ast.parse(metadata_parser.read_source(path))
+    except Exception:
+        return []
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.split(".")[0] in _JAVA_ROOTS:
+            for alias in node.names:
+                names.add(node.module + "." + alias.name)
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) in (
+                "find_class", "jclass", "autoclass"):
+            if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+                names.add(node.args[0].value)
+    gaps = []
+    for name in sorted(names):
+        try:
+            found = exd_java.lookup(name)
+        except Exception:
+            found = None
+        cls = found._class if isinstance(found, exd_java.JavaClassInfo) else found
+        if found is None or (isinstance(cls, type) and cls.__dict__.get("_exd_stub") is True):
+            gaps.append(name.rsplit(".", 1)[-1].replace("$", "."))
+    return gaps
+
+
 def _metadata(args):
     meta = read_metadata(args["path"])
     result = dict(meta)
@@ -1668,6 +1953,12 @@ def _metadata(args):
         result["capabilities"] = capability_scan.scan(args["path"])
     except Exception:
         result["capabilities"] = {}
+    try:
+        gaps = api_gaps(args["path"])
+        if gaps:
+            result["capabilities"]["unsupported"] = gaps
+    except Exception:
+        pass
     return result
 
 
@@ -1745,6 +2036,7 @@ _METHODS = {
     "safe_mode": _set_safe_mode,
     "trust": _trust,
     "is_trusted": _is_trusted,
+    "untrust": _untrust,
     "unknown_sources": _set_unknown_sources,
     "source": _source,
     "guard_preview": _guard_preview,
@@ -1756,11 +2048,12 @@ _METHODS = {
     "setting_click": _setting_click,
     "alert_click": _alert_click,
     "open_url_hook": _open_url_hook,
+    "send_menu": _send_menu,
+    "send_menu_click": _send_menu_click,
     "file_open_hook": _file_open_hook,
     "client_event": _client_event,
     "player_menu": _player_menu,
     "profile_rows": _profile_rows,
-    "dev_server": _dev_server,
     "ui_hook": _ui_hook,
     "menu_list": _menu_list,
     "menu_click": _menu_click,
