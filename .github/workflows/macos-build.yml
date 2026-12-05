@@ -38,10 +38,14 @@ jobs:
             ~/Library/Android /usr/local/share/dotnet /usr/local/lib/android \
             /Users/runner/hostedtoolcache/CodeQL /Users/runner/hostedtoolcache/go \
             /Users/runner/hostedtoolcache/node /Users/runner/hostedtoolcache/Ruby || true
-          SELECTED="$(find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V | tail -1)"
+          SELECTED="$(cd "$(find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V | tail -1)" && pwd -P)"
+          echo "Keeping $SELECTED"
           for x in /Applications/Xcode*.app; do
-            [ "$x" = "$SELECTED" ] || sudo rm -rf "$x"
+            if [ "$(cd "$x" 2>/dev/null && pwd -P)" != "$SELECTED" ]; then
+              sudo rm -rf "$x"
+            fi
           done
+          ls -la /Applications | grep Xcode
           df -h /
 
       - name: Checkout
@@ -127,10 +131,14 @@ jobs:
             ~/Library/Android /usr/local/share/dotnet /usr/local/lib/android \
             /Users/runner/hostedtoolcache/CodeQL /Users/runner/hostedtoolcache/go \
             /Users/runner/hostedtoolcache/node /Users/runner/hostedtoolcache/Ruby || true
-          SELECTED="$(find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V | tail -1)"
+          SELECTED="$(cd "$(find /Applications -maxdepth 1 -name 'Xcode*.app' | sort -V | tail -1)" && pwd -P)"
+          echo "Keeping $SELECTED"
           for x in /Applications/Xcode*.app; do
-            [ "$x" = "$SELECTED" ] || sudo rm -rf "$x"
+            if [ "$(cd "$x" 2>/dev/null && pwd -P)" != "$SELECTED" ]; then
+              sudo rm -rf "$x"
+            fi
           done
+          ls -la /Applications | grep Xcode
           df -h /
 
       - name: Checkout
