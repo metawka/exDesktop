@@ -218,6 +218,11 @@
     {
       "id": 6695302099,
       "type": "bughunter"
+    },
+    {
+      "id": 7396917721,
+      "type": "custom",
+      "text": ""
     }
   ],
   "channels": [
