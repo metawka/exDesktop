@@ -414,6 +414,7 @@ public:
 	void requestViewRepaint(not_null<const ViewElement*> view, QRect r = QRect());
 	[[nodiscard]] rpl::producer<RequestViewRepaint> viewRepaintRequest() const;
 	void requestItemResize(not_null<const HistoryItem*> item);
+	void requestVoiceMessagesResize();
 	[[nodiscard]] rpl::producer<not_null<const HistoryItem*>> itemResizeRequest() const;
 	void requestViewResize(not_null<ViewElement*> view);
 	[[nodiscard]] rpl::producer<not_null<ViewElement*>> viewResizeRequest() const;
@@ -431,6 +432,7 @@ public:
 	[[nodiscard]] bool exteraIsDeleted(FullMsgId id) const;
 	void exteraRemember(PeerId peerId, MsgId id, const MTPMessage &message);
 	void exteraMarkDeleted(FullMsgId id);
+	void exdForgetDeleted(const std::vector<FullMsgId> &ids);
 	void exteraClearDeleted();
 	void exdRememberEdit(FullMsgId id, TimeId date, const QString &text);
 	[[nodiscard]] std::vector<std::pair<TimeId, QString>> exdEditsFor(

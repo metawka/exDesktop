@@ -3300,8 +3300,8 @@ void PartMain2(SectionBuilder &builder) {
 			builder,
 			u"website"_q,
 			tr::lng_extera_website(),
-			u"exteradesktop.xyz"_q,
-			u"https://exteradesktop.xyz"_q,
+			u"exdesktop.xyz"_q,
+			u"https://exdesktop.xyz"_q,
 			{ &st::exteraIconWebsite });
 	});
 }

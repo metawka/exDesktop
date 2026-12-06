@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/compose/compose_features.h"
 #include "chat_helpers/field_characters_count_manager.h"
 #include "chat_helpers/rich_paste_toast.h"
+#include "data/data_drafts.h"
 #include "dialogs/dialogs_key.h"
 #include "history/view/controls/compose_controls_common.h"
 #include "history/view/controls/history_view_bot_menu_button.h"
@@ -50,6 +51,7 @@ namespace Data {
 struct MessagePosition;
 struct Draft;
 struct ComposeStash;
+struct LocalDraftAddition;
 class DraftKey;
 class PhotoMedia;
 class GroupCall;
@@ -303,9 +305,10 @@ public:
 	[[nodiscard]] std::shared_ptr<const Iv::RichPage> shownRichMessage() const;
 	void setText(const TextWithTags &text);
 	void selectAllFieldText();
-	void clear(bool keepReply = false);
+	void clear(bool keepReply = false, const TextWithTags *sent = nullptr);
 	void hidePanelsAnimated();
 	void clearListenState();
+	void discardVoiceRecognition();
 
 	void clearChosenStarsForMessage();
 	[[nodiscard]] int chosenStarsForMessage() const;
@@ -327,6 +330,7 @@ public:
 	[[nodiscard]] TextWithEntities prepareTextForEditMsg() const;
 
 	void applyCloudDraft();
+	void applyLocalDraftAddition(const Data::LocalDraftAddition &addition);
 	void applyDraft(
 		FieldHistoryAction fieldHistoryAction = FieldHistoryAction::Clear);
 
@@ -525,6 +529,7 @@ private:
 	[[nodiscard]] bool isShortcutComposeEligible() const;
 	[[nodiscard]] bool isWelcomeComposeEligible() const;
 	[[nodiscard]] bool bypassNormalDraftHandling() const;
+	[[nodiscard]] bool localDraftHeld(Data::DraftKey key) const;
 	[[nodiscard]] bool hasEditDraft() const;
 	[[nodiscard]] bool shouldShowRichDraftPreview() const;
 	void clearRichDraft();
@@ -617,7 +622,6 @@ private:
 
 	std::unique_ptr<InlineBots::Layout::Widget> _inlineResults;
 	std::unique_ptr<ChatHelpers::TabbedPanel> _tabbedPanel;
-	std::unique_ptr<Ui::DropdownMenu> _attachBotsMenu;
 	std::unique_ptr<ChatHelpers::FieldAutocomplete> _autocomplete;
 	std::unique_ptr<Ui::Emoji::SuggestionsController> _emojiSuggestions;
 
@@ -627,6 +631,7 @@ private:
 	std::unique_ptr<Controls::AiTooltipManager> _aiTooltipManager;
 	std::unique_ptr<Controls::AiTooltipManager> _sendAsFileTooltipManager;
 	std::unique_ptr<Controls::StashHintManager> _stashHintManager;
+	std::unique_ptr<Ui::DropdownMenu> _attachBotsMenu;
 	std::shared_ptr<Ui::ChatStyle> _chatStyle;
 
 	const Fn<SendMenu::Details()> _sendMenuDetails;
@@ -671,6 +676,7 @@ private:
 
 	crl::time _saveDraftStart = 0;
 	bool _saveDraftText = false;
+	Data::DraftKey _draftHeldByRecording = Data::DraftKey::None();
 	base::Timer _saveDraftTimer;
 	base::Timer _saveCloudDraftTimer;
 

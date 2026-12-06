@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extera/extera_badges.h"
 #include "extera/extera_plugin_trust.h"
 
+#include "api/api_news_feed.h"
 #include "api/api_peer_colors.h"
 #include "api/api_peer_photo.h"
 #include "api/api_statistics.h"
@@ -644,10 +645,16 @@ TopBar::TopBar(
 			controller,
 			std::move(chooseProfilePhoto));
 	} else if (_hasActions) {
-		_peer->session().changes().peerFlagsValue(
-			_peer,
-			Data::PeerUpdate::Flag::FullInfo
-				| Data::PeerUpdate::Flag::ChannelAmIn
+		rpl::merge(
+			_peer->session().changes().peerFlagsValue(
+				_peer,
+				Data::PeerUpdate::Flag::FullInfo
+					| Data::PeerUpdate::Flag::ChannelAmIn
+			) | rpl::to_empty,
+			Api::NewsAvailableValue(&_peer->session())
+				| rpl::skip(1)
+				| rpl::filter([=] { return _peer->isBroadcast(); })
+				| rpl::to_empty
 		) | rpl::on_next([=] {
 			setupActions(controller);
 		}, lifetime());
@@ -1244,16 +1251,24 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 		buttons.push_back(message);
 		_actions->add(message);
 	}
-	const auto canJoin = (!sublist && !topic && channel && !channel->amIn());
+	const auto notInChats = !sublist && !topic && channel && !channel->amIn();
+	const auto news = notInChats && Api::UsesNewsSubscription(channel);
+	const auto canJoin = notInChats && !(news && channel->inNews());
 	if (canJoin) {
+		const auto text = news
+			? tr::lng_profile_action_short_add_to_news(tr::now)
+			: tr::lng_profile_action_short_join(tr::now);
 		const auto join = Ui::CreateChild<TopBarActionButton>(
 			this,
-			tr::lng_profile_action_short_join(tr::now),
+			text,
 			st::infoProfileTopBarActionJoin);
 		join->setClickedCallback([=] {
-			channel->session().api().joinChannel(channel);
+			using Mode = ApiWrap::JoinChannelMode;
+			channel->session().api().joinChannel(
+				channel,
+				news ? Mode::News : Mode::Chats);
 		});
-		join->setAccessibleName(tr::lng_profile_action_short_join(tr::now));
+		join->setAccessibleName(text);
 		buttons.push_back(join);
 		_actions->add(join);
 	} else if (const auto channel = peer->monoforumBroadcast()) {
@@ -1523,7 +1538,7 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 		return;
 	}
 	if (!topic
-		&& canJoin
+		&& notInChats
 		&& ((chat && !chat->amCreator() && !chat->hasAdminRights())
 			|| (channel
 				&& !channel->amCreator()
@@ -1543,7 +1558,7 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 	if (chechMax()) {
 		return;
 	}
-	if (!canJoin && !topic && !sublist && (chat || channel)) {
+	if (!notInChats && !topic && !sublist && (chat || channel)) {
 		const auto leaveButton = Ui::CreateChild<TopBarActionButton>(
 			this,
 			tr::lng_profile_action_short_leave(tr::now),
@@ -3081,6 +3096,25 @@ void TopBar::paintUserpic(QPainter &p, const QRect &geometry) {
 			p.drawImage(geometry, frame);
 			return;
 		}
+	}
+	if (!_exdUserpicWait
+		&& _peer->hasUserpic()
+		&& Ui::PeerUserpicLoading(_userpicView)
+		&& (crl::now() - _exdCreated) < crl::time(700)) {
+		_peer->loadUserpic();
+		_exdUserpicWait = true;
+		_peer->session().downloaderTaskFinished(
+		) | rpl::filter([=] {
+			return !Ui::PeerUserpicLoading(_userpicView);
+		}) | rpl::take(1) | rpl::on_next([=] {
+			update();
+		}, lifetime());
+		base::call_delayed(crl::time(700), this, [=] { update(); });
+		return;
+	} else if (_exdUserpicWait
+		&& Ui::PeerUserpicLoading(_userpicView)
+		&& (crl::now() - _exdCreated) < crl::time(700)) {
+		return;
 	}
 	const auto key = _peer->userpicUniqueKey(_userpicView);
 	const auto overlayActive = _uploadOverlay && _uploadOverlay->shown();

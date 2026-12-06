@@ -22,6 +22,9 @@
 
 #include <zlib.h>
 
+#include <memory>
+#include <mutex>
+
 namespace Exd::PluginGuard {
 namespace {
 
@@ -133,9 +136,19 @@ struct Model {
 	return result;
 }
 
-[[nodiscard]] Model &Loaded() {
-	static auto result = Model();
+[[nodiscard]] std::mutex &ModelMutex() {
+	static auto result = std::mutex();
 	return result;
+}
+
+[[nodiscard]] std::shared_ptr<const Model> &ModelSlot() {
+	static auto result = std::shared_ptr<const Model>();
+	return result;
+}
+
+void ResetModel() {
+	const auto lock = std::lock_guard(ModelMutex());
+	ModelSlot() = nullptr;
 }
 
 [[nodiscard]] float HalfToFloat(uint16 h) {
@@ -200,11 +213,12 @@ struct Model {
 	return result;
 }
 
-bool LoadModel() {
-	auto &model = Loaded();
-	if (model.loaded) {
-		return true;
+std::shared_ptr<const Model> LoadModel() {
+	const auto lock = std::lock_guard(ModelMutex());
+	if (const auto &current = ModelSlot()) {
+		return current;
 	}
+	auto model = Model();
 	auto meta = QFile(ModelDir() + kMetaFile);
 	if (meta.open(QIODevice::ReadOnly)) {
 		const auto object = QJsonDocument::fromJson(meta.readAll()).object();
@@ -217,7 +231,7 @@ bool LoadModel() {
 	}
 	auto file = QFile(ModelDir() + kVectorsFile);
 	if (!file.open(QIODevice::ReadOnly)) {
-		return false;
+		return nullptr;
 	}
 	auto zip = zlib::FileToRead(file.readAll());
 	const auto clean = zip.readFileContent("vectors.npy", 0, 256 * 1024 * 1024);
@@ -229,7 +243,11 @@ bool LoadModel() {
 	model.clean = ParseNpy(clean, model.dim);
 	model.malware = ParseNpy(malware, model.dim);
 	model.loaded = (model.clean.rows > 0);
-	return model.loaded;
+	if (!model.loaded) {
+		return nullptr;
+	}
+	ModelSlot() = std::make_shared<const Model>(std::move(model));
+	return ModelSlot();
 }
 
 [[nodiscard]] std::vector<std::pair<int, float>> HashToken(
@@ -293,14 +311,19 @@ struct VectorStats {
 	float maxAvg = 0.f;
 	float maxMalware = 0.f;
 	float threshold = 0.649f;
+	int cleanRows = 0;
+	int malwareRows = 0;
 };
 
 [[nodiscard]] VectorStats ScanVectors(const QJsonArray &chunks) {
 	auto result = VectorStats();
-	if (!LoadModel()) {
+	const auto loaded = LoadModel();
+	if (!loaded) {
 		return result;
 	}
-	const auto &model = Loaded();
+	const auto &model = *loaded;
+	result.cleanRows = model.clean.rows;
+	result.malwareRows = model.malware.rows;
 	result.used = true;
 	result.threshold = model.threshold;
 	auto sumAvg = 0.;
@@ -687,7 +710,7 @@ void EnsureModel(Fn<void()> done) {
 						Config::Instance().setString(
 							u"guard_model_version"_q,
 							remote);
-						Loaded() = Model();
+						ResetModel();
 					}
 				}
 				done();
@@ -775,8 +798,8 @@ void Scan(const QString &path, Fn<void(Report)> done) {
 			const auto stats = ScanVectors(chunks);
 			report.modelUsed = stats.used;
 			report.modelVersion = String(u"guard_model_version"_q);
-			report.cleanVectors = Loaded().clean.rows;
-			report.malwareVectors = Loaded().malware.rows;
+			report.cleanVectors = stats.cleanRows;
+			report.malwareVectors = stats.malwareRows;
 			report.meanSimilarity = stats.meanAvg;
 			report.minSimilarity = stats.minAvg;
 			report.maxMalwareSimilarity = stats.maxMalware;

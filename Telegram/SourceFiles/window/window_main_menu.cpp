@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "extera/extera_plugins_ui.h"
 #include "core/version.h"
 
+#include "api/api_news_feed.h"
 #include "apiwrap.h"
 #include "base/event_filter.h"
 #include "base/qt_signal_producer.h"
@@ -445,7 +446,7 @@ MainMenu::MainMenu(
 
 	_telegram->setMarkedText(tr::link(
 		AppName.utf16(),
-		u"https://exteradesktop.xyz"_q));
+		u"https://exdesktop.xyz"_q));
 	_telegram->setLinksTrusted();
 	// The canary version is too long for the "Version {version}" form.
 	_version->setMarkedText(
@@ -749,6 +750,31 @@ void MainMenu::setupMenu() {
 				QString::fromLatin1(id));
 		}
 	};
+
+	const auto addBadgedAction = [&](
+			rpl::producer<QString> text,
+			IconDescriptor &&descriptor,
+			rpl::producer<bool> shown,
+			QDate firstPublicReleaseDateWithBadge,
+			int badgeExtraDays = 0) {
+		const auto result = _menu->add(
+			object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
+				_menu,
+				CreateButtonWithIcon(
+					_menu,
+					rpl::duplicate(text),
+					MenuButtonSt(),
+					std::move(descriptor))));
+		Ui::NewBadge::AddAfterButtonText(
+			result->entity(),
+			std::move(text),
+			MenuButtonSt(),
+			firstPublicReleaseDateWithBadge,
+			badgeExtraDays);
+		result->toggleOn(std::move(shown));
+		result->finishAnimating();
+		return result->entity();
+	};
 	if (!_controller->session().supportMode()) {
 		_menu->add(
 			CreateButtonWithIcon(
@@ -857,28 +883,31 @@ void MainMenu::setupMenu() {
 		});
 		tag("plugins");
 		const auto session = &controller->session();
-		const auto wallet = _menu->add(
-			object_ptr<Ui::SlideWrap<Ui::SettingsButton>>(
-				_menu,
-				CreateButtonWithIcon(
-					_menu,
-					tr::lng_wallet_menu(),
-					MenuButtonSt(),
-					{ &st::walletMenuIcon })));
-		Ui::NewBadge::AddAfterButtonText(
-			wallet->entity(),
+		addBadgedAction(
 			tr::lng_wallet_menu(),
-			MenuButtonSt());
-		wallet->toggleOn(session->appConfig().value(
-		) | rpl::map([=] {
-			return session->appConfig().walletAvailable();
-		}) | rpl::distinct_until_changed());
-		wallet->finishAnimating();
-		wallet->entity()->setClickedCallback([=] {
+			{ &st::walletMenuIcon },
+			session->appConfig().value(
+			) | rpl::map([=] {
+				return session->appConfig().walletAvailable();
+			}) | rpl::distinct_until_changed(),
+			QDate(2026, 10, 9),
+			14
+		)->setClickedCallback([=] {
 			controller->window().hideSettingsAndLayer();
 			Wallet::ShowWallet(session);
 		});
 		tag("wallet");
+		addBadgedAction(
+			tr::lng_menu_news(),
+			{ &st::menuIconNews },
+			Api::NewsAvailableValue(session),
+			QDate(2026, 12, 3)
+		)->setClickedCallback([=] {
+			controller->window().hideSettingsAndLayer();
+			controller->openNews();
+			controller->removeLayerBlackout();
+		});
+		tag("news");
 	} else {
 		addAction(
 			tr::lng_profile_add_contact(),

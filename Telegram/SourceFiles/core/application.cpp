@@ -67,6 +67,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "base/timer.h"
 #include "apiwrap.h"
+#include "api/api_feed_events.h"
+#include "api/api_news_interests.h"
+#include "api/api_read_metrics.h"
 #include "api/api_stories.h"
 #include "api/api_updates.h"
 #include "calls/calls_instance.h"
@@ -93,6 +96,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_dc_options.h"
 #include "mtproto/mtproto_config.h"
 #include "mtproto/web_proxy/web_proxy_transport.h"
+#include "speech/speech_catalog.h"
 #include "media/audio/media_audio_track.h"
 #include "media/player/media_player_instance.h"
 #include "media/player/media_player_float.h"
@@ -211,6 +215,7 @@ Application::Application()
 , _langpack(std::make_unique<Lang::Instance>())
 , _langCloudManager(std::make_unique<Lang::CloudManager>(langpack()))
 , _emojiKeywords(std::make_unique<ChatHelpers::EmojiKeywords>())
+, _speechCatalog(std::make_unique<Speech::Catalog>())
 , _tray(std::make_unique<Tray>())
 , _setupEmailLock(false)
 , _autoLockTimer([=] { checkAutoLock(); }) {
@@ -367,6 +372,26 @@ Application::Application()
 						history->owner().histories().readInbox(history);
 					}
 				}
+			}, session->lifetime());
+			session->data().itemIdChanged(
+			) | rpl::filter([](const Data::Session::IdChange &change) {
+				return change.newId.peer && Extera::GhostOffline();
+			}) | rpl::on_next([=](const Data::Session::IdChange &change) {
+				const auto item = session->data().message(change.newId);
+				if (!item || !item->out()) {
+					return;
+				}
+				ghostOnline->emplace(session);
+				session->api().request(MTPaccount_UpdateStatus(
+					MTP_bool(true)
+				)).send();
+				base::call_delayed(1500, session, [=] {
+					if (Extera::GhostOffline()) {
+						session->api().request(MTPaccount_UpdateStatus(
+							MTP_bool(true)
+						)).send();
+					}
+				});
 			}, session->lifetime());
 		}, _lifetime);
 		_lifetime.add([=] { ghostTimer->cancel(); });
@@ -724,7 +749,7 @@ void Application::run() {
 
 	_openInMediaViewRequests.events(
 	) | rpl::on_next([=](Media::View::OpenRequest &&request) {
-		if (_mediaView) {
+		if (_mediaView && !passcodeLocked()) {
 			_mediaView->show(std::move(request));
 		}
 	}, _lifetime);
@@ -747,12 +772,9 @@ void Application::run() {
 	Extera::StartWelcome();
 	Extera::Changelog::Start();
 	Extera::Streamer::Start();
-	if (!Extera::String(u"app_icon"_q).isEmpty()
-		|| Extera::Bool(u"app_icon_square"_q)) {
-		base::call_delayed(crl::time(8000), [] {
-			Extera::AppIcon::ApplyToShortcuts();
-		});
-	}
+	base::call_delayed(crl::time(8000), [] {
+		Extera::AppIcon::ApplyToShortcuts();
+	});
 
 	Test::Fire(u"launch_finished"_q);
 	Test::Start();
@@ -985,7 +1007,7 @@ bool Application::isActiveForTrayMenu() const {
 	});
 }
 
-bool Application::mediaViewShown() const {
+bool Application::exdMediaViewVisible() const {
 	return _mediaView
 		&& !_mediaView->isHidden()
 		&& !_mediaView->isMinimized();
@@ -1000,6 +1022,20 @@ bool Application::hideMediaView() {
 		return true;
 	}
 	return false;
+}
+
+Media::View::ShownMediaState Application::mediaViewShown() const {
+	return _mediaView
+		? _mediaView->shownMedia()
+		: Media::View::ShownMediaState();
+}
+
+auto Application::mediaViewShownChanges() const
+-> rpl::producer<Media::View::ShownMediaState> {
+	if (!_mediaView) {
+		return rpl::never<Media::View::ShownMediaState>();
+	}
+	return _mediaView->shownMediaChanges();
 }
 
 bool Application::eventFilter(QObject *object, QEvent *e) {
@@ -2395,6 +2431,15 @@ bool Application::readyToQuit() {
 					prevented = true;
 				}
 				if (session->api().isQuitPrevent()) {
+					prevented = true;
+				}
+				if (session->api().newsInterests().isQuitPrevent()) {
+					prevented = true;
+				}
+				if (session->api().readMetrics().isQuitPrevent()) {
+					prevented = true;
+				}
+				if (session->api().feedEvents().isQuitPrevent()) {
 					prevented = true;
 				}
 				if (session->data().stories().isQuitPrevent()) {

@@ -218,7 +218,9 @@ void DeleteMessagesBox::prepare() {
 					setDimensions(
 						st::boxWidth,
 						_fullHeight + (h > 0 ? h + st::boxLittleSkip : 0));
-					resizeEvent(nullptr);
+					if (_text) {
+						resizeEvent(nullptr);
+					}
 				}, lifetime());
 				appendDetails(std::move(revoke->description));
 			} else if (peer->isChannel()) {
@@ -388,7 +390,8 @@ auto DeleteMessagesBox::revokeText(not_null<PeerData*> peer) const
 	}
 	items.erase(
 		ranges::remove_if(items, [](not_null<HistoryItem*> item) {
-			return item->isEphemeral();
+			return item->isEphemeral()
+				|| item->history()->owner().exteraIsDeleted(item->fullId());
 		}),
 		end(items));
 	if (items.empty()) {
@@ -455,6 +458,9 @@ auto DeleteMessagesBox::revokeText(not_null<PeerData*> peer) const
 
 void DeleteMessagesBox::resizeEvent(QResizeEvent *e) {
 	BoxContent::resizeEvent(e);
+	if (!_text) {
+		return;
+	}
 
 	const auto &padding = st::boxPadding;
 	_text->moveToLeft(padding.left(), padding.top());

@@ -533,8 +533,12 @@ void ProfileMusicCard::paintEvent(QPaintEvent *e) {
 
 	const auto hasCover = _base.has_value();
 	const auto shown = hasCover ? _coverFade.value(1.) : 0.;
+	const auto tonal = style::Md3Enabled();
+	const auto tone = st::windowBgActive->c;
 	if (shown < 1.) {
-		p.fillRect(rect(), st::boxBg);
+		p.fillRect(
+			rect(),
+			tonal ? anim::color(st::boxBg, tone, 0.1) : st::boxBg->c);
 	}
 	if (hasCover) {
 		auto gradient = QRadialGradient(
@@ -554,7 +558,7 @@ void ProfileMusicCard::paintEvent(QPaintEvent *e) {
 		_base->getHslF(&h, &sat, &l);
 	}
 	const auto accent = !hasCover
-		? st::windowFg->c
+		? (tonal ? tone : st::windowFg->c)
 		: ExdAdjustLightness(
 			*_base,
 			(l <= 0.25) ? 2. : (l <= 0.5) ? 1.5 : (l <= 0.75) ? 1. : 0.5);
@@ -595,15 +599,25 @@ void ProfileMusicCard::paintEvent(QPaintEvent *e) {
 		p.drawImage(coverRect, _cover);
 	} else {
 		p.setPen(Qt::NoPen);
-		p.setBrush(st::windowBgOver);
+		if (tonal) {
+			auto fill = tone;
+			fill.setAlphaF(0.18);
+			p.setBrush(fill);
+		} else {
+			p.setBrush(st::windowBgOver);
+		}
 		p.drawRoundedRect(
 			coverRect,
-			style::ConvertScale(10),
-			style::ConvertScale(10));
+			style::ConvertScale(tonal ? 14 : 10),
+			style::ConvertScale(tonal ? 14 : 10));
 		auto note = QFont(st::semiboldFont->f);
 		note.setPixelSize(side / 2);
 		p.setFont(note);
-		p.setPen(st::windowSubTextFg);
+		if (tonal) {
+			p.setPen(tone);
+		} else {
+			p.setPen(st::windowSubTextFg);
+		}
 		p.drawText(coverRect, Qt::AlignCenter, QString(QChar(0x266B)));
 		if (!_cover.isNull()) {
 			p.setOpacity(shown);

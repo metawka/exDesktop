@@ -44,6 +44,7 @@
 
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <dwmapi.h>
 #endif
 
 namespace Extera::Streamer {
@@ -397,14 +398,45 @@ void InjectKey(UINT vk, Qt::KeyboardModifiers modifiers) {
 			|| !MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL)) {
 			return TRUE;
 		}
+		auto cloaked = DWORD();
+		if (SUCCEEDED(DwmGetWindowAttribute(
+				hwnd,
+				DWMWA_CLOAKED,
+				&cloaked,
+				sizeof(cloaked)))
+			&& cloaked) {
+			return TRUE;
+		}
 		auto rect = RECT();
 		if (!GetWindowRect(hwnd, &rect)
 			|| (rect.right - rect.left) < 64
 			|| (rect.bottom - rect.top) < 64) {
 			return TRUE;
 		}
-		*reinterpret_cast<bool*>(data) = true;
-		return FALSE;
+		const auto w = rect.right - rect.left;
+		const auto h = rect.bottom - rect.top;
+		const POINT points[] = {
+			{ rect.left + w / 2, rect.top + h / 2 },
+			{ rect.left + w / 6, rect.top + h / 6 },
+			{ rect.right - w / 6, rect.top + h / 6 },
+			{ rect.left + w / 6, rect.bottom - h / 6 },
+			{ rect.right - w / 6, rect.bottom - h / 6 },
+			{ rect.left + w / 2, rect.top + h / 6 },
+			{ rect.left + w / 2, rect.bottom - h / 6 },
+		};
+		for (const auto point : points) {
+			const auto top = WindowFromPoint(point);
+			if (!top) {
+				continue;
+			}
+			auto owner = DWORD();
+			GetWindowThreadProcessId(GetAncestor(top, GA_ROOT), &owner);
+			if (owner == GetCurrentProcessId()) {
+				*reinterpret_cast<bool*>(data) = true;
+				return FALSE;
+			}
+		}
+		return TRUE;
 	}, reinterpret_cast<LPARAM>(&found));
 	return found;
 }

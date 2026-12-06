@@ -1493,7 +1493,7 @@ void Poll::Header::draw(
 			const auto target = countTopMediaRect(tshift);
 			p.setPen(Qt::NoPen);
 			p.setBrush(stm->msgFileBg);
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			if (_attachedMedia->kind
 					== PollThumbnailKind::Emoji) {
 				p.drawRoundedRect(
@@ -2271,7 +2271,7 @@ PollData::VoteRestriction Poll::knownVoteRestriction() const {
 	}
 	if (_poll->subscribersOnly()) {
 		const auto channel = _parent->data()->history()->peer->asChannel();
-		if (channel && !channel->amIn()) {
+		if (channel && !channel->amParticipant()) {
 			return PollData::VoteRestriction::SubscribersOnly;
 		}
 	}
@@ -3531,7 +3531,7 @@ void Poll::Header::paintRecentVoters(
 		const auto paintContent = [&](QPainter &p) {
 			p.setPen(pen);
 			p.setBrush(Qt::NoBrush);
-			PainterHighQualityEnabler hq(p);
+			auto hq = PainterHighQualityEnabler(p);
 			p.drawEllipse(x, y, size, size);
 		};
 		if (_owner->usesBubblePattern(context)) {
@@ -4025,7 +4025,7 @@ void Poll::Options::paintRadio(
 
 	const auto stm = context.messageStyle();
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	const auto &radio = st::historyPollRadio;
 	const auto over = ClickHandler::showAsActive(answer.handler);
 	const auto &regular = stm->msgDateFg;
@@ -4181,7 +4181,7 @@ void Poll::Options::paintFilling(
 		? st->boxTextFgGood()
 		: stm->msgFileBg;
 	p.setPen(Qt::NoPen);
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	{
 		p.setBrush(anim::with_alpha(color->c, st::historyPollFillingBgOpacity));
 		p.drawRoundedRect(barleft, ftop, max, thickness, radius, radius);

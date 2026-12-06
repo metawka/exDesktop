@@ -992,6 +992,7 @@ void ApplyRussian(Fn<void(const QByteArray&, const QByteArray&)> apply) {
 		{ "lng_exd_topic_hide", u"\u0421\u043A\u0440\u044B\u0442\u044C \u0442\u043E\u043F\u0438\u043A" },
 		{ "lng_exd_topics_hidden", u"\u0421\u043A\u0440\u044B\u0442\u044B\u0435 \u0442\u043E\u043F\u0438\u043A\u0438" },
 		{ "lng_exd_topics_hidden_none", u"\u0421\u043A\u0440\u044B\u0442\u044B\u0445 \u0442\u043E\u043F\u0438\u043A\u043E\u0432 \u043D\u0435\u0442" },
+		{ "lng_exd_topics_hidden_loading", u"\u0417\u0430\u0433\u0440\u0443\u0437\u043A\u0430 \u0442\u043E\u043F\u0438\u043A\u0430" },
 		{ "lng_exd_shot_background", u"\u0424\u043E\u043D" },
 		{ "lng_exd_shot_spoilers", u"\u041F\u043E\u043A\u0430\u0437\u0430\u0442\u044C \u0441\u043F\u043E\u0439\u043B\u0435\u0440\u044B" },
 		{ "lng_exd_shot_copy", u"\u041A\u043E\u043F\u0438\u0440\u043E\u0432\u0430\u0442\u044C" },

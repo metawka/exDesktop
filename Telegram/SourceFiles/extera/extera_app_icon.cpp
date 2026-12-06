@@ -1,6 +1,7 @@
 #include "extera/extera_app_icon.h"
 
 #include "extera/extera_config.h"
+#include "settings.h"
 #include "lang/lang_keys.h"
 #include "core/application.h"
 #include "main/main_domain.h"
@@ -48,7 +49,7 @@ namespace {
 }
 
 [[nodiscard]] QString IconFolder() {
-	return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+	return cWorkingDir() + u"tdata/app_icons"_q;
 }
 
 [[nodiscard]] QString IconPath(const QString &id, bool square) {
@@ -206,8 +207,28 @@ void UpdateUninstallIcon(const QString &icon) {
 			HKEY_CURRENT_USER,
 			key.c_str(),
 			0,
-			KEY_SET_VALUE,
+			KEY_SET_VALUE | KEY_QUERY_VALUE,
 			&handle) != ERROR_SUCCESS) {
+		return;
+	}
+	auto location = std::array<wchar_t, MAX_PATH * 2>();
+	auto locationSize = DWORD(location.size() * sizeof(wchar_t));
+	auto type = DWORD();
+	const auto read = RegQueryValueExW(
+		handle,
+		L"InstallLocation",
+		nullptr,
+		&type,
+		reinterpret_cast<BYTE*>(location.data()),
+		&locationSize);
+	const auto installed = (read == ERROR_SUCCESS)
+		? QDir::cleanPath(QDir::fromNativeSeparators(
+			QString::fromWCharArray(location.data())))
+		: QString();
+	const auto own = QDir::cleanPath(QCoreApplication::applicationDirPath());
+	if (installed.isEmpty()
+		|| installed.compare(own, Qt::CaseInsensitive) != 0) {
+		RegCloseKey(handle);
 		return;
 	}
 	const auto value = QDir::toNativeSeparators(icon).toStdWString();

@@ -2063,7 +2063,7 @@ PyObject *NativeAudioState(PyObject *self, PyObject *args) {
 }
 
 PyObject *NativeMediaViewShown(PyObject *self, PyObject *args) {
-	return PyBool_FromLong(Core::App().mediaViewShown() ? 1 : 0);
+	return PyBool_FromLong(Core::App().exdMediaViewVisible() ? 1 : 0);
 }
 
 PyObject *NativeRecentStickers(PyObject *self, PyObject *args) {
@@ -3052,7 +3052,9 @@ void Start() {
 	}
 	if (QFile::exists(StartMarkerPath())
 		&& !Extera::Bool(u"plugins_safe_mode"_q)
-		&& !Extera::Bool(u"plugins_no_auto_safe"_q)) {
+		&& !Extera::Bool(u"plugins_no_auto_safe"_q)
+		&& !Exd::CrashLog::ClientCrashSince(
+			QFileInfo(StartMarkerPath()).lastModified())) {
 		Extera::Config::Instance().setBool(u"plugins_safe_mode"_q, true);
 		Extera::Config::Instance().saveNow();
 		ShowAutoSafeModeBox();

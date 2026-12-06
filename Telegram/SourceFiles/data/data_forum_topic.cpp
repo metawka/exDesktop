@@ -745,12 +745,20 @@ void ForumTopic::exdSetHidden(bool hidden) {
 	if (_exdHidden == hidden) {
 		return;
 	}
-	const auto was = chatListUnreadState();
-	_exdHidden = hidden;
-	if (inChatList()) {
-		notifyUnreadStateChange(was);
+	if (hidden) {
+		const auto was = chatListUnreadState();
+		_exdHidden = true;
+		if (inChatList()) {
+			notifyUnreadStateChange(was);
+		}
+		updateChatListExistence();
+		return;
 	}
-	updateChatListExistence();
+	_exdHidden = false;
+	updateChatListSortPosition();
+	if (inChatList()) {
+		updateChatListEntry();
+	}
 }
 
 bool ForumTopic::shouldBeInChatList() const {

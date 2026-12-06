@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "api/api_authorizations.h"
 #include "api/api_chat_participants.h"
 #include "api/api_global_privacy.h"
+#include "api/api_news_feed.h"
 #include "api/api_ringtones.h"
 #include "api/api_text_entities.h"
 #include "api/api_transcribes.h"
@@ -1152,6 +1153,20 @@ void Updates::updateOnline(crl::time lastNonIdleTime, bool gotOtherOffline) {
 	_onlineTimer.callOnce(updateIn);
 }
 
+void Updates::exdForceOffline() {
+	const auto now = crl::now();
+	if (now - _exdLastForcedOffline >= crl::time(1000)) {
+		_exdLastForcedOffline = now;
+		api().request(MTPaccount_UpdateStatus(MTP_bool(true))).send();
+	}
+	const auto self = session().user();
+	self->updateLastseen(Data::LastseenStatus::OnlineTill(
+		base::unixtime::now() - 1));
+	session().changes().peerUpdated(
+		self,
+		Data::PeerUpdate::Flag::OnlineStatus);
+}
+
 void Updates::checkIdleFinish(crl::time lastNonIdleTime) {
 	if (!lastNonIdleTime) {
 		lastNonIdleTime = Core::App().lastNonIdleTime();
@@ -1989,6 +2004,10 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 		}
 	} break;
 
+	case mtpc_updateReadFeed: {
+		session().api().newsReadMark().apply(update.c_updateReadFeed());
+	} break;
+
 	case mtpc_updateDialogUnreadMark: {
 		const auto &data = update.c_updateDialogUnreadMark();
 		data.vpeer().match(
@@ -2238,8 +2257,12 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 						d.vstatus().c_userStatusOffline().vwas_online().v);
 				}
 			} else if (d.vstatus().type() == mtpc_userStatusOnline) {
-				cSetOtherOnline(
-					d.vstatus().c_userStatusOnline().vexpires().v);
+				if (Extera::GhostOffline() || Extera::GhostOnline()) {
+					exdForceOffline();
+				} else {
+					cSetOtherOnline(
+						d.vstatus().c_userStatusOnline().vexpires().v);
+				}
 			}
 		}
 	} break;
@@ -2436,6 +2459,19 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 				}
 			}
 		}
+	} break;
+
+	case mtpc_updateBotProfileWidget: {
+		const auto &d = update.c_updateBotProfileWidget();
+		if (const auto bot = session().data().userLoaded(d.vbot_id())) {
+			bot->setBotProfileWidget(
+				Data::ParseBotProfileWidget(d.vwidget()));
+		}
+	} break;
+
+	case mtpc_updateBotProfileWidgetData: {
+		const auto &d = update.c_updateBotProfileWidgetData();
+		Tgw::ApplyStateUpdate(_session, d);
 	} break;
 
 	case mtpc_updatePendingJoinRequests: {
@@ -2646,6 +2682,8 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 				if (!channel->amCreator()) {
 					session().api().chatParticipants().requestSelf(channel);
 				}
+			} else if (channel->isBroadcast() && !channel->isForbidden()) {
+				session().api().chatParticipants().requestSelf(channel);
 			}
 		}
 	} break;

@@ -369,6 +369,8 @@ private:
 	rpl::lifetime _uploadLifetime;
 	bool _waitingUserpicCloudLoad = false;
 	rpl::lifetime _userpicLoadingLifetime;
+	crl::time _exdCreated = crl::now();
+	bool _exdUserpicWait = false;
 
 	base::unique_qptr<Ui::IconButton> _close;
 	base::unique_qptr<Ui::FadeWrap<Ui::IconButton>> _back;

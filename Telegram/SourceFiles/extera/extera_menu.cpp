@@ -57,14 +57,12 @@ public:
 		const QString &value);
 
 	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
 
 protected:
 	int contentHeight() const override;
 	void paintEvent(QPaintEvent *e) override;
 
 private:
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const style::icon *_icon = nullptr;
 	const QString _title;
@@ -80,7 +78,6 @@ DetailAction::DetailAction(
 	const QString &title,
 	const QString &value)
 : ItemBase(parent, st)
-, _dummyAction(Ui::CreateChild<QAction>(parent.get()))
 , _st(st)
 , _icon(icon)
 , _title(title)
@@ -105,9 +102,6 @@ bool DetailAction::isEnabled() const {
 	return true;
 }
 
-not_null<QAction*> DetailAction::action() const {
-	return _dummyAction;
-}
 
 int DetailAction::contentHeight() const {
 	return _height;
@@ -189,12 +183,11 @@ public:
 		Fn<void()> hideSubmenus);
 
 	void addButton(
-		not_null<QAction*> action,
+		Fn<void()> handler,
 		const style::icon *icon,
 		const QString &label);
 
 	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
 
 protected:
 	int contentHeight() const override;
@@ -205,12 +198,11 @@ private:
 	void updateHovered();
 	[[nodiscard]] int dividerHeight() const;
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const Fn<void()> _hide;
 	const Fn<void()> _hideSubmenus;
 	std::vector<not_null<Ui::AbstractButton*>> _buttons;
-	std::vector<not_null<QAction*>> _actions;
+	std::vector<Fn<void()>> _actions;
 	int _hovered = -1;
 	int _pressed = -1;
 
@@ -222,7 +214,6 @@ QuickRow::QuickRow(
 	Fn<void()> hide,
 	Fn<void()> hideSubmenus)
 : ItemBase(parent, st)
-, _dummyAction(Ui::CreateChild<QAction>(parent.get()))
 , _st(st)
 , _hide(std::move(hide))
 , _hideSubmenus(std::move(hideSubmenus)) {
@@ -250,7 +241,9 @@ QuickRow::QuickRow(
 			if (pressed == _hovered) {
 				const auto action = _actions[pressed];
 				const auto weak = base::make_weak(this);
-				action->trigger();
+				if (action) {
+					action();
+				}
 				if (weak) {
 					_hide();
 				}
@@ -287,10 +280,9 @@ void QuickRow::updateHovered() {
 }
 
 void QuickRow::addButton(
-		not_null<QAction*> action,
+		Fn<void()> handler,
 		const style::icon *icon,
 		const QString &label) {
-	action->setParent(this);
 	const auto button = Ui::CreateChild<Ui::AbstractButton>(this);
 	const auto index = int(_buttons.size());
 	button->setAccessibleName(label);
@@ -308,7 +300,7 @@ void QuickRow::addButton(
 		icon->paintInCenter(p, button->rect());
 	}, button->lifetime());
 	_buttons.push_back(button);
-	_actions.push_back(action);
+	_actions.push_back(std::move(handler));
 	setMinWidth(int(_buttons.size()) * st::exteraQuickButtonWidth
 		+ 2 * st::exteraQuickPadding);
 	layout();
@@ -335,9 +327,6 @@ bool QuickRow::isEnabled() const {
 	return false;
 }
 
-not_null<QAction*> QuickRow::action() const {
-	return _dummyAction;
-}
 
 int QuickRow::dividerHeight() const {
 	const auto &divider = st::expandedMenuSeparator;
@@ -515,7 +504,6 @@ void AddMessageMenuActions(
 			tr::lng_extera_menu_details(tr::now),
 			[] {},
 			&st::menuIconInfo);
-		action->setMenu(Ui::CreateChild<QMenu>(menu->menu().get()));
 		FillDetails(
 			menu->ensureSubmenu(action, st::popupMenuWithIcons),
 			item);
@@ -596,11 +584,11 @@ void ApplyQuickActions(not_null<Ui::PopupMenu*> menu) {
 		hidden.push_back(tr::lng_context_save_file(tr::now));
 	}
 	if (!hidden.isEmpty()) {
-		const auto &actions = menu->actions();
+		const auto &actions = menu->items();
 		for (auto i = int(actions.size()); i != 0;) {
-			const auto action = actions[--i];
+			const auto action = actions[--i].get();
 			if (!action->isSeparator()
-				&& !action->menu()
+				&& !action->hasSubmenu()
 				&& hidden.contains(action->text())) {
 				menu->removeAction(i);
 			}
@@ -613,7 +601,8 @@ void ApplyQuickActions(not_null<Ui::PopupMenu*> menu) {
 		',',
 		Qt::SkipEmptyParts);
 	struct Found {
-		QAction *action = nullptr;
+		Ui::Menu::ItemBase *item = nullptr;
+		Fn<void()> handler;
 		const style::icon *icon = nullptr;
 		QString label;
 	};
@@ -626,8 +615,8 @@ void ApplyQuickActions(not_null<Ui::PopupMenu*> menu) {
 		if (entry == end(QuickEntries())) {
 			continue;
 		}
-		for (const auto action : menu->actions()) {
-			if (action->isSeparator() || action->menu()) {
+		for (const auto &action : menu->items()) {
+			if (action->isSeparator() || action->hasSubmenu()) {
 				continue;
 			}
 			const auto text = action->text();
@@ -639,7 +628,12 @@ void ApplyQuickActions(not_null<Ui::PopupMenu*> menu) {
 				const auto icon = (text == tr::lng_context_unpin_msg(tr::now))
 					? &st::menuIconUnpin
 					: entry->icon;
-				found.push_back({ action.get(), icon, text });
+				found.push_back({
+					action.get(),
+					action->exdHandler(),
+					icon,
+					text,
+				});
 				break;
 			}
 		}
@@ -669,20 +663,20 @@ void ApplyQuickActions(not_null<Ui::PopupMenu*> menu) {
 			}
 		});
 	for (const auto &entry : found) {
-		row->addButton(entry.action, entry.icon, entry.label);
+		row->addButton(entry.handler, entry.icon, entry.label);
 	}
 	for (const auto &entry : found) {
-		const auto &actions = menu->actions();
-		const auto i = ranges::find_if(actions, [&](not_null<QAction*> a) {
-			return a.get() == entry.action;
+		const auto &items = menu->items();
+		const auto i = ranges::find_if(items, [&](const auto &a) {
+			return a.get() == entry.item;
 		});
-		if (i != end(actions)) {
-			menu->removeAction(int(i - begin(actions)));
+		if (i != items.end()) {
+			menu->removeAction(int(i - items.begin()));
 		}
 	}
 	auto previousSeparator = true;
-	for (auto i = 0; i < int(menu->actions().size());) {
-		const auto separator = menu->actions()[i]->isSeparator();
+	for (auto i = 0; i < int(menu->items().size());) {
+		const auto separator = menu->items()[i]->isSeparator();
 		if (separator && previousSeparator) {
 			menu->removeAction(i);
 			continue;
@@ -690,12 +684,12 @@ void ApplyQuickActions(not_null<Ui::PopupMenu*> menu) {
 		previousSeparator = separator;
 		++i;
 	}
-	while (!menu->empty() && menu->actions().back()->isSeparator()) {
-		menu->removeAction(int(menu->actions().size()) - 1);
+	while (!menu->empty() && menu->items().back()->isSeparator()) {
+		menu->removeAction(int(menu->items().size()) - 1);
 	}
 	auto lastSeparator = -1;
-	for (auto i = 0; i != int(menu->actions().size()); ++i) {
-		if (menu->actions()[i]->isSeparator()) {
+	for (auto i = 0; i != int(menu->items().size()); ++i) {
+		if (menu->items()[i]->isSeparator()) {
 			lastSeparator = i;
 		}
 	}

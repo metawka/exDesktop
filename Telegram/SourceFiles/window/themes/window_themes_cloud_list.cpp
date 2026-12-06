@@ -351,7 +351,7 @@ void CloudListCheck::paintNotSupported(
 		int left,
 		int top,
 		int outerWidth) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 	p.setBrush(st::settingsThemeNotSupportedBg);
 
@@ -384,7 +384,7 @@ void CloudListCheck::paintWithColors(
 		received.height());
 	const auto radius = st::settingsThemeBubbleRadius;
 
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
 
 	p.setBrush(_colors->received);

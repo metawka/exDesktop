@@ -83,6 +83,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/controls/history_view_rich_draft_preview.h"
 #include "history/view/controls/history_view_suggest_options.h"
 #include "history/view/controls/history_view_ttl_button.h"
+#include "history/view/controls/history_view_voice_live_text.h"
 #include "history/view/controls/history_view_voice_record_bar.h"
 #include "history/view/controls/history_view_webpage_processor.h"
 #include "history/view/history_view_reply.h"
@@ -763,17 +764,17 @@ void FieldHeader::paintEditOrReplyToMessage(Painter &p) {
 		: nullptr;
 	const auto pollMediaHasPreview = pollMediaPtr
 		&& (pollMediaPtr->photo || pollMediaPtr->document);
-	_shownMessageHasPreview = pollMediaHasPreview
-		|| (media && media->hasReplyPreview());
+	const auto hasMediaPreview = media && media->hasReplyPreview();
 	const auto preview = _mediaEditManager
 		? _mediaEditManager.mediaPreview()
 		: pollMediaHasPreview
 		? (pollMediaPtr->photo
 			? pollMediaPtr->photo->getReplyPreview(_shownMessage)
 			: pollMediaPtr->document->getReplyPreview(_shownMessage))
-		: (media && media->hasReplyPreview())
+		: hasMediaPreview
 		? media->replyPreview()
 		: nullptr;
+	_shownMessageHasPreview = preview || pollMediaHasPreview || hasMediaPreview;
 	const auto spoilered = _mediaEditManager.spoilered();
 	if (!spoilered) {
 		_shownPreviewSpoiler = nullptr;
@@ -1473,6 +1474,9 @@ ComposeControls::~ComposeControls() {
 	saveFieldToHistoryLocalDraft();
 	unregisterDraftSources();
 	setTabbedPanel(nullptr);
+	if (const auto menu = base::take(_attachBotsMenu)) {
+		menu->hideFast();
+	}
 	session().api().request(_inlineBotResolveRequestId).cancel();
 }
 
@@ -1521,8 +1525,15 @@ void ComposeControls::setHistory(SetHistoryArgs &&args) {
 	if (_history == history) {
 		return;
 	}
+	const auto user = _history ? _history->peer->asUser() : nullptr;
+	if (user
+		&& (user->flags() & UserDataFlag::VoiceMessagesForbidden)
+		&& _voiceRecordBar->isActive()) {
+		_voiceRecordBar->dismiss();
+	}
 	untrackThreadFieldVisibility();
 	unregisterDraftSources();
+	_draftHeldByRecording = Data::DraftKey::None();
 	_history = history;
 	_fieldDisabled = nullptr;
 	_topicRootId = args.topicRootId;
@@ -2438,6 +2449,8 @@ void ComposeControls::showStarted() {
 		_sendAsFileTooltipManager->hideFast();
 	}
 	_wrap->hide();
+	updateAiButtonVisibility();
+	updateSendAsFileVisibility();
 	if (_writeRestricted) {
 		_writeRestricted->hide();
 	}
@@ -2464,16 +2477,16 @@ void ComposeControls::showFinished() {
 	}
 	_expand->raise();
 	_discardRichDraft->raise();
+	_voiceRecordBar->orderControls();
+}
+
+void ComposeControls::raisePanels() {
 	if (_aiTooltipManager) {
 		_aiTooltipManager->showFinished();
 	}
 	if (_sendAsFileTooltipManager) {
 		_sendAsFileTooltipManager->showFinished();
 	}
-	_voiceRecordBar->orderControls();
-}
-
-void ComposeControls::raisePanels() {
 	if (_autocomplete) {
 		_autocomplete->raise();
 	}
@@ -2505,7 +2518,10 @@ TextWithTags ComposeControls::getTextWithAppliedMarkdown() const {
 	return _field->getTextWithAppliedMarkdown();
 }
 
-void ComposeControls::clear(bool keepReply) {
+void ComposeControls::clear(bool keepReply, const TextWithTags *sent) {
+	if (_history && !isEditingMessage()) {
+		Controls::DropSentDraft(_history, draftKeyCurrent(), _field, sent);
+	}
 	// Otherwise cancelReplyMessage() will save the draft.
 	const auto saveTextDraft = keepReply || !replyingToMessage();
 	setFieldText(
@@ -2555,7 +2571,9 @@ void ComposeControls::saveFieldToHistoryLocalDraft(bool save) {
 	const auto suggest = _currentSuggest
 		? _currentSuggest()
 		: SuggestOptions();
-	if (shouldShowRichDraftPreview()) {
+	if (localDraftHeld(key)) {
+		// The field does not have this draft yet.
+	} else if (shouldShowRichDraftPreview()) {
 		_history->clearDraft(key);
 	} else if (_preview && (id || suggest.exists || !_field->empty())) {
 		_history->setDraft(
@@ -2629,6 +2647,17 @@ bool ComposeControls::bypassNormalDraftHandling() const {
 	return !isEditingMessage()
 		&& !hasEditDraft()
 		&& isComposeBoxOpen();
+}
+
+bool ComposeControls::localDraftHeld(Data::DraftKey key) const {
+	if (key == _draftHeldByRecording) {
+		return true;
+	} else if (!_field->empty()
+		|| key != Data::DraftKey::Local(_topicRootId, _monoforumPeerId)) {
+		return false;
+	}
+	const auto thread = _history->threadFor(_topicRootId, _monoforumPeerId);
+	return thread && session().changes().localDraftAwaitsField(thread);
 }
 
 bool ComposeControls::shouldShowRichDraftPreview() const {
@@ -3120,6 +3149,14 @@ int ComposeControls::shownStarsPerMessage() const {
 
 void ComposeControls::clearListenState() {
 	_voiceRecordBar->clearListenState();
+	const auto key = draftKey(DraftType::Normal);
+	if (_history && key && (key == _draftHeldByRecording)) {
+		applyDraft();
+	}
+}
+
+void ComposeControls::discardVoiceRecognition() {
+	_voiceRecordBar->discardRecognition();
 }
 
 void ComposeControls::clearChosenStarsForMessage() {
@@ -3589,6 +3626,13 @@ void ComposeControls::fieldChanged() {
 	if (!(_textUpdateEvents & TextUpdateEvent::SaveDraft)) {
 		return;
 	}
+	const auto key = draftKeyCurrent();
+	if (key
+		&& (key == _draftHeldByRecording)
+		&& !_voiceRecordBar->isActive()) {
+		_draftHeldByRecording = Data::DraftKey::None();
+		_history->clearDraft(key);
+	}
 	_saveDraftText = true;
 	saveDraft(true);
 }
@@ -3724,6 +3768,9 @@ void ComposeControls::registerDraftSource() {
 			return;
 		}
 		const auto draft = [=] {
+			if (localDraftHeld(key)) {
+				return Storage::MessageDraftFrom(_history->draft(key));
+			}
 			return Storage::MessageDraft{
 				_header->getDraftReply(),
 				(_header->suggestOptions().exists
@@ -3868,9 +3915,25 @@ void ComposeControls::applyCloudDraft() {
 	applyDraft(Ui::InputField::HistoryAction::NewEntry);
 }
 
+void ComposeControls::applyLocalDraftAddition(
+		const Data::LocalDraftAddition &addition) {
+	const auto key = draftKey(DraftType::Normal);
+	if (!key || isEditingMessage() || bypassNormalDraftHandling()) {
+		return;
+	}
+	const auto suggested = _currentSuggest && _currentSuggest().exists;
+	if ((_header->getDraftReply() || suggested || !_field->empty())
+		&& !localDraftHeld(key)) {
+		saveFieldToHistoryLocalDraft(false);
+		addition.append();
+	}
+	applyDraft(Ui::InputField::HistoryAction::NewEntry);
+}
+
 void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 	Expects(_history != nullptr);
 	if (bypassNormalDraftHandling()) {
+		_draftHeldByRecording = Data::DraftKey::None();
 		clearFieldText(0, fieldHistoryAction);
 		if (_preview) {
 			_preview->apply({ .removed = true });
@@ -3879,6 +3942,10 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		return;
 	}
 	if (_voiceRecordBar->isActive()) {
+		const auto key = draftKey(DraftType::Normal);
+		_draftHeldByRecording = _history->draft(key)
+			? key
+			: Data::DraftKey::None();
 		return;
 	}
 
@@ -3922,6 +3989,7 @@ void ComposeControls::applyDraft(FieldHistoryAction fieldHistoryAction) {
 		updateFieldVisibility();
 		return;
 	}
+	_draftHeldByRecording = Data::DraftKey::None();
 	if (richDraft) {
 		_textUpdateEvents = 0;
 		clearFieldText(0, fieldHistoryAction);
@@ -4540,27 +4608,15 @@ void ComposeControls::initVoiceRecordBar() {
 	}, _recordingStateLifetime);
 
 	_voiceRecordBar->setStartRecordingFilter([=] {
-		const auto error = [&]() -> Data::SendError {
-			const auto peer = _history ? _history->peer.get() : nullptr;
-			if (peer) {
-				if (const auto error = Data::RestrictionError(
-						peer,
-						ChatRestriction::SendVoiceMessages)) {
-					return error;
-				}
-			}
-			return {};
-		}();
-		if (error) {
-			Data::ShowSendErrorToast(_show, _history->peer, error);
-			return true;
-		} else if (_showSlowmodeError && _showSlowmodeError()) {
-			return true;
-		}
-		return false;
+		return _history ? _history->peer.get() : nullptr;
+	}, [=] {
+		return _showSlowmodeError && _showSlowmodeError();
 	});
 
 	_voiceRecordBar->setTTLFilter([=] {
+		if (_mode == Mode::Scheduled) {
+			return false;
+		}
 		if (const auto peer = _history ? _history->peer.get() : nullptr) {
 			if (const auto user = peer->asUser()) {
 				if (!user->isSelf() && !user->isBot()) {
@@ -4572,17 +4628,26 @@ void ComposeControls::initVoiceRecordBar() {
 	});
 
 	_voiceRecordBar->recordingTipRequests(
-	) | rpl::on_next([=] {
-		Core::App().settings().setRecordVideoMessages(
-			!Core::App().settings().recordVideoMessages());
+	) | rpl::on_next([=](bool refused) {
+		const auto both = Webrtc::RecordAvailability::VideoAndAudio;
+		if (refused && _recordAvailability != both) {
+			return;
+		}
+		const auto textOnly = _voiceRecordBar->recordTextOnly();
+		if (!textOnly) {
+			Core::App().settings().setRecordVideoMessages(
+				!Core::App().settings().recordVideoMessages());
+		}
 		updateSendButtonType();
+		if (refused) {
+			return;
+		}
 		switch (_send->type()) {
-		case Ui::SendButton::Type::Record: {
-			const auto both = Webrtc::RecordAvailability::VideoAndAudio;
-			_show->showToast((_recordAvailability == both)
+		case Ui::SendButton::Type::Record:
+			_show->showToast((_recordAvailability == both && !textOnly)
 				? tr::lng_record_voice_tip(tr::now)
 				: tr::lng_record_hold_tip(tr::now));
-		} break;
+			break;
 		case Ui::SendButton::Type::Round:
 			_show->showToast(tr::lng_record_video_tip(tr::now));
 			break;
@@ -4617,6 +4682,18 @@ void ComposeControls::initVoiceRecordBar() {
 		if (_history && _history->draft(draftKey(DraftType::Normal))) {
 			applyDraft();
 		}
+	}, _wrap->lifetime());
+
+	_voiceRecordBar->sendTextRequests(
+	) | rpl::filter([=] {
+		const auto key = _features.richEditor
+			? draftKey(DraftType::Normal)
+			: Data::DraftKey::None();
+		return Controls::CanSendLiveText(_show, _history, key, _field);
+	}) | rpl::on_next([=](const QString &text) {
+		_voiceRecordBar->dismiss();
+		setText({ text });
+		_sendCustomRequests.fire({});
 	}, _wrap->lifetime());
 
 	Shortcuts::Requests(
@@ -4687,8 +4764,7 @@ void ComposeControls::initAiButton() {
 		_parent,
 		_aiButton,
 		tr::lng_ai_compose_tooltip(tr::rich),
-		"ai_compose_tooltip_hidden"_cs,
-		[=] { return _wrap->width(); });
+		"ai_compose_tooltip_hidden"_cs);
 }
 
 void ComposeControls::initSendAsFileButton() {
@@ -4709,8 +4785,7 @@ void ComposeControls::initSendAsFileButton() {
 		_parent,
 		_sendAsFile,
 		tr::lng_send_as_file_tooltip(tr::rich),
-		"send_as_file_tooltip_hidden"_cs,
-		[=] { return _wrap->width(); });
+		"send_as_file_tooltip_hidden"_cs);
 }
 
 void ComposeControls::initDiscardRichDraftButton() {
@@ -4978,7 +5053,9 @@ auto ComposeControls::computeSendButtonType() const {
 	} else if (showRecordButton()) {
 		const auto both = Webrtc::RecordAvailability::VideoAndAudio;
 		const auto video = Core::App().settings().recordVideoMessages();
-		return (video && _recordAvailability == both)
+		return (video
+			&& _recordAvailability == both
+			&& !_voiceRecordBar->recordTextOnly())
 			? Type::Round
 			: Type::Record;
 	} else if (showEditStarsButton()) {
@@ -5052,18 +5129,8 @@ void ComposeControls::updateSendButtonType() {
 	const auto type = showStopButton()
 		? Type::Stop
 		: computeSendButtonType();
-	const auto forbidden = [&] {
-		if (type != Type::Record && type != Type::Round) {
-			return false;
-		}
-		if (!_history) {
-			return false;
-		}
-		const auto restriction = (type == Type::Record)
-			? ChatRestriction::SendVoiceMessages
-			: ChatRestriction::SendVideoMessages;
-		return !!Data::RestrictionError(_history->peer, restriction);
-	}();
+	const auto forbidden = (type == Type::Record || type == Type::Round)
+		&& _voiceRecordBar->recordForbidden(type == Type::Round);
 	const auto delay = [&] {
 		return (type != Type::Cancel
 			&& type != Type::Save
@@ -5692,6 +5759,12 @@ bool ComposeControls::refreshBotMenuButton() {
 }
 
 void ComposeControls::updateOuterGeometry(QRect rect) {
+	if (_aiTooltipManager) {
+		_aiTooltipManager->updateGeometry();
+	}
+	if (_sendAsFileTooltipManager) {
+		_sendAsFileTooltipManager->updateGeometry();
+	}
 	if (_inlineResults) {
 		_inlineResults->moveBottom(rect.y());
 	}
@@ -5800,7 +5873,9 @@ bool ComposeControls::updateSendAsButton(
 }
 
 void ComposeControls::updateAttachBotsMenu() {
-	_attachBotsMenu = nullptr;
+	if (const auto menu = base::take(_attachBotsMenu)) {
+		menu->hideFast();
+	}
 	if (!_features.attachBotsMenu
 		|| !_features.attachments
 		|| !_history
@@ -6233,6 +6308,9 @@ void ComposeControls::updateForwarding() {
 bool ComposeControls::handleCancelRequest() {
 	if (_isInlineBot) {
 		cancelInlineBot();
+		return true;
+	} else if (_attachBotsMenu && !_attachBotsMenu->isHidden()) {
+		_attachBotsMenu->hideAnimated();
 		return true;
 	} else if (_autocomplete && !_autocomplete->isHidden()) {
 		_autocomplete->hideAnimated();

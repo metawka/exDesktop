@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QtCore/QDateTime>
+
 namespace Exd::CrashLog {
 
 struct Report {
@@ -15,6 +17,7 @@ struct Report {
 void Install();
 [[nodiscard]] QString Folder();
 [[nodiscard]] std::optional<Report> TakeNewReport();
+[[nodiscard]] bool ClientCrashSince(const QDateTime &since);
 
 void Note(const char *format, ...);
 void NoteRequest(unsigned id);

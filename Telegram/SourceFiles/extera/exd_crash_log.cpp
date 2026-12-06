@@ -1,6 +1,7 @@
 #include "extera/exd_crash_log.h"
 
 #include "extera/exd_tl_names.h"
+#include "extera/extera_update.h"
 
 #include "core/version.h"
 #include "settings.h"
@@ -8,6 +9,8 @@
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QCoreApplication>
+#include <QtCore/QRegularExpression>
 
 #include <atomic>
 #include <cstdarg>
@@ -35,6 +38,8 @@
 
 namespace Exd::CrashLog {
 namespace {
+
+char ExdVersion[32] = "unknown";
 
 // Notes
 
@@ -153,11 +158,11 @@ void AppendHeader(const char *reason) {
 	Append(
 		"exDesktop crash report\n"
 		"======================\n"
-		"Version: %s (%d), Windows, build %08lx\n"
+		"Version: %s (base %s), Windows, build %08lx\n"
 		"Time: %04d-%02d-%02d %02d:%02d:%02d, thread %lu\n"
 		"Reason: %s\n",
+		ExdVersion,
 		AppVersionStr,
-		int(AppVersion),
 		nt->FileHeader.TimeDateStamp,
 		int(time.wYear),
 		int(time.wMonth),
@@ -532,16 +537,17 @@ void AppendHeader(const char *reason) {
 	Append(
 		"exDesktop crash report\n"
 		"======================\n"
-		"Version: %s (%d), %s\n"
+		"Version: %s (base %s), %s, build %s\n"
 		"Time: %04d-%02d-%02d %02d:%02d:%02d\n"
 		"Reason: %s\n",
+		ExdVersion,
 		AppVersionStr,
-		int(AppVersion),
 #ifdef Q_OS_MAC
 		"macOS",
 #else
 		"Linux",
 #endif
+		ExdVersion,
 		parts.tm_year + 1900,
 		parts.tm_mon + 1,
 		parts.tm_mday,
@@ -755,6 +761,14 @@ void LeavePython() {
 }
 
 void Install() {
+	{
+		const auto version = Extera::Update::VersionText().toUtf8();
+		const auto size = std::min(
+			int(version.size()),
+			int(sizeof(ExdVersion)) - 1);
+		memcpy(ExdVersion, version.constData(), size);
+		ExdVersion[size] = 0;
+	}
 #ifdef Q_OS_WIN
 	const auto folder = QDir::toNativeSeparators(Folder()).toStdWString();
 	if (folder.size() >= MAX_PATH) {
@@ -795,6 +809,140 @@ void Install() {
 #endif // Q_OS_WIN
 }
 
+bool ClientCrashSince(const QDateTime &since) {
+	auto list = QDir(Folder()).entryInfoList(
+		{ u"crash-*.txt"_q },
+		QDir::Files,
+		QDir::Time);
+	for (const auto &info : list) {
+		if (info.lastModified() < since) {
+			break;
+		}
+		auto file = QFile(info.absoluteFilePath());
+		if (!file.open(QIODevice::ReadOnly)) {
+			continue;
+		}
+		const auto text = QString::fromUtf8(file.read(4096));
+		if (text.contains(u"Source: plugin "_q)) {
+			return false;
+		} else if (text.contains(u"Source: client"_q)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+[[nodiscard]] QString SymbolMapPath() {
+	const auto dir = QCoreApplication::applicationDirPath();
+	for (const auto &path : {
+			dir + u"/exd.map"_q,
+			dir + u"/../Resources/exd.map"_q }) {
+		if (QFile::exists(path)) {
+			return path;
+		}
+	}
+	return QString();
+}
+
+void Symbolize(const QString &path) {
+	auto file = QFile(path);
+	if (!file.open(QIODevice::ReadOnly)) {
+		return;
+	}
+	auto text = QString::fromUtf8(file.readAll());
+	file.close();
+	if (text.contains(u"\nSymbols: "_q)) {
+		return;
+	}
+	static const auto buildRe = QRegularExpression(
+		u"^Version: .*build (\\S+)\\s*$"_q,
+		QRegularExpression::MultilineOption);
+	const auto build = buildRe.match(text);
+	const auto mapPath = SymbolMapPath();
+	if (!build.hasMatch() || mapPath.isEmpty()) {
+		return;
+	}
+	auto mapFile = QFile(mapPath);
+	if (!mapFile.open(QIODevice::ReadOnly)) {
+		return;
+	}
+	const auto raw = qUncompress(mapFile.readAll());
+	if (raw.size() < 16 || !raw.startsWith("EXD2")) {
+		return;
+	}
+	const auto data = raw.constData();
+	const auto size = uint64(raw.size());
+	const auto read32 = [&](uint64 offset) {
+		auto value = uint32();
+		memcpy(&value, data + offset, 4);
+		return value;
+	};
+	const auto idLength = uint64(read32(4));
+	if (8 + idLength + 8 > size) {
+		return;
+	}
+	const auto id = QString::fromUtf8(data + 8, int(idLength));
+	if (id != build.captured(1)) {
+		return;
+	}
+	const auto header = 8 + idLength;
+	const auto count = uint64(read32(header));
+	const auto blobSize = uint64(read32(header + 4));
+	const auto table = header + 8;
+	const auto blob = table + count * 8;
+	if (blob + blobSize > size || !count) {
+		return;
+	}
+	const auto module = QFileInfo(
+		QCoreApplication::applicationFilePath()).fileName();
+	const auto lineRe = QRegularExpression(
+		u"^(\\s*)"_q
+		+ QRegularExpression::escape(module)
+		+ u"\\+0x([0-9a-fA-F]+)\\s*$"_q);
+	auto lines = text.split('\n');
+	auto changed = false;
+	for (auto &line : lines) {
+		const auto match = lineRe.match(line);
+		if (!match.hasMatch()) {
+			continue;
+		}
+		const auto address = match.captured(2).toULongLong(nullptr, 16);
+		auto from = uint64(0);
+		auto till = count;
+		while (from < till) {
+			const auto middle = (from + till) / 2;
+			if (read32(table + middle * 8) <= address) {
+				from = middle + 1;
+			} else {
+				till = middle;
+			}
+		}
+		if (!from) {
+			continue;
+		}
+		const auto nameOffset = uint64(read32(table + (from - 1) * 8 + 4));
+		if (nameOffset >= blobSize) {
+			continue;
+		}
+		const auto start = data + blob + nameOffset;
+		const auto length = qstrnlen(start, int(blobSize - nameOffset));
+		line += u"  "_q + QString::fromUtf8(start, int(length));
+		changed = true;
+	}
+	if (!changed) {
+		return;
+	}
+	for (auto i = 0; i != lines.size(); ++i) {
+		if (lines[i].startsWith(u"Reason: "_q)) {
+			lines.insert(i + 1, u"Symbols: resolved"_q);
+			break;
+		}
+	}
+	if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		file.write(lines.join('\n').toUtf8());
+	}
+}
+
 std::optional<Report> TakeNewReport() {
 	auto list = QDir(Folder()).entryInfoList(
 		{ u"crash-*.txt"_q },
@@ -831,6 +979,7 @@ std::optional<Report> TakeNewReport() {
 		seen.write(latest.toUtf8());
 		seen.close();
 	}
+	Symbolize(latest);
 	auto result = Report{ .path = latest };
 	const auto dump = latest.left(latest.size() - 4) + u".dmp"_q;
 	if (QFile::exists(dump)) {

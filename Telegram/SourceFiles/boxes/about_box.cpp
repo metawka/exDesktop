@@ -61,8 +61,8 @@ rpl::producer<TextWithEntities> Text3() {
 	return tr::lng_exd_about_links(
 		lt_site_link,
 		rpl::single(tr::link(
-			"exteradesktop.xyz",
-			"https://exteradesktop.xyz")),
+			"exdesktop.xyz",
+			"https://exdesktop.xyz")),
 		lt_channel_link,
 		rpl::single(tr::link("@exDesktop", "https://t.me/exDesktop")),
 		lt_chat_link,

@@ -67,14 +67,22 @@ void Set(not_null<Data::ForumTopic*> topic, bool hidden) {
 }
 
 void Show(not_null<Data::Forum*> forum, MsgId rootId) {
-	if (const auto topic = forum->topicFor(rootId)) {
-		Set(topic, false);
-		return;
-	}
 	Cache().remove(std::make_pair(
 		forum->history()->peer->id.value,
 		rootId.bare));
 	Save();
+	if (const auto topic = forum->topicFor(rootId)) {
+		topic->exdSetHidden(false);
+		return;
+	}
+	const auto weak = base::make_weak(forum);
+	forum->requestTopic(rootId, [=] {
+		if (const auto strong = weak.get()) {
+			if (const auto topic = strong->topicFor(rootId)) {
+				topic->exdSetHidden(false);
+			}
+		}
+	});
 }
 
 } // namespace Exd::HiddenTopics

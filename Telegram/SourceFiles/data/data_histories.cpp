@@ -569,6 +569,10 @@ void Histories::dialogEntryApplied(not_null<History*> history) {
 	}
 }
 
+bool Histories::dialogEntryQueued(not_null<History*> history) const {
+	return _dialogRequestsPending.contains(history);
+}
+
 void Histories::applyPeerDialogs(const MTPmessages_PeerDialogs &dialogs) {
 	Expects(dialogs.type() == mtpc_messages_peerDialogs);
 
@@ -1040,6 +1044,7 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 	base::flat_map<not_null<PeerData*>, QVector<MTPint>> scheduledIdsByPeer;
 	base::flat_map<BusinessShortcutId, QVector<MTPint>> quickIdsByShortcut;
 	base::flat_set<not_null<DocumentData*>> savedMusic;
+	auto exdForget = std::vector<FullMsgId>();
 	for (const auto &itemId : ids) {
 		if (const auto item = _owner->message(itemId)) {
 			const auto history = item->history();
@@ -1079,6 +1084,12 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 				_owner->session().ephemeralMessages().deleteMessage(item);
 				continue;
 			}
+			if (_owner->exteraIsDeleted(itemId)) {
+				_owner->exteraTakeKeep(itemId);
+				exdForget.push_back(itemId);
+				remove.push_back(item);
+				continue;
+			}
 			if (_owner->exteraTakeKeep(itemId) && item->isRegular()) {
 				idsByPeer[history].push_back(MTP_int(itemId.msg));
 				_owner->exteraMarkDeleted(itemId);
@@ -1087,11 +1098,13 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 			}
 			remove.push_back(item);
 			if (item->isRegular()) {
+				history->rememberDeletedMessage(itemId.msg);
 				idsByPeer[history].push_back(MTP_int(itemId.msg));
 			}
 		}
 	}
 
+	_owner->exdForgetDeleted(exdForget);
 	for (const auto &[history, ids] : idsByPeer) {
 		history->owner().histories().deleteMessages(history, ids, revoke);
 	}

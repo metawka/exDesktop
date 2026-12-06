@@ -79,8 +79,8 @@ void FillUnofficialInfo(not_null<Ui::VerticalLayout*> container) {
 	AddLinkButton(
 		container,
 		tr::lng_extera_welcome_site(),
-		u"exteradesktop.xyz"_q,
-		u"https://exteradesktop.xyz"_q,
+		u"exdesktop.xyz"_q,
+		u"https://exdesktop.xyz"_q,
 		&st::exteraIconWebsite);
 	AddLinkButton(
 		container,
@@ -283,8 +283,8 @@ void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 			AddLinkButton(
 				content,
 				tr::lng_extera_website(),
-				u"exteradesktop.xyz"_q,
-				u"https://exteradesktop.xyz"_q,
+				u"exdesktop.xyz"_q,
+				u"https://exdesktop.xyz"_q,
 				&st::exteraIconWebsite);
 			box->addButton(tr::lng_exd_wizard_setup(), [=] {
 				crl::on_main(box, [=] {

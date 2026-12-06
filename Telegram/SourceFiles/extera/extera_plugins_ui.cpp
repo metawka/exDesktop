@@ -2412,8 +2412,21 @@ struct ConsentState {
 	for (const auto &value : meta.value(u"permissions"_q).toArray()) {
 		declared.emplace(value.toString());
 	}
+	auto allowed = base::flat_set<QString>();
+	const auto id = meta.value(u"id"_q).toString();
+	if (!id.isEmpty()) {
+		const auto info = SandboxQuery(u"perm_info"_q, id).toObject();
+		for (const auto &value : info.value(u"perms"_q).toArray()) {
+			const auto item = value.toObject();
+			if (item.value(u"rule"_q).toString() == u"allow"_q) {
+				allowed.emplace(item.value(u"key"_q).toString());
+			}
+		}
+	}
 	for (const auto &key : keys) {
-		if (declared.contains(key) || capabilities.contains(key)) {
+		if (declared.contains(key)
+			|| capabilities.contains(key)
+			|| allowed.contains(key)) {
 			state->shown.push_back(key);
 		}
 	}
@@ -2429,8 +2442,9 @@ struct ConsentState {
 			st::exteraThreatTitle),
 		QMargins(padding.left(), padding.left(), padding.left(), 4));
 	for (const auto &key : state->shown) {
-		const auto locked = (key == u"native"_q);
-		const auto on = declared.contains(key) && !locked;
+		const auto locked = (key == u"native"_q) && !allowed.contains(key);
+		const auto on = allowed.contains(key)
+			|| (declared.contains(key) && !locked);
 		if (on) {
 			state->granted.emplace(key);
 		}

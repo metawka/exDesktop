@@ -115,6 +115,20 @@ bool ScaledBotVerifiedEmoji::readyInDefaultState() {
 	return !_frame.isNull() || _wrapped->ready();
 }
 
+[[nodiscard]] std::optional<TextBadgeType> ChooseTextBadge(
+		const PeerBadge::Descriptor &descriptor) {
+	const auto peer = descriptor.peer;
+	if (descriptor.scam) {
+		if (const auto type = WarningBadgeType(peer, descriptor.spam)) {
+			return type;
+		}
+	}
+	if (descriptor.direct && peer->isMonoforum()) {
+		return TextBadgeType::Direct;
+	}
+	return std::nullopt;
+}
+
 } // namespace
 
 std::unique_ptr<Text::CustomEmoji> CreateBotVerifiedEmoji(
@@ -177,11 +191,25 @@ void UnreadBadge::paintEvent(QPaintEvent *e) {
 		unreadSt);
 }
 
+std::optional<TextBadgeType> WarningBadgeType(
+		not_null<PeerData*> peer,
+		bool spam) {
+	if (spam) {
+		return TextBadgeType::Spam;
+	} else if (peer->isScam()) {
+		return TextBadgeType::Scam;
+	} else if (peer->isFake()) {
+		return TextBadgeType::Fake;
+	}
+	return std::nullopt;
+}
+
 QString TextBadgeText(TextBadgeType type) {
 	switch (type) {
 	case TextBadgeType::Fake: return tr::lng_fake_badge(tr::now);
 	case TextBadgeType::Scam: return tr::lng_scam_badge(tr::now);
 	case TextBadgeType::Direct: return tr::lng_direct_badge(tr::now);
+	case TextBadgeType::Spam: return tr::lng_spam_badge(tr::now);
 	}
 	Unexpected("Type in TextBadgeText.");
 }
@@ -205,7 +233,7 @@ void DrawTextBadge(
 		const style::color &color,
 		const QString &phrase,
 		int phraseWidth) {
-	PainterHighQualityEnabler hq(p);
+	auto hq = PainterHighQualityEnabler(p);
 	auto pen = color->p;
 	pen.setWidth(st::lineWidth);
 	p.setPen(pen);
@@ -324,12 +352,11 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 int PeerBadge::drawGetWidthInner(Painter &p, Descriptor &&descriptor) {
 
 	const auto peer = descriptor.peer;
-	if ((descriptor.scam && (peer->isScam() || peer->isFake()))
-		|| (descriptor.direct && peer->isMonoforum())) {
+	if (const auto type = ChooseTextBadge(descriptor)) {
 		if (_emojiStatus) {
 			_emojiStatus->painted = false;
 		}
-		return drawTextBadge(p, descriptor);
+		return drawTextBadge(p, descriptor, *type);
 	}
 	const auto verifyCheck = descriptor.verified && peer->isVerified();
 	const auto premiumMark = descriptor.premium
@@ -375,15 +402,10 @@ int PeerBadge::drawGetWidthInner(Painter &p, Descriptor &&descriptor) {
 	return 0;
 }
 
-int PeerBadge::drawTextBadge(Painter &p, const Descriptor &descriptor) {
-	const auto type = [&] {
-		if (descriptor.peer->isScam()) {
-			return TextBadgeType::Scam;
-		} else if (descriptor.peer->isFake()) {
-			return TextBadgeType::Fake;
-		}
-		return TextBadgeType::Direct;
-	}();
+int PeerBadge::drawTextBadge(
+		Painter &p,
+		const Descriptor &descriptor,
+		TextBadgeType type) {
 	const auto phrase = TextBadgeText(type);
 	const auto phraseWidth = st::dialogsScamFont->width(phrase);
 	const auto width = st::dialogsScamPadding.left()

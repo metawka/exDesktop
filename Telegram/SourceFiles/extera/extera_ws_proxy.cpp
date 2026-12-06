@@ -13,6 +13,7 @@
 #include <QtCore/QRandomGenerator>
 #include <QtCore/QRegularExpression>
 #include <QtNetwork/QTcpServer>
+#include <QtNetwork/QTcpSocket>
 
 namespace Extera::WsProxy {
 namespace {
@@ -26,6 +27,8 @@ struct State {
 	QProcess *process = nullptr;
 	MTP::ProxyData proxy;
 	std::unique_ptr<base::Timer> restartTimer;
+	std::unique_ptr<base::Timer> readyTimer;
+	crl::time readySince = 0;
 	int restarts = 0;
 	bool stopping = false;
 };
@@ -99,6 +102,45 @@ State &Instance() {
 }
 
 void Launch();
+
+void DisableOurs() {
+	const auto &settings = Core::App().settings().proxy();
+	if (settings.isEnabled() && IsOurs(settings.selected())) {
+		Core::App().setCurrentProxy(
+			settings.selected(),
+			MTP::ProxyData::Settings::Disabled);
+	}
+}
+
+void CheckReady() {
+	auto &state = Instance();
+	if (!state.process) {
+		return;
+	}
+	if (crl::now() - state.readySince > crl::time(60000)) {
+		state.readyTimer->cancel();
+		return;
+	}
+	const auto socket = new QTcpSocket(qApp);
+	const auto process = state.process;
+	QObject::connect(socket, &QTcpSocket::connected, [=] {
+		socket->abort();
+		socket->deleteLater();
+		auto &state = Instance();
+		if (state.process != process || state.stopping) {
+			return;
+		}
+		state.readyTimer->cancel();
+		state.restarts = 0;
+		Core::App().setCurrentProxy(
+			state.proxy,
+			MTP::ProxyData::Settings::Enabled);
+	});
+	QObject::connect(socket, &QTcpSocket::errorOccurred, [=] {
+		socket->deleteLater();
+	});
+	socket->connectToHost(u"127.0.0.1"_q, quint16(state.proxy.port));
+}
 
 void ScheduleRestart() {
 	auto &state = Instance();
@@ -198,9 +240,14 @@ void Launch() {
 	process->setStandardOutputFile(QProcess::nullDevice());
 	process->setStandardErrorFile(QProcess::nullDevice());
 	QObject::connect(process, &QProcess::started, [=] {
-		Core::App().setCurrentProxy(
-			Instance().proxy,
-			MTP::ProxyData::Settings::Enabled);
+		auto &state = Instance();
+		if (!state.readyTimer) {
+			state.readyTimer = std::make_unique<base::Timer>([] {
+				CheckReady();
+			});
+		}
+		state.readySince = crl::now();
+		state.readyTimer->callEach(500);
 	});
 	QObject::connect(
 		process,
@@ -210,6 +257,10 @@ void Launch() {
 			if (state.process == process) {
 				state.process = nullptr;
 				process->deleteLater();
+				if (state.readyTimer) {
+					state.readyTimer->cancel();
+				}
+				DisableOurs();
 				ScheduleRestart();
 			}
 		});
@@ -224,6 +275,10 @@ void Launch() {
 			if (state.process == process) {
 				state.process = nullptr;
 				process->deleteLater();
+				if (state.readyTimer) {
+					state.readyTimer->cancel();
+				}
+				DisableOurs();
 			}
 		});
 	process->start();

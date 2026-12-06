@@ -42,6 +42,7 @@ struct Item {
 		{ u"feed"_q, tr::lng_extera_feed, &st::exdMenuIconFeed },
 		{ u"plugins"_q, tr::lng_extera_plugins, &st::exteraIconPlugins },
 		{ u"wallet"_q, tr::lng_wallet_menu, &st::walletMenuIcon },
+		{ u"news"_q, tr::lng_menu_news, &st::menuIconNews },
 		{ u"settings"_q, tr::lng_menu_settings, &st::menuIconSettings },
 		{ u"streamer"_q, tr::lng_extera_streamer_mode, &st::menuIconUserHide },
 		{ u"ghost"_q, tr::lng_exd_ayu_ghost_mode, &st::menuIconStealth },

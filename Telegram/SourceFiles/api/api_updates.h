@@ -48,6 +48,7 @@ public:
 	[[nodiscard]] bool isIdle() const;
 	[[nodiscard]] rpl::producer<bool> isIdleValue() const;
 	void checkIdleFinish(crl::time lastNonIdleTime = 0);
+	void exdForceOffline();
 	bool lastWasOnline() const;
 	crl::time lastSetOnline() const;
 	bool isQuitPrevent();
@@ -221,6 +222,7 @@ private:
 	mtpRequestId _onlineRequest = 0;
 	base::Timer _idleFinishTimer;
 	crl::time _lastSetOnline = 0;
+	crl::time _exdLastForcedOffline = 0;
 	bool _lastWasOnline = false;
 	rpl::variable<bool> _isIdle = false;
 

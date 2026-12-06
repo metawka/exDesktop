@@ -94,6 +94,7 @@ Type: filesandordirs; Name: "{app}\python\tgws"; Tasks: not tgws
 
 [Files]
 Source: "{#ReleasePath}\Telegram.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#ReleasePath}\exd.map"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 #if FileExists(ReleasePath + "\\Updater.exe")
 Source: "{#ReleasePath}\Updater.exe"; DestDir: "{app}"; Flags: ignoreversion
 #endif

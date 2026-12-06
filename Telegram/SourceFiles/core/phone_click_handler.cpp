@@ -46,9 +46,6 @@ public:
 		not_null<Window::SessionController*> controller,
 		bool byId = false);
 
-	bool isEnabled() const override;
-	not_null<QAction*> action() const override;
-
 	void handleKeyPress(not_null<QKeyEvent*> e) override;
 
 	[[nodiscard]] QString firstName() const;
@@ -69,7 +66,6 @@ private:
 	void resolveUsername(const QString &username, uint64 bare);
 	void finish(PeerData *peer);
 
-	const not_null<QAction*> _dummyAction;
 	const style::Menu &_st;
 	const not_null<Data::Session*> _owner;
 	const bool _byId = false;
@@ -94,7 +90,6 @@ ResolvePhoneAction::ResolvePhoneAction(
 	not_null<Window::SessionController*> controller,
 	bool byId)
 : ItemBase(parent, st.menu)
-, _dummyAction(Ui::CreateChild<QAction>(parent))
 , _st(st.menu)
 , _owner(&controller->session().data())
 , _byId(byId)
@@ -401,14 +396,6 @@ void ResolvePhoneAction::prepare() {
 			- padding.right();
 		update();
 	}, lifetime());
-}
-
-bool ResolvePhoneAction::isEnabled() const {
-	return true;
-}
-
-not_null<QAction*> ResolvePhoneAction::action() const {
-	return _dummyAction;
 }
 
 QPoint ResolvePhoneAction::prepareRippleStartPosition() const {
