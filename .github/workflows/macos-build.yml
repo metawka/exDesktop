@@ -68,18 +68,8 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Check ThirdParty cache
-        id: lookup
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            ${{ github.workspace }}/Libraries
-            ${{ github.workspace }}/ThirdParty
-          key: mac-libs-${{ matrix.name }}-${{ hashFiles('tdesktop/Telegram/build/prepare/prepare.py', 'tdesktop/Telegram/build/prepare/mac.sh') }}
-          lookup-only: true
-
-      - name: Restore previous ThirdParty libraries
-        if: steps.lookup.outputs.cache-hit != 'true'
+      - name: Restore ThirdParty libraries
+        id: restore
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -90,19 +80,32 @@ jobs:
             mac-libs-${{ matrix.name }}-
 
       - name: Build ThirdParty libraries
-        if: steps.lookup.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./tdesktop/Telegram/build/prepare/mac.sh silent ${{ matrix.prepare }}
 
       - name: Save ThirdParty libraries
-        if: steps.lookup.outputs.cache-hit != 'true'
+        if: steps.restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
             ${{ github.workspace }}/Libraries
             ${{ github.workspace }}/ThirdParty
           key: mac-libs-${{ matrix.name }}-${{ hashFiles('tdesktop/Telegram/build/prepare/prepare.py', 'tdesktop/Telegram/build/prepare/mac.sh') }}
+
+      - name: Pack ThirdParty libraries
+        run: |
+          tar -C "$GITHUB_WORKSPACE" -cf - Libraries ThirdParty | zstd -T0 -3 -o "$RUNNER_TEMP/mac-libs.tar.zst"
+          ls -la "$RUNNER_TEMP/mac-libs.tar.zst"
+          df -h /
+
+      - name: Upload ThirdParty libraries
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-libs-${{ matrix.name }}
+          path: ${{ runner.temp }}/mac-libs.tar.zst
+          retention-days: 1
+          compression-level: 0
 
   build:
     needs: libs
@@ -161,14 +164,17 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Restore ThirdParty libraries
-        uses: actions/cache/restore@v4
+      - name: Download ThirdParty libraries
+        uses: actions/download-artifact@v4
         with:
-          path: |
-            ${{ github.workspace }}/Libraries
-            ${{ github.workspace }}/ThirdParty
-          key: mac-libs-${{ matrix.name }}-${{ hashFiles('tdesktop/Telegram/build/prepare/prepare.py', 'tdesktop/Telegram/build/prepare/mac.sh') }}
-          fail-on-cache-miss: true
+          name: mac-libs-${{ matrix.name }}
+          path: ${{ runner.temp }}
+
+      - name: Unpack ThirdParty libraries
+        run: |
+          zstd -d -c "$RUNNER_TEMP/mac-libs.tar.zst" | tar -C "$GITHUB_WORKSPACE" -xf -
+          rm -f "$RUNNER_TEMP/mac-libs.tar.zst"
+          df -h /
 
       - name: Check ThirdParty libraries
         env:
