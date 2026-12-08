@@ -83,7 +83,13 @@ jobs:
       - name: Build ThirdParty libraries
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./tdesktop/Telegram/build/prepare/mac.sh silent ${{ matrix.prepare }}
+        run: |
+          for attempt in 1 2 3 4; do
+            ./tdesktop/Telegram/build/prepare/mac.sh silent ${{ matrix.prepare }} && exit 0
+            echo "Attempt $attempt failed"
+            sleep 60
+          done
+          exit 1
 
       - name: Save ThirdParty libraries
         if: steps.restore.outputs.cache-hit != 'true'
@@ -175,7 +181,13 @@ jobs:
       - name: Check ThirdParty libraries
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./tdesktop/Telegram/build/prepare/mac.sh silent ${{ matrix.prepare }}
+        run: |
+          for attempt in 1 2 3 4; do
+            ./tdesktop/Telegram/build/prepare/mac.sh silent ${{ matrix.prepare }} && exit 0
+            echo "Attempt $attempt failed"
+            sleep 60
+          done
+          exit 1
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1.2
