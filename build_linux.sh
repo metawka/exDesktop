@@ -3,7 +3,7 @@
 # Supports:
 #   1. Native Host Build (using system Qt6, Python3-dev and dependencies)
 #   2. Docker Hermetic Build (official tdesktop container with full WebRTC/Qt6 stack)
-#   3. Test Suite Execution (verification of extera_plugins engine)
+#   3. Test Suite Execution (verification of exd_plugins engine)
 set -eo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -27,7 +27,7 @@ Usage:
   ./build_linux.sh [command] [options]
 
 Commands:
-  test                Run native extera_plugins C API verification suite
+  test                Run native exd_plugins C API verification suite
   configure           Configure CMake for native host build
   build               Build Telegram binary on host
   docker              Build Telegram in official tdesktop Linux container
@@ -43,15 +43,15 @@ EOF
 }
 
 run_test() {
-    echo "==> Running extera_plugins Linux Native Engine Test..."
+    echo "==> Running exd_plugins Linux Native Engine Test..."
     local CFLAGS
     local LDFLAGS
     CFLAGS="$(python3-config --cflags --embed 2>/dev/null || python3-config --cflags)"
     LDFLAGS="$(python3-config --ldflags --embed 2>/dev/null || python3-config --ldflags)"
     
     mkdir -p tests
-    clang++ -std=c++17 -O2 tests/test_extera_plugins.cpp ${CFLAGS} ${LDFLAGS} -o tests/test_extera_plugins
-    ./tests/test_extera_plugins
+    clang++ -std=c++17 -O2 tests/test_exd_plugins.cpp ${CFLAGS} ${LDFLAGS} -o tests/test_exd_plugins
+    ./tests/test_exd_plugins
     echo "==> Plugin engine test succeeded!"
 }
 

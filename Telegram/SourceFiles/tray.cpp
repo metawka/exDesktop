@@ -13,8 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "platform/platform_notifications_manager.h"
 #include "platform/platform_specific.h"
-#include "extera/extera_config.h"
-#include "extera/extera_streamer.h"
+#include "exd/exd_config.h"
+#include "exd/exd_streamer.h"
 #include "tray_accounts_menu.h"
 
 #include <QtWidgets/QApplication>
@@ -62,14 +62,14 @@ void Tray::create() {
 		rebuildMenu();
 	}, _tray.lifetime());
 
-	Extera::Config::Instance().changes(
+	Exd::Config::Instance().changes(
 	) | rpl::filter([](const QString &key) {
 		return key == u"streamer_mode"_q || key.startsWith(u"ghost_"_q);
 	}) | rpl::on_next([=] {
 		updateMenuText();
 	}, _tray.lifetime());
 
-	Extera::Config::Instance().changes(
+	Exd::Config::Instance().changes(
 	) | rpl::filter([](const QString &key) {
 		return key == u"ayu_features"_q;
 	}) | rpl::on_next([=] {
@@ -125,24 +125,24 @@ void Tray::rebuildMenu() {
 
 		auto streamerText = _textUpdates.events(
 		) | rpl::map([=] {
-			return (Extera::Streamer::Active() ? u"✓ "_q : QString())
-				+ tr::lng_extera_streamer_mode(tr::now);
+			return (Exd::Streamer::Active() ? u"✓ "_q : QString())
+				+ tr::lng_exd_streamer_mode(tr::now);
 		});
 		_tray.addAction(std::move(streamerText), [=] {
-			Extera::Config::Instance().setBool(
+			Exd::Config::Instance().setBool(
 				u"streamer_mode"_q,
-				!Extera::Streamer::Active());
+				!Exd::Streamer::Active());
 			updateMenuText();
 		});
 
-		if (Extera::Bool(u"ayu_features"_q)) {
+		if (Exd::Bool(u"ayu_features"_q)) {
 			auto ghostText = _textUpdates.events(
 			) | rpl::map([=] {
-				return (Extera::GhostActive() ? u"✓ "_q : QString())
+				return (Exd::GhostActive() ? u"✓ "_q : QString())
 					+ tr::lng_exd_ayu_ghost_mode(tr::now);
 			});
 			_tray.addAction(std::move(ghostText), [=] {
-				Extera::SetGhostAll(!Extera::GhostActive());
+				Exd::SetGhostAll(!Exd::GhostActive());
 				updateMenuText();
 			});
 		}

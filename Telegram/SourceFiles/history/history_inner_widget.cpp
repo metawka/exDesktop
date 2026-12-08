@@ -8,10 +8,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_inner_widget.h"
 
 #include <QtGui/QStyleHints>
-#include "extera/exd_flood.h"
-#include "extera/extera_menu.h"
+#include "exd/exd_flood.h"
+#include "exd/exd_menu.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "api/api_attached_stickers.h"
 #include "api/api_polls.h"
@@ -144,7 +144,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_chat.h"
 #include "styles/style_menu_icons.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 
 #include <QtGui/QClipboard>
 #include <QtWidgets/QApplication>
@@ -1780,7 +1780,7 @@ void HistoryInner::paintEvent(QPaintEvent *e) {
 					context.paused);
 				const auto user = from->asUser();
 				if (user
-					&& Extera::Bool(u"online_indicator"_q)
+					&& Exd::Bool(u"online_indicator"_q)
 					&& Data::IsUserOnline(user, base::unixtime::now())) {
 					const auto size = st::msgPhotoSize / 3.5;
 					const auto stroke = st::lineWidth * 2.;
@@ -2837,14 +2837,14 @@ void HistoryInner::mouseDoubleClickEvent(QMouseEvent *e) {
 		if (const auto view = Element::Moused()) {
 			mouseActionCancel();
 			const auto item = view->data();
-			exteraDoubleAction(view, Extera::Int(item->out()
+			exdDoubleAction(view, Exd::Int(item->out()
 				? u"double_click_outgoing"_q
 				: u"double_click_incoming"_q));
 		}
 	}
 }
 
-bool HistoryInner::exteraDoubleAction(
+bool HistoryInner::exdDoubleAction(
 		not_null<Element*> view,
 		int action,
 		bool right) {
@@ -2925,7 +2925,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			: Element::Hovered();
 		const auto item = view ? view->data().get() : nullptr;
 		const auto action = item
-			? Extera::Int(item->out()
+			? Exd::Int(item->out()
 				? u"right_click_outgoing"_q
 				: u"right_click_incoming"_q)
 			: 5;
@@ -2937,7 +2937,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			_exdRight.arm(e->globalPos(), [=] {
 				if (const auto item = session().data().message(id)) {
 					if (const auto view = viewByItem(item)) {
-						exteraDoubleAction(view, action, true);
+						exdDoubleAction(view, action, true);
 					}
 				}
 			}, [=] {
@@ -2953,7 +2953,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 			: Element::Moused()
 			? Element::Moused()->data().get()
 			: nullptr) {
-		if (Extera::Plugins::InterceptClientEvent(
+		if (Exd::Plugins::InterceptClientEvent(
 				u"message_menu"_q,
 				menuItem)) {
 			return;
@@ -3635,7 +3635,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 						forwardItem(itemId);
 					}, &st::menuIconForward);
 				}
-				Extera::AddMessageMenuActions(
+				Exd::AddMessageMenuActions(
 					_menu.get(),
 					item,
 					_controller,
@@ -3952,7 +3952,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 						forwardAsGroup(itemId);
 					}, &st::menuIconForward);
 				}
-				Extera::AddMessageMenuActions(
+				Exd::AddMessageMenuActions(
 					_menu.get(),
 					item,
 					_controller,
@@ -4078,7 +4078,7 @@ void HistoryInner::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		_menu = nullptr;
 		return;
 	}
-	Extera::ApplyQuickActions(_menu.get());
+	Exd::ApplyQuickActions(_menu.get());
 	using namespace HistoryView::Reactions;
 	const auto desiredPosition = e->globalPos();
 	const auto reactItem = Element::Hovered()
@@ -4278,9 +4278,9 @@ void HistoryInner::saveContextGif(FullMsgId itemId) {
 void HistoryInner::copyContextText(FullMsgId itemId) {
 	if (const auto item = session().data().message(itemId)) {
 		if (!showCopyRestriction(item)) {
-			if (Extera::Plugins::HasUiHook(u"copy_text"_q)) {
+			if (Exd::Plugins::HasUiHook(u"copy_text"_q)) {
 				const auto original = HistoryItemText(item);
-				if (const auto replaced = Extera::Plugins::UiHookText(
+				if (const auto replaced = Exd::Plugins::UiHookText(
 						u"copy_text"_q,
 						item,
 						nullptr,
@@ -5528,7 +5528,7 @@ MessageIdsList HistoryInner::getSelectedItems() const {
 		_selected.end()
 	) | views::filter([](const auto &item) {
 		return item->isRegular()
-			&& (!item->isService() || Extera::Bool(u"select_service"_q));
+			&& (!item->isService() || Exd::Bool(u"select_service"_q));
 	}) | views::transform([](const auto &item) {
 		return item->fullId();
 	}) | to_vector;

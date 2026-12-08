@@ -9,21 +9,21 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "data/data_forum_topic.h"
 #include "ui/emoji_config.h"
-#include "extera/extera_update.h"
-#include "extera/extera_changelog.h"
-#include "extera/extera_ws_proxy.h"
-#include "extera/extera_streamer.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_update.h"
+#include "exd/exd_changelog.h"
+#include "exd/exd_ws_proxy.h"
+#include "exd/exd_streamer.h"
+#include "exd/exd_plugins.h"
 
 #include "ui/widgets/checkbox.h"
 
-#include "extera/extera_config.h"
-#include "extera/extera_app_icon.h"
+#include "exd/exd_config.h"
+#include "exd/exd_app_icon.h"
 #include "base/call_delayed.h"
-#include "extera/exd_md3.h"
-#include "extera/extera_welcome.h"
-#include "extera/extera_badges.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_md3.h"
+#include "exd/exd_welcome.h"
+#include "exd/exd_badges.h"
+#include "exd/exd_plugins.h"
 #include "ui/userpic_view.h"
 #include "ui/widgets/chat_filters_tabs_mode.h"
 
@@ -220,46 +220,46 @@ Application::Application()
 , _setupEmailLock(false)
 , _autoLockTimer([=] { checkAutoLock(); }) {
 	Ui::Integration::Set(&_private->uiIntegration);
-	Extera::Config::Instance().setWorkingDir(cWorkingDir());
-	Extera::InstallCrashDumps(cWorkingDir() + u"tdata/dumps/"_q);
-	Extera::Config::Instance().applyInstallChoice({
+	Exd::Config::Instance().setWorkingDir(cWorkingDir());
+	Exd::InstallCrashDumps(cWorkingDir() + u"tdata/dumps/"_q);
+	Exd::Config::Instance().applyInstallChoice({
 		cExeDir() + u"exd_install.conf"_q,
 		psAppDataPath() + u"exd_install.conf"_q,
 	});
-	Extera::Config::Instance().boolChanges(
+	Exd::Config::Instance().boolChanges(
 		u"ayu_features"_q
 	) | rpl::filter([](bool enabled) {
 		return !enabled;
 	}) | rpl::on_next([] {
-		if (Extera::GhostActive()) {
-			Extera::SetGhostAll(false);
+		if (Exd::GhostActive()) {
+			Exd::SetGhostAll(false);
 		}
 	}, _lifetime);
-	Extera::BadgesChanges(
+	Exd::BadgesChanges(
 	) | rpl::on_next([=] {
 		crl::on_main(this, [=] {
 			for (const auto &[index, account] : domain().accounts()) {
 				if (account->sessionExists()) {
-					account->session().data().exteraRefreshAllViews();
+					account->session().data().exdRefreshAllViews();
 				}
 			}
 		});
 	}, _lifetime);
-	Ui::SetMaterialSwitches(Extera::Bool(u"md3_switches"_q));
-	Ui::SetMutedSwitches(Extera::Bool(u"md3_switches_muted"_q));
-	Extera::Config::Instance().changes(
+	Ui::SetMaterialSwitches(Exd::Bool(u"md3_switches"_q));
+	Ui::SetMutedSwitches(Exd::Bool(u"md3_switches_muted"_q));
+	Exd::Config::Instance().changes(
 	) | rpl::filter([](const QString &key) {
 		return key == u"local_premium_emoji"_q;
 	}) | rpl::on_next([=] {
 		crl::on_main(this, [=] {
 			for (const auto &[index, account] : domain().accounts()) {
 				if (account->sessionExists()) {
-					account->session().data().exteraReapplyPremiumEmoji();
+					account->session().data().exdReapplyPremiumEmoji();
 				}
 			}
 		});
 	}, _lifetime);
-	Extera::Config::Instance().changes(
+	Exd::Config::Instance().changes(
 	) | rpl::filter([](const QString &key) {
 		static const auto keys = base::flat_set<QString>{
 			u"remove_message_tail"_q,
@@ -290,7 +290,7 @@ Application::Application()
 		crl::on_main(this, [=] {
 			for (const auto &[index, account] : domain().accounts()) {
 				if (account->sessionExists()) {
-					account->session().data().exteraRefreshAllViews();
+					account->session().data().exdRefreshAllViews();
 				}
 			}
 		});
@@ -312,7 +312,7 @@ Application::Application()
 				if (!session) {
 					continue;
 				}
-				if (Extera::GhostOnline()) {
+				if (Exd::GhostOnline()) {
 					auto &polled = (*ghostPolled)[session];
 					const auto period = hasActiveWindow(session) ? 10 : 30;
 					if (now - polled >= period) {
@@ -320,7 +320,7 @@ Application::Application()
 						session->updates().exdGhostPoll();
 					}
 				}
-				if (!Extera::GhostOffline()) {
+				if (!Exd::GhostOffline()) {
 					continue;
 				}
 				const auto dirty = ghostOnline->contains(session);
@@ -357,25 +357,25 @@ Application::Application()
 				return item->out() && item->isRegular();
 			}) | rpl::on_next([=](not_null<HistoryItem*> item) {
 				ghostOnline->emplace(session);
-				if (Extera::GhostOffline()) {
+				if (Exd::GhostOffline()) {
 					session->api().request(MTPaccount_UpdateStatus(
 						MTP_bool(true)
 					)).send();
 				}
-				if (Extera::GhostRead() && Extera::GhostReadAfterAction()) {
+				if (Exd::GhostRead() && Exd::GhostReadAfterAction()) {
 					const auto history = item->history();
 					if (const auto topic = item->topic()) {
-						Extera::AllowGhostRead(history->peer->id.value);
+						Exd::AllowGhostRead(history->peer->id.value);
 						topic->readTillEnd();
 					} else {
-						Extera::AllowGhostRead(history->peer->id.value);
+						Exd::AllowGhostRead(history->peer->id.value);
 						history->owner().histories().readInbox(history);
 					}
 				}
 			}, session->lifetime());
 			session->data().itemIdChanged(
 			) | rpl::filter([](const Data::Session::IdChange &change) {
-				return change.newId.peer && Extera::GhostOffline();
+				return change.newId.peer && Exd::GhostOffline();
 			}) | rpl::on_next([=](const Data::Session::IdChange &change) {
 				const auto item = session->data().message(change.newId);
 				if (!item || !item->out()) {
@@ -386,7 +386,7 @@ Application::Application()
 					MTP_bool(true)
 				)).send();
 				base::call_delayed(1500, session, [=] {
-					if (Extera::GhostOffline()) {
+					if (Exd::GhostOffline()) {
 						session->api().request(MTPaccount_UpdateStatus(
 							MTP_bool(true)
 						)).send();
@@ -396,33 +396,33 @@ Application::Application()
 		}, _lifetime);
 		_lifetime.add([=] { ghostTimer->cancel(); });
 	}
-	Extera::Config::Instance().boolChanges(
+	Exd::Config::Instance().boolChanges(
 		u"system_emoji"_q
 	) | rpl::on_next([=](bool enabled) {
 		Ui::Emoji::SetSystemEmoji(enabled);
 	}, _lifetime);
-	Extera::Config::Instance().boolChanges(
+	Exd::Config::Instance().boolChanges(
 		u"md3_switches_muted"_q
 	) | rpl::on_next([=](bool enabled) {
 		Ui::SetMutedSwitches(enabled);
 	}, _lifetime);
-	Extera::Config::Instance().boolChanges(
+	Exd::Config::Instance().boolChanges(
 		u"streamer_mode"_q
 	) | rpl::skip(1) | rpl::on_next([] {
-		Extera::Streamer::Refresh();
+		Exd::Streamer::Refresh();
 	}, _lifetime);
-	Extera::Config::Instance().boolChanges(
+	Exd::Config::Instance().boolChanges(
 		u"md3_switches"_q
 	) | rpl::on_next([=](bool enabled) {
 		Ui::SetMaterialSwitches(enabled);
 	}, _lifetime);
 	rpl::combine(
-		Extera::Config::Instance().intChanges(u"avatar_corners"_q),
-		Extera::Config::Instance().boolChanges(u"single_corner_radius"_q)
+		Exd::Config::Instance().intChanges(u"avatar_corners"_q),
+		Exd::Config::Instance().boolChanges(u"single_corner_radius"_q)
 	) | rpl::on_next([=](int corners, bool single) {
 		Ui::SetUserpicCorners(corners, single);
 	}, _lifetime);
-	Extera::Config::Instance().intChanges(
+	Exd::Config::Instance().intChanges(
 		u"folder_title_style"_q
 	) | rpl::on_next([=](int style) {
 		using Mode = Ui::ChatsFiltersTabsMode;
@@ -436,7 +436,7 @@ Application::Application()
 		qApp,
 		&QGuiApplication::applicationStateChanged,
 		[=](Qt::ApplicationState state) {
-			Extera::Plugins::NotifyAppEvent(
+			Exd::Plugins::NotifyAppEvent(
 				(state == Qt::ApplicationActive)
 					? u"app_resume"_q
 					: u"app_pause"_q);
@@ -448,15 +448,15 @@ Application::Application()
 				return;
 			}
 			using Type = AudioMsgId::Type;
-			if (Extera::Bool(u"pause_on_minimize_voice"_q)
-				|| Extera::Bool(u"pause_on_minimize_round"_q)) {
+			if (Exd::Bool(u"pause_on_minimize_voice"_q)
+				|| Exd::Bool(u"pause_on_minimize_round"_q)) {
 				Media::Player::instance()->pause(Type::Voice);
 			}
-			if (Extera::Bool(u"pause_on_minimize_video"_q)) {
+			if (Exd::Bool(u"pause_on_minimize_video"_q)) {
 				Media::Player::instance()->pause(Type::Video);
 			}
 		});
-	Extera::Config::Instance().intChanges(
+	Exd::Config::Instance().intChanges(
 		u"folder_counter"_q
 	) | rpl::on_next([=](int counter) {
 		settings().setIncludeMutedCounterFolders(counter == 0);
@@ -535,8 +535,8 @@ void Application::closeAdditionalWindows() {
 }
 
 Application::~Application() {
-	Extera::Plugins::Shutdown();
-	Extera::Config::Instance().saveNow();
+	Exd::Plugins::Shutdown();
+	Exd::Config::Instance().saveNow();
 	if (_savedWindows) {
 		_savedWindows->writeNow();
 	}
@@ -622,7 +622,7 @@ void Application::run() {
 	_translator = std::make_unique<Lang::Translator>();
 	QCoreApplication::instance()->installTranslator(_translator.get());
 
-	Extera::Md3::ApplyBeforeStyles();
+	Exd::Md3::ApplyBeforeStyles();
 	style::StartManager(cScale());
 	Ui::Accessible::Init();
 	Ui::InitTextOptions();
@@ -765,15 +765,15 @@ void Application::run() {
 
 	_savedWindows->startRestore();
 
-	Extera::StartBadges();
-	Extera::Plugins::Start();
-	Extera::Update::Start();
-	Extera::WsProxy::Start();
-	Extera::StartWelcome();
-	Extera::Changelog::Start();
-	Extera::Streamer::Start();
+	Exd::StartBadges();
+	Exd::Plugins::Start();
+	Exd::Update::Start();
+	Exd::WsProxy::Start();
+	Exd::StartWelcome();
+	Exd::Changelog::Start();
+	Exd::Streamer::Start();
 	base::call_delayed(crl::time(8000), [] {
-		Extera::AppIcon::ApplyToShortcuts();
+		Exd::AppIcon::ApplyToShortcuts();
 	});
 
 	Test::Fire(u"launch_finished"_q);
@@ -1663,7 +1663,7 @@ bool Application::openLocalUrl(const QString &url, QVariant context) {
 	const auto protocol = u"tg://"_q;
 	if (urlTrimmed.startsWith(protocol, Qt::CaseInsensitive)
 		&& !passcodeLocked()) {
-		if (Extera::Plugins::InterceptLocalUrl(urlTrimmed)) {
+		if (Exd::Plugins::InterceptLocalUrl(urlTrimmed)) {
 			return true;
 		}
 		const auto command = urlTrimmed.mid(protocol.size());

@@ -21,8 +21,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mainwindow.h"
 #include "tray.h"
 #include "window/window_controller.h"
-#include "extera/extera_config.h"
-#include "extera/extera_streamer.h"
+#include "exd/exd_config.h"
+#include "exd/exd_streamer.h"
 
 
 #include <QtCore/QAbstractNativeEventFilter>
@@ -90,7 +90,7 @@ void WindowsIntegration::createCustomJumpList() {
 		CLSID_DestinationList);
 	if (_jumpList) {
 		refreshCustomJumpList();
-		Extera::Config::Instance().changes(
+		Exd::Config::Instance().changes(
 		) | rpl::filter([](const QString &key) {
 			return (key == u"streamer_mode"_q)
 				|| (key == u"ayu_features"_q)
@@ -165,17 +165,17 @@ void WindowsIntegration::refreshCustomJumpList() {
 	}
 	const auto streamer = makeLink(
 		u"-- tg://exd_toggle?mode=streamer"_q,
-		(Extera::Streamer::Active()
+		(Exd::Streamer::Active()
 			? tr::lng_exd_jump_streamer_off
 			: tr::lng_exd_jump_streamer_on)(tr::now),
 		exe);
 	if (streamer) {
 		collection->AddObject(streamer.get());
 	}
-	if (Extera::Bool(u"ayu_features"_q)) {
+	if (Exd::Bool(u"ayu_features"_q)) {
 		const auto ghost = makeLink(
 			u"-- tg://exd_toggle?mode=ghost"_q,
-			(Extera::GhostActive()
+			(Exd::GhostActive()
 				? tr::lng_exd_jump_ghost_off
 				: tr::lng_exd_jump_ghost_on)(tr::now),
 			exe);

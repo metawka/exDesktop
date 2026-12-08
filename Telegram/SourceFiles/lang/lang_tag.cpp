@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "lang/lang_tag.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "core/credits_amount.h"
 #include "lang/lang_keys.h"
@@ -921,7 +921,7 @@ int NonZeroPartToInt(QString value) {
 
 ShortenedCount FormatCountToShort(int64 number, bool onlyK) {
 	auto result = ShortenedCount{ number };
-	if (Extera::Bool(u"disable_number_rounding"_q)) {
+	if (Exd::Bool(u"disable_number_rounding"_q)) {
 		result.string = FormatCountDecimal(number);
 		return result;
 	}

@@ -7,10 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_top_bar.h"
 
-#include "settings/sections/settings_extera.h"
+#include "settings/sections/settings_exd.h"
 
-#include "extera/extera_badges.h"
-#include "extera/extera_plugin_trust.h"
+#include "exd/exd_badges.h"
+#include "exd/exd_plugin_trust.h"
 
 #include "api/api_news_feed.h"
 #include "api/api_peer_colors.h"
@@ -548,22 +548,22 @@ TopBar::TopBar(
 		const auto verified = _verified.get();
 		_verified->setPremiumClickCallback([controller, peer = _peer, verified] {
 			const auto second = verified->exdSecondHit();
-			using Kind = Extera::BadgeKind;
-			const auto custom = Extera::BadgeCustomText(peer);
+			using Kind = Exd::BadgeKind;
+			const auto custom = Exd::BadgeCustomText(peer);
 			const auto name = peer->name();
-			const auto kind = Extera::BadgeKindFor(peer);
+			const auto kind = Exd::BadgeKindFor(peer);
 			const auto exdToast = [=](const QString &text) {
 				const auto supporter = (kind == Kind::Donor)
 					|| (kind == Kind::Supporter)
 					|| (kind == Kind::Custom);
-				::Settings::ShowExteraBadgeBox(
+				::Settings::ShowExdBadgeBox(
 					controller,
 					peer,
 					text,
 					supporter,
 					second);
 			};
-			if (Extera::PluginTrust::IsTrustedChannel(peer)) {
+			if (Exd::PluginTrust::IsTrustedChannel(peer)) {
 				exdToast(tr::lng_exd_badge_trusted(tr::now, lt_name, name));
 				return;
 			}
@@ -576,28 +576,28 @@ TopBar::TopBar(
 			}
 			switch (kind) {
 			case Kind::Porter:
-				exdToast(tr::lng_extera_badge_developer(
+				exdToast(tr::lng_exd_badge_developer(
 					tr::now, lt_name, name));
 				break;
 			case Kind::PorterChannel:
-				exdToast(tr::lng_extera_badge_resource(
+				exdToast(tr::lng_exd_badge_resource(
 					tr::now, lt_name, name));
 				break;
 			case Kind::Developer:
-				exdToast(tr::lng_extera_badge_extera_developer(
+				exdToast(tr::lng_exd_badge_exd_developer(
 					tr::now, lt_name, name));
 				break;
 			case Kind::OfficialChannel:
-				exdToast(tr::lng_extera_badge_extera_resource(
+				exdToast(tr::lng_exd_badge_exd_resource(
 					tr::now, lt_name, name));
 				break;
 			case Kind::Supporter:
-				exdToast(tr::lng_extera_badge_supporter(
+				exdToast(tr::lng_exd_badge_supporter(
 					tr::now, lt_name, name));
 				break;
 			case Kind::Custom:
 				exdToast(
-					tr::lng_extera_badge_supporter(tr::now, lt_name, name));
+					tr::lng_exd_badge_supporter(tr::now, lt_name, name));
 				break;
 			case Kind::Bughunter:
 				exdToast(tr::lng_exd_badge_bughunter(
@@ -1255,18 +1255,13 @@ void TopBar::setupActions(not_null<Window::SessionController*> controller) {
 	const auto news = notInChats && Api::UsesNewsSubscription(channel);
 	const auto canJoin = notInChats && !(news && channel->inNews());
 	if (canJoin) {
-		const auto text = news
-			? tr::lng_profile_action_short_add_to_news(tr::now)
-			: tr::lng_profile_action_short_join(tr::now);
+		const auto text = tr::lng_profile_action_short_join(tr::now);
 		const auto join = Ui::CreateChild<TopBarActionButton>(
 			this,
 			text,
 			st::infoProfileTopBarActionJoin);
 		join->setClickedCallback([=] {
-			using Mode = ApiWrap::JoinChannelMode;
-			channel->session().api().joinChannel(
-				channel,
-				news ? Mode::News : Mode::Chats);
+			channel->session().api().joinChannel(channel);
 		});
 		join->setAccessibleName(text);
 		buttons.push_back(join);

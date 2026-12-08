@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/text/format_values.h"
 
-#include "extera/extera_utils.h"
+#include "exd/exd_utils.h"
 
 #include "base/unixtime.h"
 #include "countries/countries_instance.h"

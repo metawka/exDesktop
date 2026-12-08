@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/file_upload.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "api/api_editing.h"
 #include "api/api_send_progress.h"
@@ -69,7 +69,7 @@ constexpr auto kWaitForNormalizeTimeout = 8 * crl::time(1000);
 constexpr auto kMaxSessionsCount = 8;
 
 [[nodiscard]] bool UploadBoost() {
-	return Extera::Bool(u"upload_boost"_q);
+	return Exd::Bool(u"upload_boost"_q);
 }
 
 [[nodiscard]] int MaxUploadPerSession() {

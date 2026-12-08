@@ -427,22 +427,24 @@ public:
 	void requestItemShowHighlight(not_null<HistoryItem*> item);
 	[[nodiscard]] rpl::producer<not_null<HistoryItem*>> itemShowHighlightRequest() const;
 	void requestItemViewRefresh(not_null<const HistoryItem*> item);
-	void exteraRefreshAllViews();
-	void exteraReapplyPremiumEmoji();
-	[[nodiscard]] bool exteraIsDeleted(FullMsgId id) const;
-	void exteraRemember(PeerId peerId, MsgId id, const MTPMessage &message);
-	void exteraMarkDeleted(FullMsgId id);
+	void exdRefreshAllViews();
+	void exdReapplyPremiumEmoji();
+	[[nodiscard]] bool exdIsDeleted(FullMsgId id) const;
+	void exdRemember(PeerId peerId, MsgId id, const MTPMessage &message);
+	void exdMarkDeleted(FullMsgId id);
 	void exdForgetDeleted(const std::vector<FullMsgId> &ids);
-	void exteraClearDeleted();
+	void exdClearAllDeleted();
+	[[nodiscard]] bool exdHasDeleted(PeerId peerId);
+	void exdClearDeleted(PeerId peerId);
 	void exdRememberEdit(FullMsgId id, TimeId date, const QString &text);
 	[[nodiscard]] std::vector<std::pair<TimeId, QString>> exdEditsFor(
 		FullMsgId id);
 	void exdRememberGhostRead(PeerId peerId, MsgId tillId);
 	[[nodiscard]] MsgId exdGhostReadTill(PeerId peerId);
-	void exteraKeepLocally(const MessageIdsList &ids);
-	[[nodiscard]] bool exteraTakeKeep(FullMsgId id);
-	[[nodiscard]] bool exteraSaveFor(not_null<HistoryItem*> item) const;
-	[[nodiscard]] const std::map<MsgId, QByteArray> &exteraDeletedFor(
+	void exdKeepLocally(const MessageIdsList &ids);
+	[[nodiscard]] bool exdTakeKeep(FullMsgId id);
+	[[nodiscard]] bool exdSaveFor(not_null<HistoryItem*> item) const;
+	[[nodiscard]] const std::map<MsgId, QByteArray> &exdDeletedFor(
 		PeerId peerId);
 	[[nodiscard]] rpl::producer<not_null<const HistoryItem*>> itemViewRefreshRequest() const;
 	void requestItemTextRefresh(not_null<HistoryItem*> item);
@@ -1389,13 +1391,13 @@ private:
 	std::unordered_map<
 		not_null<const HistoryItem*>,
 		std::vector<not_null<ViewElement*>>> _views;
-	base::flat_set<FullMsgId> _exteraDeleted;
-	std::map<FullMsgId, QByteArray> _exteraRaw;
-	base::flat_set<FullMsgId> _exteraKeep;
+	base::flat_set<FullMsgId> _exdDeleted;
+	std::map<FullMsgId, QByteArray> _exdRaw;
+	base::flat_set<FullMsgId> _exdKeep;
 	std::map<
 		PeerId,
 		std::map<MsgId, std::vector<std::pair<TimeId, QString>>>> _exdEdits;
-	std::map<PeerId, std::map<MsgId, QByteArray>> _exteraStored;
+	std::map<PeerId, std::map<MsgId, QByteArray>> _exdStored;
 	std::optional<base::flat_map<PeerId, MsgId>> _exdGhostRead;
 
 	rpl::event_stream<> _pinnedDialogsOrderUpdated;

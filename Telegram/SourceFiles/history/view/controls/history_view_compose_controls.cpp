@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_compose_controls.h"
-#include "extera/exd_md3.h"
+#include "exd/exd_md3.h"
 
 #include "api/api_chat_participants.h"
 #include "api/api_compose_with_ai.h"
@@ -145,7 +145,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_credits.h"
 #include "styles/style_iv.h"
 #include "styles/style_layers.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 
 namespace HistoryView {
 namespace {
@@ -402,7 +402,7 @@ void FieldHeader::init() {
 		Painter p(this);
 		p.setInactive(_show->paused(Window::GifPauseReason::Any));
 		if (st::historyComposePillRadius <= 0
-			|| !Extera::Md3::FloatingField()) {
+			|| !Exd::Md3::FloatingField()) {
 			p.fillRect(rect(), st::historyComposeAreaBg);
 		}
 
@@ -1306,7 +1306,7 @@ ComposeControls::ComposeControls(
 , _saveCloudDraftTimer([=] { saveCloudDraft(); }) {
 	if (_st.radius > 0
 		&& (&_st != &st::defaultComposeControls
-			|| Extera::Md3::FloatingField())) {
+			|| Exd::Md3::FloatingField())) {
 		_backgroundRect.emplace(_st.radius, _st.bg);
 	}
 	rpl::combine(
@@ -3291,7 +3291,7 @@ void ComposeControls::initKeyHandler() {
 
 void ComposeControls::initField() {
 	_field->setMaxHeight(st::historyComposeFieldMaxHeight);
-	Extera::Plugins::RegisterComposeField(
+	Exd::Plugins::RegisterComposeField(
 		_field.get(),
 		[=]() -> QString {
 			return _history ? _field->getTextWithTags().text : QString();
@@ -3562,12 +3562,12 @@ bool ComposeControls::suppressSendAction() const {
 void ComposeControls::fieldChanged() {
 	if (_history) {
 		[[maybe_unused]] const auto ignored
-			= Extera::Plugins::InterceptClientEvent(
+			= Exd::Plugins::InterceptClientEvent(
 				u"compose_changed"_q,
 				nullptr,
 				QJsonObject{
 					{ u"dialog_id"_q, double(
-						Extera::Plugins::DialogId(_history->peer)) },
+						Exd::Plugins::DialogId(_history->peer)) },
 				});
 	}
 	if (_stashHintManager) {

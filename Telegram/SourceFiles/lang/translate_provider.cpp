@@ -16,7 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "lang/translate_mtproto_provider.h"
 #include "lang/translate_url_provider.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "platform/platform_translate_provider.h"
 
 namespace {
@@ -34,7 +34,7 @@ namespace Ui {
 
 std::unique_ptr<TranslateProvider> CreateTranslateProvider(
 		not_null<Main::Session*> session) {
-	if (Extera::Int(u"translate_provider"_q) == 1) {
+	if (Exd::Int(u"translate_provider"_q) == 1) {
 		return CreateUrlTranslateProvider(u"https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=%t&dt=t&q=%q"_q);
 	}
 	const auto urlTemplate = OptionTranslateUrlTemplate.value();

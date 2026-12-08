@@ -2123,46 +2123,46 @@ PRIVATE
     settings/cloud_password/settings_cloud_password_validate_icon.h
     settings/sections/settings_active_sessions.cpp
     settings/sections/settings_active_sessions.h
-    extera/extera_app_icon.cpp
-    extera/extera_app_icon.h
-    extera/extera_full_player.cpp
-    extera/extera_full_player.h
-    extera/extera_pdf_viewer.cpp
-    extera/extera_pdf_viewer.h
-    extera/extera_plugin_trust.cpp
-    extera/extera_plugin_trust.h
-    extera/exd_plugin_guard.cpp
-    extera/exd_plugin_guard.h
-    extera/exd_plugin_porter.cpp
-    extera/exd_plugin_porter.h
-    extera/exd_port_bar.cpp
-    extera/exd_port_bar.h
-    extera/exd_plugin_webview.cpp
-    extera/exd_plugin_webview.h
-    extera/exd_ai_chat_section.cpp
-    extera/exd_ai_chat_section.h
-    extera/extera_round_video.cpp
-    extera/extera_round_video.h
-    extera/extera_ws_proxy.cpp
-    extera/extera_ws_proxy.h
-    extera/extera_badges.cpp
-    extera/extera_badges.h
-    extera/extera_ai_chat.cpp
-    extera/extera_ai_chat.h
-    extera/extera_emoji.cpp
-    extera/extera_emoji.h
-    extera/extera_feed.cpp
-    extera/extera_navigation.cpp
-    extera/extera_navigation.h
-    extera/extera_streamer.cpp
-    extera/extera_update.cpp
-    extera/exd_md3.cpp
-    extera/exd_md3.h
-    extera/exd_crash_log.cpp
-    extera/exd_flood.cpp
-    extera/exd_flood.h
-    extera/exd_radar.cpp
-    extera/exd_radar.h
+    exd/exd_app_icon.cpp
+    exd/exd_app_icon.h
+    exd/exd_full_player.cpp
+    exd/exd_full_player.h
+    exd/exd_pdf_viewer.cpp
+    exd/exd_pdf_viewer.h
+    exd/exd_plugin_trust.cpp
+    exd/exd_plugin_trust.h
+    exd/exd_plugin_guard.cpp
+    exd/exd_plugin_guard.h
+    exd/exd_plugin_porter.cpp
+    exd/exd_plugin_porter.h
+    exd/exd_port_bar.cpp
+    exd/exd_port_bar.h
+    exd/exd_plugin_webview.cpp
+    exd/exd_plugin_webview.h
+    exd/exd_ai_chat_section.cpp
+    exd/exd_ai_chat_section.h
+    exd/exd_round_video.cpp
+    exd/exd_round_video.h
+    exd/exd_ws_proxy.cpp
+    exd/exd_ws_proxy.h
+    exd/exd_badges.cpp
+    exd/exd_badges.h
+    exd/exd_ai_chat.cpp
+    exd/exd_ai_chat.h
+    exd/exd_emoji.cpp
+    exd/exd_emoji.h
+    exd/exd_feed.cpp
+    exd/exd_navigation.cpp
+    exd/exd_navigation.h
+    exd/exd_streamer.cpp
+    exd/exd_update.cpp
+    exd/exd_md3.cpp
+    exd/exd_md3.h
+    exd/exd_crash_log.cpp
+    exd/exd_flood.cpp
+    exd/exd_flood.h
+    exd/exd_radar.cpp
+    exd/exd_radar.h
     ayu/ayu_settings.h
     ayu/utils/telegram_helpers.h
     ayu/utils/telegram_helpers.cpp
@@ -2182,36 +2182,36 @@ PRIVATE
     ayu/ui/boxes/theme_selector_box.h
     ayu/ui/components/image_view.cpp
     ayu/ui/components/image_view.h
-    extera/exd_safety.cpp
-    extera/exd_safety.h
-    extera/exd_hidden_topics.cpp
-    extera/exd_hidden_topics.h
-    extera/exd_ttl_saver.cpp
-    extera/exd_ttl_saver.h
-    extera/exd_crash_log.h
-    extera/exd_settings_sync.cpp
-    extera/exd_settings_sync.h
-    extera/exd_update_box.cpp
-    extera/exd_update_box.h
-    extera/extera_changelog.cpp
-    extera/extera_changelog.h
-    extera/extera_cross_send.cpp
-    extera/extera_cross_send.h
-    extera/extera_update.h
-    extera/extera_streamer.h
-    extera/extera_feed.h
-    extera/extera_menu.cpp
-    extera/extera_menu.h
-    extera/extera_plugins.cpp
-    extera/extera_plugins.h
-    extera/extera_plugins_ui.cpp
-    extera/extera_plugins_ui.h
-    extera/extera_views.cpp
-    extera/extera_views.h
-    extera/extera_welcome.cpp
-    extera/extera_welcome.h
-    settings/sections/settings_extera.cpp
-    settings/sections/settings_extera.h
+    exd/exd_safety.cpp
+    exd/exd_safety.h
+    exd/exd_hidden_topics.cpp
+    exd/exd_hidden_topics.h
+    exd/exd_ttl_saver.cpp
+    exd/exd_ttl_saver.h
+    exd/exd_crash_log.h
+    exd/exd_settings_sync.cpp
+    exd/exd_settings_sync.h
+    exd/exd_update_box.cpp
+    exd/exd_update_box.h
+    exd/exd_changelog.cpp
+    exd/exd_changelog.h
+    exd/exd_cross_send.cpp
+    exd/exd_cross_send.h
+    exd/exd_update.h
+    exd/exd_streamer.h
+    exd/exd_feed.h
+    exd/exd_menu.cpp
+    exd/exd_menu.h
+    exd/exd_plugins.cpp
+    exd/exd_plugins.h
+    exd/exd_plugins_ui.cpp
+    exd/exd_plugins_ui.h
+    exd/exd_views.cpp
+    exd/exd_views.h
+    exd/exd_welcome.cpp
+    exd/exd_welcome.h
+    settings/sections/settings_exd.cpp
+    settings/sections/settings_exd.h
     settings/sections/settings_advanced.cpp
     settings/sections/settings_advanced.h
     settings/sections/settings_chat.cpp
@@ -3273,14 +3273,14 @@ if (WIN32)
     target_link_libraries(Telegram PRIVATE Dnsapi)
     add_custom_command(TARGET Telegram POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${libs_loc}/python311/embed $<TARGET_FILE_DIR:Telegram>/python
-        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/extera/python $<TARGET_FILE_DIR:Telegram>/python/extera
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/exd/python $<TARGET_FILE_DIR:Telegram>/python/extera
     )
 else()
     find_package(Python3 COMPONENTS Development REQUIRED)
     target_include_directories(Telegram PRIVATE ${Python3_INCLUDE_DIRS})
     target_link_libraries(Telegram PRIVATE ${Python3_LIBRARIES})
     add_custom_command(TARGET Telegram POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/extera/python $<TARGET_FILE_DIR:Telegram>/python/extera
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/SourceFiles/exd/python $<TARGET_FILE_DIR:Telegram>/python/extera
     )
 endif()
 

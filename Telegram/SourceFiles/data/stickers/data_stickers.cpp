@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/stickers/data_stickers.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "api/api_hash.h"
 #include "apiwrap.h"
@@ -376,7 +376,7 @@ void Stickers::incrementSticker(not_null<DocumentData*> document) {
 	}
 	while (!recent.isEmpty()
 		&& (set->stickers.size() + recent.size()
-			> Extera::RecentStickersLimit(
+			> Exd::RecentStickersLimit(
 				session().serverConfig().stickersRecentLimit))) {
 		writeOldRecent = true;
 		recent.pop_back();

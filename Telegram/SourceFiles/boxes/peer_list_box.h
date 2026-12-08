@@ -141,10 +141,10 @@ public:
 		bool selected);
 
 	[[nodiscard]] QRect statusIconRect() const {
-		return _statusIconRect.united(_exteraIconRect);
+		return _statusIconRect.united(_exdIconRect);
 	}
-	[[nodiscard]] QRect exteraIconRect() const {
-		return _exteraIconRect;
+	[[nodiscard]] QRect exdIconRect() const {
+		return _exdIconRect;
 	}
 	[[nodiscard]] QRect emojiIconRect() const {
 		return _statusIconRect;
@@ -345,7 +345,7 @@ private:
 	Ui::Text::String _status;
 	Ui::PeerBadge _badge;
 	QRect _statusIconRect;
-	QRect _exteraIconRect;
+	QRect _exdIconRect;
 	StatusType _statusType = StatusType::Online;
 	crl::time _statusValidTill = 0;
 	base::flat_set<QChar> _nameFirstLetters;

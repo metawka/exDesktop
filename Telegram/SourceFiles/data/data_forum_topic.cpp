@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_forum_topic.h"
 
-#include "extera/exd_hidden_topics.h"
+#include "exd/exd_hidden_topics.h"
 #include "api/api_unread_things.h"
 #include "apiwrap.h"
 #include "base/unixtime.h"

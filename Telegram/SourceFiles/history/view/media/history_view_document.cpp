@@ -15,7 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document_media.h"
 #include "data/data_document_resolver.h"
 #include "data/data_file_click_handler.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "ui/text/text_options.h"
 #include "data/data_session.h"
 #include "history/view/media/history_view_media_common.h"
@@ -568,7 +568,7 @@ void Document::validateTextPreview() const {
 		? std::nullopt
 		: ExdPreviewLanguage(_data->filename());
 	if (!language
-		|| !Extera::Bool(u"exd_text_preview"_q)
+		|| !Exd::Bool(u"exd_text_preview"_q)
 		|| _data->size <= 0
 		|| _data->size > kExdPreviewMaxSize) {
 		_textPreviewChecked = true;

@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/message_field.h"
 #include "ayu/features/forward/ayu_forward.h"
-#include "extera/extera_config.h"
-#include "extera/exd_safety.h"
+#include "exd/exd_config.h"
+#include "exd/exd_safety.h"
 
 #include "base/qt/qt_common_adapters.h"
 #include "base/event_filter.h"

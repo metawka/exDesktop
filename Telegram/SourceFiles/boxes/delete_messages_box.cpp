@@ -30,7 +30,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/slide_wrap.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "ui/rect.h"
 
 #include "styles/style_chat_helpers.h"
@@ -249,14 +249,14 @@ void DeleteMessagesBox::prepare() {
 	}
 	_text.create(this, rpl::single(std::move(details)), st::boxLabel);
 	if (!_wipeHistoryPeer
-		&& Extera::SaveDeleted()
+		&& Exd::SaveDeleted()
 		&& !hasScheduledMessages()
 		&& !hasWelcomeTemplateMessages()
 		&& !hasSavedMusicMessages()) {
 		_exdKeep.create(
 			this,
 			tr::lng_exd_keep_locally(tr::now),
-			Extera::KeepLocallyFor(_ids.front().peer.value),
+			Exd::KeepLocallyFor(_ids.front().peer.value),
 			st::defaultBoxCheckbox);
 	}
 	_text->resizeToWidth(st::boxWidth - rect::m::sum::h(st::boxPadding));
@@ -391,7 +391,7 @@ auto DeleteMessagesBox::revokeText(not_null<PeerData*> peer) const
 	items.erase(
 		ranges::remove_if(items, [](not_null<HistoryItem*> item) {
 			return item->isEphemeral()
-				|| item->history()->owner().exteraIsDeleted(item->fullId());
+				|| item->history()->owner().exdIsDeleted(item->fullId());
 		}),
 		end(items));
 	if (items.empty()) {
@@ -616,10 +616,10 @@ void DeleteMessagesBox::deleteAndClear() {
 	}
 	const auto ids = _ids;
 	if (_exdKeep) {
-		Extera::SetKeepLocallyFor(ids.front().peer.value, _exdKeep->checked());
+		Exd::SetKeepLocallyFor(ids.front().peer.value, _exdKeep->checked());
 	}
 	if (_exdKeep && _exdKeep->checked()) {
-		session->data().exteraKeepLocally(ids);
+		session->data().exdKeepLocally(ids);
 	}
 	invokeCallbackAndClose();
 	session->data().histories().deleteMessages(ids, revoke);

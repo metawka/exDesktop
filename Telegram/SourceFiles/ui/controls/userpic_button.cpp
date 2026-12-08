@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/userpic_button.h"
-#include "extera/extera_streamer.h"
+#include "exd/exd_streamer.h"
 
 #include "api/api_peer_photo.h"
 #include "api/api_peer_photo.h"
@@ -737,7 +737,7 @@ void UserpicButton::paintEvent(QPaintEvent *e) {
 }
 
 void UserpicButton::paintUserpicFrame(Painter &p, QPoint photoPosition) {
-	if (_peer && _peer->isSelf() && Extera::Streamer::HideAvatar()) {
+	if (_peer && _peer->isSelf() && Exd::Streamer::HideAvatar()) {
 		auto hq = PainterHighQualityEnabler(p);
 		auto path = QPainterPath();
 		path.addEllipse(QRectF(photoPosition, QSizeF(_st.photoSize, _st.photoSize)));
@@ -745,7 +745,7 @@ void UserpicButton::paintUserpicFrame(Painter &p, QPoint photoPosition) {
 		p.setClipPath(path);
 		p.drawImage(
 			QRect(photoPosition, QSize(_st.photoSize, _st.photoSize)),
-			Extera::Streamer::Avatar());
+			Exd::Streamer::Avatar());
 		p.restore();
 		return;
 	}

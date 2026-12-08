@@ -15,12 +15,12 @@ generate_lang(td_lang ${res_loc}/langs/lang.strings ${src_loc})
 target_precompile_headers(td_lang PRIVATE ${src_loc}/lang/lang_pch.h)
 nice_target_sources(td_lang ${src_loc}
 PRIVATE
-    extera/extera_config.cpp
-    extera/extera_lang.cpp
-    extera/extera_lang.h
-    extera/extera_config.h
-    extera/extera_utils.cpp
-    extera/extera_utils.h
+    exd/exd_config.cpp
+    exd/exd_lang.cpp
+    exd/exd_lang.h
+    exd/exd_config.h
+    exd/exd_utils.cpp
+    exd/exd_utils.h
     lang/lang_file_parser.cpp
     lang/lang_file_parser.h
     lang/lang_hardcoded.h

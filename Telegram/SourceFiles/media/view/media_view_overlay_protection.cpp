@@ -8,7 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/view/media_view_overlay_widget.h"
 
 #include "data/data_story.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "media/stories/media_stories_view.h"
@@ -21,7 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Media::View {
 
 bool OverlayWidget::contentNeedsScreenshotProtection() const {
-	if (!Extera::Bool(u"capture_protection"_q)) {
+	if (!Exd::Bool(u"capture_protection"_q)) {
 		return false;
 	}
 	if (const auto story = _stories ? _stories->story() : nullptr) {

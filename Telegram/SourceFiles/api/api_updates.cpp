@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_updates.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "api/api_authorizations.h"
 #include "api/api_chat_participants.h"
@@ -1091,7 +1091,7 @@ void Updates::updateOnline(crl::time lastNonIdleTime, bool gotOtherOffline) {
 
 	const auto &config = _session->serverConfig();
 	bool isOnline = Core::App().hasActiveWindow(&session())
-		&& !Extera::GhostOnline();
+		&& !Exd::GhostOnline();
 	int updateIn = config.onlineUpdatePeriod;
 	Assert(updateIn >= 0);
 	if (isOnline) {
@@ -2257,7 +2257,7 @@ void Updates::feedUpdate(const MTPUpdate &update) {
 						d.vstatus().c_userStatusOffline().vwas_online().v);
 				}
 			} else if (d.vstatus().type() == mtpc_userStatusOnline) {
-				if (Extera::GhostOffline() || Extera::GhostOnline()) {
+				if (Exd::GhostOffline() || Exd::GhostOnline()) {
 					exdForceOffline();
 				} else {
 					cSetOtherOnline(

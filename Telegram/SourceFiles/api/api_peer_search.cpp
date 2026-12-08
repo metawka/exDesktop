@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_peer_search.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "api/api_single_message_search.h"
 #include "apiwrap.h"
@@ -58,7 +58,7 @@ void PeerSearch::request(
 	cache.result.query = _query;
 	if (_type != Type::WithSponsored
 		|| _query.size() < kMinSponsoredQueryLength
-		|| Extera::Bool(u"premium_no_ads"_q)) {
+		|| Exd::Bool(u"premium_no_ads"_q)) {
 		cache.sponsoredReady = true;
 	} else {
 		requestSponsored();

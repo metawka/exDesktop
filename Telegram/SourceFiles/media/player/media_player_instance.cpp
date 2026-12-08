@@ -37,7 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_player.h"
 #include "media/view/media_view_playback_progress.h"
 #include "storage/storage_account.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 #include "window/window_controller.h"
 
 namespace Media {
@@ -1264,7 +1264,7 @@ void Instance::resumeSongAfterVoice(bool force) {
 
 bool Instance::next(AudioMsgId::Type type) {
 	if (type == AudioMsgId::Type::Song
-		&& Extera::Plugins::InterceptClientEvent(u"player_next"_q, nullptr)) {
+		&& Exd::Plugins::InterceptClientEvent(u"player_next"_q, nullptr)) {
 		return false;
 	}
 	if (const auto data = getData(type)) {
@@ -1275,7 +1275,7 @@ bool Instance::next(AudioMsgId::Type type) {
 
 bool Instance::previous(AudioMsgId::Type type) {
 	if (type == AudioMsgId::Type::Song
-		&& Extera::Plugins::InterceptClientEvent(u"player_prev"_q, nullptr)) {
+		&& Exd::Plugins::InterceptClientEvent(u"player_prev"_q, nullptr)) {
 		return false;
 	}
 	if (const auto data = getData(type)) {
@@ -1566,7 +1566,7 @@ void Instance::setupShortcuts() {
 }
 
 void Instance::stopAndClose() {
-	if (Extera::Plugins::InterceptClientEvent(u"player_stop"_q, nullptr)) {
+	if (Exd::Plugins::InterceptClientEvent(u"player_stop"_q, nullptr)) {
 		return;
 	}
 	_listenTracker->finalize();

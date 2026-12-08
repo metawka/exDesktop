@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_about_view.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "api/api_peer_colors.h"
 #include "api/api_premium.h"
@@ -286,7 +286,7 @@ auto GenerateChatIntro(
 			? st::chatIntroTitleMargin
 			: st::chatIntroMargin);
 		const auto wave = !data.sticker
-			&& Extera::Bool(u"disable_greeting_sticker"_q);
+			&& Exd::Bool(u"disable_greeting_sticker"_q);
 		const auto waveText = QString::fromUtf8("\xF0\x9F\x91\x8B");
 		const auto session = &parent->history()->session();
 		const auto waveSticker = [=]() -> DocumentData* {

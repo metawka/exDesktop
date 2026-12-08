@@ -23,7 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/chat_style.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/format_values.h" // Ui::FormatPhone
-#include "extera/extera_streamer.h"
+#include "exd/exd_streamer.h"
 #include "main/main_session.h"
 #include "data/data_user.h"
 #include "ui/text/text_options.h"
@@ -290,7 +290,7 @@ Contact::Contact(
 			_phoneLines.emplace_back().setText(
 				st::webPageDescriptionStyle,
 				(own
-					? Extera::Streamer::SelfPhoneText(Ui::FormatPhone(number))
+					? Exd::Streamer::SelfPhoneText(Ui::FormatPhone(number))
 					: Ui::FormatPhone(number)),
 				Ui::WebpageTextTitleOptions());
 		}

@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/main_window.h"
 
-#include "extera/extera_app_icon.h"
+#include "exd/exd_app_icon.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "api/api_updates.h"
 #include "apiwrap.h"
@@ -151,7 +151,7 @@ const char kOptionNewWindowsSizeAsFirst[] = "new-windows-size-as-first";
 const char kOptionDisableTouchbar[] = "touchbar-disabled";
 
 [[nodiscard]] QImage &LogoStorage() {
-	static auto result = Extera::AppIcon::Current(256);
+	static auto result = Exd::AppIcon::Current(256);
 	return result;
 }
 
@@ -164,7 +164,7 @@ const QImage &LogoNoMargin() {
 }
 
 void RefreshLogo() {
-	LogoStorage() = Extera::AppIcon::Current(256);
+	LogoStorage() = Exd::AppIcon::Current(256);
 }
 
 void ConvertIconToBlack(QImage &image) {

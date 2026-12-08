@@ -17,7 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 #include "styles/style_boxes.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 namespace Ui {
 namespace {
@@ -271,11 +271,11 @@ void FilledSlider::paintEvent(QPaintEvent *e) {
 
 MediaSlider::MediaSlider(QWidget *parent, const style::MediaSlider &st) : ContinuousSlider(parent)
 , _st(st)
-, _material(Extera::Bool(u"md3_sliders"_q)
+, _material(Exd::Bool(u"md3_sliders"_q)
 	&& (&st == &st::settingsScale
 		|| &st == &st::autoDownloadLimitSlider
 		|| &st == &st::defaultContinuousSlider))
-, _materialAuto(Extera::Bool(u"md3_sliders"_q)) {
+, _materialAuto(Exd::Bool(u"md3_sliders"_q)) {
 }
 
 QSize MediaSlider::getSeekDecreaseSize() const {

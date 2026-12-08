@@ -6,9 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/ui_integration.h"
-#include "extera/extera_config.h"
-#include "extera/exd_safety.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_config.h"
+#include "exd/exd_safety.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_feed_events.h"
 #include "api/api_text_entities.h"
@@ -459,7 +459,7 @@ std::shared_ptr<ClickHandler> UiIntegration::createLinkHandler(
 		if (data.data.startsWith(u"internal:"_q, Qt::CaseInsensitive)) {
 			return nullptr;
 		}
-		if (!data.data.isEmpty() && Extera::Bool(u"exd_link_hint"_q)) {
+		if (!data.data.isEmpty() && Exd::Bool(u"exd_link_hint"_q)) {
 			const auto warning = Exd::Safety::LinkWarning(
 				QString(),
 				data.data);
@@ -476,7 +476,7 @@ std::shared_ptr<ClickHandler> UiIntegration::createLinkHandler(
 			: Integration::createLinkHandler(data, context);
 
 	case EntityType::CustomUrl:
-		if (!data.data.isEmpty() && Extera::Bool(u"exd_link_hint"_q)) {
+		if (!data.data.isEmpty() && Exd::Bool(u"exd_link_hint"_q)) {
 			const auto warning = Exd::Safety::LinkWarning(
 				data.text,
 				data.data);
@@ -587,7 +587,7 @@ bool UiIntegration::handleUrlClick(
 
 	if (!local.startsWith(u"tg://"_q, Qt::CaseInsensitive)
 		&& !local.startsWith(u"internal:"_q, Qt::CaseInsensitive)
-		&& Extera::Plugins::InterceptUrl(url)) {
+		&& Exd::Plugins::InterceptUrl(url)) {
 		return true;
 	}
 	using Kind = Api::FeedEventKind;

@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_badge.h"
 
-#include "extera/extera_badges.h"
-#include "extera/extera_plugin_trust.h"
-#include "extera/extera_plugins_ui.h"
+#include "exd/exd_badges.h"
+#include "exd/exd_plugin_trust.h"
+#include "exd/exd_plugins_ui.h"
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_changes.h"
 #include "data/data_emoji_statuses.h"
@@ -186,8 +186,8 @@ void Badge::setContent(Content content) {
 					badgeArgs.textColor = _overrideSt
 						? st::groupCallMembersFg->c
 						: st().premiumFg->c;
-					if (Extera::IsBadgeEmoji(id.documentId)) {
-						Extera::PaintBadgeEmoji(p, _emojiStatus.get(), badgeArgs);
+					if (Exd::IsBadgeEmoji(id.documentId)) {
+						Exd::PaintBadgeEmoji(p, _emojiStatus.get(), badgeArgs);
 					} else {
 						_emojiStatus->paint(p, args);
 					}
@@ -196,7 +196,7 @@ void Badge::setContent(Content content) {
 						second.position = QPoint(
 							emojiLeft + emoji + secondGap,
 							0);
-						Extera::PaintBadgeEmoji(p, _exdSecond.get(), second);
+						Exd::PaintBadgeEmoji(p, _exdSecond.get(), second);
 					}
 				}
 			}
@@ -238,7 +238,7 @@ void Badge::setContent(Content content) {
 			auto p = QPainter(badge);
 			const auto inner = size * 0.84;
 			const auto shift = (size - inner) / 2.;
-			Extera::Plugins::PaintPuzzle(
+			Exd::Plugins::PaintPuzzle(
 				p,
 				QRectF(shift, shift, inner, inner),
 				(_overrideSt ? _overrideSt->premiumFg : style.premiumFg)->c);
@@ -372,33 +372,33 @@ rpl::producer<Badge::Content> VerifiedContentForPeer(
 		not_null<PeerData*> peer) {
 	return rpl::combine(
 		BadgeValue(peer),
-		rpl::single(rpl::empty) | rpl::then(Extera::BadgesChanges())
+		rpl::single(rpl::empty) | rpl::then(Exd::BadgesChanges())
 	) | rpl::map([=](BadgeType badge, auto) {
-		const auto extera = Extera::BadgeEmoji(peer);
-		const auto trusted = Extera::PluginTrust::IsTrustedChannel(peer);
+		const auto exd = Exd::BadgeEmoji(peer);
+		const auto trusted = Exd::PluginTrust::IsTrustedChannel(peer);
 		if (badge != BadgeType::Verified) {
 			if (trusted) {
-				if (const auto emoji = Extera::PluginTrust::TrustedEmoji()) {
+				if (const auto emoji = Exd::PluginTrust::TrustedEmoji()) {
 					return Badge::Content{
 						BadgeType::Premium,
 						EmojiStatusId{ .documentId = emoji },
-						(extera != emoji) ? extera : DocumentId(),
+						(exd != emoji) ? exd : DocumentId(),
 					};
 				}
 				return Badge::Content{ BadgeType::Trusted };
-			} else if (extera) {
+			} else if (exd) {
 				return Badge::Content{
 					BadgeType::Premium,
-					EmojiStatusId{ .documentId = extera },
-					Extera::BadgeSecondEmoji(peer),
+					EmojiStatusId{ .documentId = exd },
+					Exd::BadgeSecondEmoji(peer),
 				};
 			}
 			badge = BadgeType::None;
-		} else if (extera) {
+		} else if (exd) {
 			return Badge::Content{
 				BadgeType::Verified,
-				EmojiStatusId{ .documentId = extera },
-				Extera::BadgeSecondEmoji(peer),
+				EmojiStatusId{ .documentId = exd },
+				Exd::BadgeSecondEmoji(peer),
 			};
 		}
 		return Badge::Content{ badge };

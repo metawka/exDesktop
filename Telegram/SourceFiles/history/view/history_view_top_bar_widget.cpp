@@ -74,8 +74,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_dialogs.h"
 #include "styles/style_info.h"
-#include "extera/extera_plugins.h"
-#include "extera/extera_plugins_ui.h"
+#include "exd/exd_plugins.h"
+#include "exd/exd_plugins_ui.h"
 #include "styles/style_window.h"
 
 #include <QtGui/QWindow>
@@ -304,7 +304,7 @@ TopBarWidget::TopBarWidget(
 			return;
 		}
 		auto actions = std::vector<std::pair<QString, Fn<void()>>>();
-		Extera::Plugins::AddChatMenuItems([&](QString text, Fn<void()> callback) {
+		Exd::Plugins::AddChatMenuItems([&](QString text, Fn<void()> callback) {
 			actions.emplace_back(std::move(text), std::move(callback));
 		}, peer);
 		if (actions.empty()) {
@@ -323,7 +323,7 @@ TopBarWidget::TopBarWidget(
 			_exdPlugins->x(),
 			_exdPlugins->y() + _exdPlugins->height())));
 	});
-	Extera::Plugins::listChanges(
+	Exd::Plugins::listChanges(
 	) | rpl::on_next([=] {
 		updateControlsVisibility();
 		updateControlsGeometry();
@@ -783,8 +783,8 @@ void TopBarWidget::paintTopBar(Painter &p) {
 		if (_titleNameVersion < namePeer->nameVersion()) {
 			_titleNameVersion = namePeer->nameVersion();
 			auto titleText = TopBarNameText(namePeer, _activeChat);
-			if (Extera::Plugins::HasUiHook(u"chat_title"_q)) {
-				if (const auto replaced = Extera::Plugins::UiHookText(
+			if (Exd::Plugins::HasUiHook(u"chat_title"_q)) {
+				if (const auto replaced = Exd::Plugins::UiHookText(
 						u"chat_title"_q,
 						nullptr,
 						namePeer,
@@ -984,10 +984,10 @@ void TopBarWidget::infoClicked() {
 	const auto key = _activeChat.key;
 	if (!key) {
 		return;
-	} else if (key.peer() && Extera::Plugins::InterceptClientEvent(
+	} else if (key.peer() && Exd::Plugins::InterceptClientEvent(
 			u"avatar_click"_q,
 			nullptr,
-			{ { u"dialog_id"_q, double(Extera::Plugins::DialogId(key.peer())) } })) {
+			{ { u"dialog_id"_q, double(Exd::Plugins::DialogId(key.peer())) } })) {
 		return;
 	} else if (const auto topic = key.topic()) {
 		_controller->showSection(std::make_shared<Info::Memento>(topic));
@@ -1264,8 +1264,8 @@ void TopBarWidget::updateSearchVisibility() {
 	_search->setVisible(searchAllowedMode && !_chooseForReportReason);
 	auto pluginActions = 0;
 	if (const auto peer = _activeChat.key.peer();
-		peer && Extera::Plugins::Started()) {
-		Extera::Plugins::AddChatMenuItems([&](QString, Fn<void()>) {
+		peer && Exd::Plugins::Started()) {
+		Exd::Plugins::AddChatMenuItems([&](QString, Fn<void()>) {
 			++pluginActions;
 		}, peer);
 	}
@@ -2198,8 +2198,8 @@ void TopBarWidget::updateOnlineDisplay() {
 			text = channel->isMegagroup() ? tr::lng_group_status(tr::now) : tr::lng_channel_status(tr::now);
 		}
 	}
-	if (Extera::Plugins::HasUiHook(u"chat_subtitle"_q)) {
-		if (const auto replaced = Extera::Plugins::UiHookText(
+	if (Exd::Plugins::HasUiHook(u"chat_subtitle"_q)) {
+		if (const auto replaced = Exd::Plugins::UiHookText(
 				u"chat_subtitle"_q,
 				nullptr,
 				peer,

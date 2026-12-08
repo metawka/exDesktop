@@ -7,12 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_session.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
 #include <QtCore/QDir>
 #include <QtCore/QDataStream>
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "main/main_app_config.h"
@@ -72,7 +72,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_stories.h"
 #include "data/data_streaming.h"
 #include "data/data_todo_list.h"
-#include "extera/extera_emoji.h"
+#include "exd/exd_emoji.h"
 #include "data/data_user.h"
 #include "data/data_web_page.h"
 #include "dialogs/dialogs_entry.h"
@@ -2366,11 +2366,11 @@ void Session::requestItemViewRefresh(not_null<const HistoryItem*> item) {
 	_itemViewRefreshRequest.fire_copy(item);
 }
 
-bool Session::exteraIsDeleted(FullMsgId id) const {
-	return _exteraDeleted.contains(id);
+bool Session::exdIsDeleted(FullMsgId id) const {
+	return _exdDeleted.contains(id);
 }
 
-[[nodiscard]] QString ExteraDeletedPath(
+[[nodiscard]] QString ExdDeletedPath(
 		not_null<Main::Session*> session,
 		PeerId peerId) {
 	return cWorkingDir()
@@ -2381,30 +2381,30 @@ bool Session::exteraIsDeleted(FullMsgId id) const {
 		+ u".bin"_q;
 }
 
-void Session::exteraRemember(
+void Session::exdRemember(
 		PeerId peerId,
 		MsgId id,
 		const MTPMessage &message) {
-	if (!Extera::SaveDeleted() || !IsServerMsgId(id)) {
+	if (!Exd::SaveDeleted() || !IsServerMsgId(id)) {
 		return;
 	}
-	if (_exteraRaw.size() > 200000) {
-		_exteraRaw.erase(_exteraRaw.begin());
+	if (_exdRaw.size() > 200000) {
+		_exdRaw.erase(_exdRaw.begin());
 	}
 	auto buffer = mtpBuffer();
 	message.write(buffer);
-	_exteraRaw[FullMsgId(peerId, id)] = QByteArray(
+	_exdRaw[FullMsgId(peerId, id)] = QByteArray(
 		reinterpret_cast<const char*>(buffer.constData()),
 		buffer.size() * sizeof(buffer.front()));
 }
 
-const std::map<MsgId, QByteArray> &Session::exteraDeletedFor(PeerId peerId) {
-	const auto i = _exteraStored.find(peerId);
-	if (i != end(_exteraStored)) {
+const std::map<MsgId, QByteArray> &Session::exdDeletedFor(PeerId peerId) {
+	const auto i = _exdStored.find(peerId);
+	if (i != end(_exdStored)) {
 		return i->second;
 	}
-	auto &result = _exteraStored[peerId];
-	auto file = QFile(ExteraDeletedPath(_session, peerId));
+	auto &result = _exdStored[peerId];
+	auto file = QFile(ExdDeletedPath(_session, peerId));
 	if (file.open(QIODevice::ReadOnly)) {
 		auto stream = QDataStream(&file);
 		stream.setVersion(QDataStream::Qt_5_1);
@@ -2421,8 +2421,8 @@ const std::map<MsgId, QByteArray> &Session::exteraDeletedFor(PeerId peerId) {
 	return result;
 }
 
-void Session::exteraMarkDeleted(FullMsgId id) {
-	_exteraDeleted.emplace(id);
+void Session::exdMarkDeleted(FullMsgId id) {
+	_exdDeleted.emplace(id);
 	if (const auto item = message(id)) {
 		const auto history = item->history();
 		const auto topic = item->topic();
@@ -2441,17 +2441,17 @@ void Session::exteraMarkDeleted(FullMsgId id) {
 			}
 		}
 	}
-	const auto i = _exteraRaw.find(id);
-	if (i == end(_exteraRaw)) {
+	const auto i = _exdRaw.find(id);
+	if (i == end(_exdRaw)) {
 		return;
 	}
 	auto &stored = const_cast<std::map<MsgId, QByteArray>&>(
-		exteraDeletedFor(id.peer));
+		exdDeletedFor(id.peer));
 	if (stored.contains(id.msg)) {
 		return;
 	}
 	stored[id.msg] = i->second;
-	const auto path = ExteraDeletedPath(_session, id.peer);
+	const auto path = ExdDeletedPath(_session, id.peer);
 	QDir().mkpath(QFileInfo(path).absolutePath());
 	auto file = QFile(path);
 	if (file.open(QIODevice::WriteOnly | QIODevice::Append)) {
@@ -2464,17 +2464,17 @@ void Session::exteraMarkDeleted(FullMsgId id) {
 void Session::exdForgetDeleted(const std::vector<FullMsgId> &ids) {
 	auto peers = base::flat_set<PeerId>();
 	for (const auto &id : ids) {
-		_exteraDeleted.remove(id);
-		_exteraRaw.erase(id);
+		_exdDeleted.remove(id);
+		_exdRaw.erase(id);
 		auto &stored = const_cast<std::map<MsgId, QByteArray>&>(
-			exteraDeletedFor(id.peer));
+			exdDeletedFor(id.peer));
 		if (stored.erase(id.msg)) {
 			peers.emplace(id.peer);
 		}
 	}
 	for (const auto &peerId : peers) {
-		const auto &stored = exteraDeletedFor(peerId);
-		const auto path = ExteraDeletedPath(_session, peerId);
+		const auto &stored = exdDeletedFor(peerId);
+		const auto path = ExdDeletedPath(_session, peerId);
 		if (stored.empty()) {
 			QFile::remove(path);
 			continue;
@@ -2491,15 +2491,53 @@ void Session::exdForgetDeleted(const std::vector<FullMsgId> &ids) {
 	}
 }
 
-void Session::exteraClearDeleted() {
+bool Session::exdHasDeleted(PeerId peerId) {
+	return !exdDeletedFor(peerId).empty()
+		|| ranges::contains(_exdDeleted, peerId, &FullMsgId::peer);
+}
+
+void Session::exdClearDeleted(PeerId peerId) {
+	auto unique = base::flat_set<FullMsgId>();
+	for (const auto &id : _exdDeleted) {
+		if (id.peer == peerId) {
+			unique.emplace(id);
+		}
+	}
+	for (const auto &[msgId, bytes] : exdDeletedFor(peerId)) {
+		unique.emplace(FullMsgId(peerId, msgId));
+	}
+	const auto ids = std::vector<FullMsgId>(unique.begin(), unique.end());
+	auto items = std::vector<not_null<HistoryItem*>>();
+	auto shown = std::vector<FullMsgId>();
+	for (const auto &id : ids) {
+		if (const auto item = _exdDeleted.contains(id)
+			? message(id)
+			: nullptr) {
+			items.push_back(item);
+			shown.push_back(id);
+		}
+	}
+	exdForgetDeleted(ids);
+	if (items.empty()) {
+		return;
+	}
+	notifyItemsAboutToBeDestroyed(items);
+	for (auto i = size_t(0); i != items.size(); ++i) {
+		if (message(shown[i]) == items[i]) {
+			items[i]->destroy();
+		}
+	}
+}
+
+void Session::exdClearAllDeleted() {
 	auto destroy = std::vector<not_null<HistoryItem*>>();
-	for (const auto &id : _exteraDeleted) {
+	for (const auto &id : _exdDeleted) {
 		if (const auto item = message(id)) {
 			destroy.push_back(item);
 		}
 	}
-	_exteraDeleted.clear();
-	_exteraStored.clear();
+	_exdDeleted.clear();
+	_exdStored.clear();
 	QDir(cWorkingDir()
 		+ u"tdata/exd_deleted/"_q
 		+ QString::number(_session->userId().bare)).removeRecursively();
@@ -2599,7 +2637,7 @@ void Session::exdRememberEdit(
 		FullMsgId id,
 		TimeId date,
 		const QString &text) {
-	if (!Extera::Bool(u"ayu_edit_history"_q) || !IsServerMsgId(id.msg)) {
+	if (!Exd::Bool(u"ayu_edit_history"_q) || !IsServerMsgId(id.msg)) {
 		return;
 	}
 	auto list = exdEditsFor(id);
@@ -2617,25 +2655,25 @@ void Session::exdRememberEdit(
 	}
 }
 
-void Session::exteraKeepLocally(const MessageIdsList &ids) {
+void Session::exdKeepLocally(const MessageIdsList &ids) {
 	for (const auto &id : ids) {
-		_exteraKeep.emplace(id);
+		_exdKeep.emplace(id);
 	}
 }
 
-bool Session::exteraTakeKeep(FullMsgId id) {
-	return _exteraKeep.remove(id);
+bool Session::exdTakeKeep(FullMsgId id) {
+	return _exdKeep.remove(id);
 }
 
-bool Session::exteraSaveFor(not_null<HistoryItem*> item) const {
+bool Session::exdSaveFor(not_null<HistoryItem*> item) const {
 	if (item->isService() || !item->isRegular()) {
 		return false;
 	}
 	const auto user = item->history()->peer->asUser();
-	return !user || !user->isBot() || Extera::Bool(u"ayu_save_bots"_q);
+	return !user || !user->isBot() || Exd::Bool(u"ayu_save_bots"_q);
 }
 
-void Session::exteraRefreshAllViews() {
+void Session::exdRefreshAllViews() {
 	auto items = std::vector<not_null<const HistoryItem*>>();
 	items.reserve(_views.size());
 	for (const auto &[item, views] : _views) {
@@ -2646,14 +2684,14 @@ void Session::exteraRefreshAllViews() {
 	}
 }
 
-void Session::exteraReapplyPremiumEmoji() {
+void Session::exdReapplyPremiumEmoji() {
 	auto items = std::vector<not_null<HistoryItem*>>();
 	items.reserve(_views.size());
 	for (const auto &[item, views] : _views) {
 		items.push_back(const_cast<HistoryItem*>(item.get()));
 	}
 	for (const auto item : items) {
-		Extera::ReapplyLocalPremiumEmoji(item);
+		Exd::ReapplyLocalPremiumEmoji(item);
 	}
 }
 
@@ -3732,13 +3770,13 @@ void Session::processMessagesDeleted(
 			affected->unknownMessageDeleted(messageId.v);
 		}
 	}
-	if (Extera::SaveDeleted()) {
+	if (Exd::SaveDeleted()) {
 		auto destroy = std::vector<not_null<HistoryItem*>>();
 		for (const auto &item : toDestroy) {
-			if (!exteraSaveFor(item)) {
+			if (!exdSaveFor(item)) {
 				destroy.push_back(item);
 			} else {
-				exteraMarkDeleted(item->fullId());
+				exdMarkDeleted(item->fullId());
 				requestItemViewRefresh(item);
 			}
 		}
@@ -3768,13 +3806,13 @@ void Session::processNonChannelMessagesDeleted(const QVector<MTPint> &data) {
 			historiesToCheck.emplace(history);
 		}
 	}
-	if (Extera::SaveDeleted()) {
+	if (Exd::SaveDeleted()) {
 		auto destroy = std::vector<not_null<HistoryItem*>>();
 		for (const auto &item : toDestroy) {
-			if (!exteraSaveFor(item)) {
+			if (!exdSaveFor(item)) {
 				destroy.push_back(item);
 			} else {
-				exteraMarkDeleted(item->fullId());
+				exdMarkDeleted(item->fullId());
 				requestItemViewRefresh(item);
 			}
 		}
@@ -3815,7 +3853,7 @@ void Session::removeDependencyMessage(not_null<HistoryItem*> item) {
 void Session::unregisterMessage(not_null<HistoryItem*> item) {
 	const auto peerId = item->history()->peer->id;
 	const auto itemId = item->id;
-	Extera::Plugins::NotifyMessageRemoved(item);
+	Exd::Plugins::NotifyMessageRemoved(item);
 	_itemRemoved.fire_copy(item);
 	if (item->hasPossibleRestrictions()) {
 		_possiblyRestricted.remove(item);
@@ -4027,7 +4065,7 @@ HistoryItem *Session::addNewMessage(
 		localFlags,
 		type);
 	if (result && type == NewMessageType::Unread) {
-		Extera::Plugins::NotifyNewMessage(result);
+		Exd::Plugins::NotifyNewMessage(result);
 	}
 	if (type == NewMessageType::Unread) {
 		CheckForSwitchInlineButton(result);

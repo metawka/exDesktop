@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "api/api_chat_participants.h"
 #include "api/api_text_entities.h"
 #include "api/api_updates.h"
@@ -634,7 +634,7 @@ not_null<HistoryItem*> History::createItem(
 	const auto result = message.match([&](const auto &data) {
 		return makeMessage(id, data, localFlags);
 	});
-	owner().exteraRemember(peer->id, id, message);
+	owner().exdRemember(peer->id, id, message);
 	if (newMessage && result->out() && result->isRegular()) {
 		session().topPeers().increment(peer, result->date());
 		if (result->starsPaid()) {
@@ -1907,15 +1907,15 @@ void History::addEdgesToSharedMedia() {
 	}
 }
 
-QVector<MTPMessage> History::exteraMergeDeleted(
+QVector<MTPMessage> History::exdMergeDeleted(
 		const QVector<MTPMessage> &slice,
 		MsgId lower,
 		MsgId upper,
 		bool includeExisting) {
-	if (!Extera::SaveDeleted()) {
+	if (!Exd::SaveDeleted()) {
 		return slice;
 	}
-	const auto &stored = owner().exteraDeletedFor(peer->id);
+	const auto &stored = owner().exdDeletedFor(peer->id);
 	if (stored.empty()) {
 		return slice;
 	}
@@ -1944,7 +1944,7 @@ QVector<MTPMessage> History::exteraMergeDeleted(
 		if (!message.read(from, from + buffer.size())) {
 			continue;
 		}
-		owner().exteraMarkDeleted(FullMsgId(peer->id, id));
+		owner().exdMarkDeleted(FullMsgId(peer->id, id));
 		result.push_back(message);
 		added = true;
 	}
@@ -1962,10 +1962,10 @@ void History::exdMergeDeletedIds(
 		std::vector<MsgId> &ids,
 		MsgRange range,
 		int &fullCount) {
-	if (!Extera::SaveDeleted() || range.from > range.till) {
+	if (!Exd::SaveDeleted() || range.from > range.till) {
 		return;
 	}
-	const auto &stored = owner().exteraDeletedFor(peer->id);
+	const auto &stored = owner().exdDeletedFor(peer->id);
 	if (stored.empty()) {
 		return;
 	}
@@ -2000,7 +2000,7 @@ void History::exdMergeDeletedIds(
 		if (!item || item->history() != this) {
 			continue;
 		}
-		owner().exteraMarkDeleted(item->fullId());
+		owner().exdMarkDeleted(item->fullId());
 		ids.push_back(id);
 		++added;
 	}
@@ -2012,7 +2012,7 @@ void History::exdMergeDeletedIds(
 
 void History::addOlderSlice(const QVector<MTPMessage> &original) {
 	auto slice = original;
-	if (!original.isEmpty() && Extera::SaveDeleted()) {
+	if (!original.isEmpty() && Exd::SaveDeleted()) {
 		auto lowest = IdFromMessage(original.front());
 		auto highest = lowest;
 		for (const auto &message : original) {
@@ -2023,7 +2023,7 @@ void History::addOlderSlice(const QVector<MTPMessage> &original) {
 		const auto last = lastMessage();
 		const auto bottom = !last || (last->id <= highest);
 		const auto oldest = minMsgId();
-		slice = exteraMergeDeleted(
+		slice = exdMergeDeleted(
 			original,
 			lowest,
 			oldest ? oldest : bottom ? MsgId(0) : (highest + 1));
@@ -2078,7 +2078,7 @@ void History::addCreatedOlderSlice(
 
 void History::addNewerSlice(const QVector<MTPMessage> &original) {
 	auto slice = original;
-	if (!original.isEmpty() && Extera::SaveDeleted()) {
+	if (!original.isEmpty() && Exd::SaveDeleted()) {
 		auto lowest = IdFromMessage(original.front());
 		auto highest = lowest;
 		for (const auto &message : original) {
@@ -2089,7 +2089,7 @@ void History::addNewerSlice(const QVector<MTPMessage> &original) {
 		const auto last = lastMessage();
 		const auto bottom = !last || (last->id <= highest);
 		const auto newest = maxMsgId();
-		slice = exteraMergeDeleted(
+		slice = exdMergeDeleted(
 			original,
 			newest ? (newest + 1) : lowest,
 			bottom ? MsgId(0) : (highest + 1));

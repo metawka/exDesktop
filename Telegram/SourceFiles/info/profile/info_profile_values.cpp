@@ -6,8 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_values.h"
-#include "extera/extera_config.h"
-#include "extera/extera_streamer.h"
+#include "exd/exd_config.h"
+#include "exd/exd_streamer.h"
 
 #include "api/api_chat_participants.h"
 #include "apiwrap.h"
@@ -136,11 +136,11 @@ rpl::producer<TextWithEntities> PhoneValue(not_null<UserData*> user) {
 			user,
 			UpdateFlag::PhoneNumber) | rpl::to_empty
 	) | rpl::map([=] {
-		using PhoneMode = Extera::Streamer::PhoneMode;
+		using PhoneMode = Exd::Streamer::PhoneMode;
 		if (user->isSelf()) {
-			switch (Extera::Streamer::SelfPhone()) {
+			switch (Exd::Streamer::SelfPhone()) {
 			case PhoneMode::Unknown:
-				return tr::marked(tr::lng_extera_unknown_number(tr::now));
+				return tr::marked(tr::lng_exd_unknown_number(tr::now));
 			case PhoneMode::Spoiler:
 				return Ui::Text::Wrapped(
 					tr::marked(Ui::FormatPhone(user->phone())),
@@ -188,17 +188,17 @@ rpl::producer<TextWithEntities> PhoneWithSpoilerValue(
 	return rpl::combine(
 		std::move(phone),
 		user->session().settings().phoneNumberHiddenValue(),
-		Extera::Config::Instance().boolChanges(u"hide_phone"_q),
-		Extera::Config::Instance().intChanges(u"hide_phone_mode"_q)
+		Exd::Config::Instance().boolChanges(u"hide_phone"_q),
+		Exd::Config::Instance().intChanges(u"hide_phone_mode"_q)
 	) | rpl::map([](
 			const TextWithEntities &phone,
 			bool hidden,
 			bool,
 			int) {
-		using Mode = Extera::Streamer::PhoneMode;
-		const auto mode = Extera::Streamer::SelfPhone();
+		using Mode = Exd::Streamer::PhoneMode;
+		const auto mode = Exd::Streamer::SelfPhone();
 		if (mode == Mode::Unknown) {
-			return tr::marked(tr::lng_extera_unknown_number(tr::now));
+			return tr::marked(tr::lng_exd_unknown_number(tr::now));
 		}
 		return (hidden || mode == Mode::Spoiler)
 			? Ui::Text::Wrapped(phone, EntityType::Spoiler)
@@ -223,8 +223,8 @@ rpl::producer<TextWithEntities> UsernameValue(
 		if (username.isEmpty()) {
 			return tr::marked();
 		} else if (peer->isSelf()) {
-			using UsernameMode = Extera::Streamer::UsernameMode;
-			switch (Extera::Streamer::Username()) {
+			using UsernameMode = Exd::Streamer::UsernameMode;
+			switch (Exd::Streamer::Username()) {
 			case UsernameMode::Spoiler:
 				return Ui::Text::Wrapped(
 					tr::marked('@' + username),
@@ -751,7 +751,7 @@ rpl::producer<bool> CanViewParticipantsValue(
 		megagroup->flagsValue(),
 		[=] {
 			return megagroup->canViewMembers()
-				|| Extera::Bool(u"full_members"_q);
+				|| Exd::Bool(u"full_members"_q);
 		}
 	) | rpl::distinct_until_changed();
 }

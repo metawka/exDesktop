@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/stickers/data_custom_emoji.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "apiwrap.h"
 #include "boxes/peers/edit_forum_topic_box.h" // MakeTopicIconEmoji.
@@ -1070,7 +1070,7 @@ TextWithEntities SingleCustomEmoji(not_null<DocumentData*> document) {
 bool AllowEmojiWithoutPremium(
 		not_null<PeerData*> peer,
 		DocumentData *exactEmoji) {
-	if (peer->isSelf() || Extera::Bool(u"local_premium_emoji"_q)) {
+	if (peer->isSelf() || Exd::Bool(u"local_premium_emoji"_q)) {
 		return true;
 	} else if (!exactEmoji) {
 		return false;

@@ -1,4 +1,4 @@
-# Contributing to exteraDesktop
+# Contributing to exDesktop
 
 ## Before you open a PR
 

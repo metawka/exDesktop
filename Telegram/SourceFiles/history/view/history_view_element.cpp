@@ -7,10 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_element.h"
 #include "ayu/features/message_shot/message_shot.h"
-#include "extera/exd_safety.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_safety.h"
+#include "exd/exd_plugins.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "api/api_read_metrics.h"
 #include "api/api_transcribes.h"
@@ -2403,8 +2403,8 @@ void Element::setTextWithLinks(
 		const auto &options = Ui::ItemTextOptions(item);
 		clearSpecialOnlyEmoji();
 		auto shown = std::optional<TextWithEntities>();
-		if (Extera::Plugins::HasUiHook(u"message_text"_q)) {
-			if (const auto replaced = Extera::Plugins::UiHookText(
+		if (Exd::Plugins::HasUiHook(u"message_text"_q)) {
+			if (const auto replaced = Exd::Plugins::UiHookText(
 					u"message_text"_q,
 					item,
 					item->history()->peer,
@@ -2414,7 +2414,7 @@ void Element::setTextWithLinks(
 				}
 			}
 		}
-		if (Extera::Bool(u"exd_link_hint"_q)) {
+		if (Exd::Bool(u"exd_link_hint"_q)) {
 			auto marked = shown ? *shown : text;
 			Exd::Safety::MarkSuspiciousLinks(marked);
 			shown = std::move(marked);
@@ -3102,10 +3102,10 @@ void Element::refreshReactions() {
 	auto reactionsData = InlineListDataFromMessage(this);
 	const auto peer = history()->peer;
 	const auto hidden = peer->isUser()
-		? Extera::Bool(u"hide_reactions_private"_q)
+		? Exd::Bool(u"hide_reactions_private"_q)
 		: (peer->isChannel() && !peer->isMegagroup())
-		? Extera::Bool(u"hide_reactions_channels"_q)
-		: Extera::Bool(u"hide_reactions_groups"_q);
+		? Exd::Bool(u"hide_reactions_channels"_q)
+		: Exd::Bool(u"hide_reactions_groups"_q);
 	if (reactionsData.reactions.empty()
 		|| hidden
 		|| context() == Context::MediaEditor) {

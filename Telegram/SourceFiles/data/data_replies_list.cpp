@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_replies_list.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "apiwrap.h"
 #include "core/application.h"
 #include "data/data_changes.h"
@@ -739,7 +739,7 @@ bool RepliesList::processMessagesIsEmpty(const MTPmessages_Messages &result) {
 	if (list.isEmpty()) {
 		return true;
 	}
-	if (Extera::SaveDeleted()) {
+	if (Exd::SaveDeleted()) {
 		auto lowest = IdFromMessage(list.front());
 		auto highest = lowest;
 		for (const auto &message : list) {
@@ -758,7 +758,7 @@ bool RepliesList::processMessagesIsEmpty(const MTPmessages_Messages &result) {
 			: bottom
 			? MsgId(0)
 			: (highest + 1);
-		list = _history->exteraMergeDeleted(list, lower, upper, true);
+		list = _history->exdMergeDeleted(list, lower, upper, true);
 	}
 
 	const auto maxId = IdFromMessage(list.front());
@@ -992,8 +992,8 @@ void RepliesList::sendReadTillRequest() {
 	}
 	const auto api = &_history->session().api();
 	api->request(base::take(_readRequestId)).cancel();
-	if (Extera::GhostRead()
-		&& !Extera::ConsumeGhostRead(_history->peer->id.value)) {
+	if (Exd::GhostRead()
+		&& !Exd::ConsumeGhostRead(_history->peer->id.value)) {
 		return;
 	}
 

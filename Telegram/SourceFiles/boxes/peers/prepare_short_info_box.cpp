@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/peers/prepare_short_info_box.h"
 
-#include "extera/extera_streamer.h"
+#include "exd/exd_streamer.h"
 #include "base/unixtime.h"
 #include "boxes/peers/peer_short_info_box.h"
 #include "core/application.h"
@@ -234,7 +234,7 @@ void ProcessFullPhoto(
 			.phone = !user
 				? QString()
 				: user->isSelf()
-				? Extera::Streamer::SelfPhoneText(
+				? Exd::Streamer::SelfPhoneText(
 					Ui::FormatPhone(user->phone()))
 				: Ui::FormatPhone(user->phone()),
 			.link = ((user || username.isEmpty())

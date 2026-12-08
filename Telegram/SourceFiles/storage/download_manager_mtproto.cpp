@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/download_manager_mtproto.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "apiwrap.h"
 #include "base/openssl_help.h"
 #include "data/data_document.h"
@@ -24,7 +24,7 @@ constexpr auto kKillSessionTimeout = 15 * crl::time(1000);
 constexpr auto kMaxSessionsCount = 8;
 
 [[nodiscard]] int DownloadBoost() {
-	return std::clamp(Extera::Int(u"download_boost"_q), 0, 2);
+	return std::clamp(Exd::Int(u"download_boost"_q), 0, 2);
 }
 
 [[nodiscard]] int StartWaitedInSession() {

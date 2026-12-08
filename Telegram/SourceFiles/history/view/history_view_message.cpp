@@ -7,13 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_message.h"
 #include "ayu/features/message_shot/message_shot.h"
-#include "extera/exd_flood.h"
+#include "exd/exd_flood.h"
 
-#include "extera/extera_feed.h"
-#include "extera/extera_badges.h"
+#include "exd/exd_feed.h"
+#include "exd/exd_badges.h"
 
-#include "extera/extera_config.h"
-#include "extera/extera_streamer.h"
+#include "exd/exd_config.h"
+#include "exd/exd_streamer.h"
 
 #include "api/api_suggest_post.h"
 #include "api/api_transcribes.h"
@@ -1841,8 +1841,8 @@ int Message::marginBottom() const {
 void Message::draw(Painter &p, const PaintContext &context) const {
 	const auto exdOpacity = p.opacity();
 	const auto exdRestore = gsl::finally([&] { p.setOpacity(exdOpacity); });
-	if (Extera::Bool(u"translucent_deleted"_q)
-		&& history()->owner().exteraIsDeleted(data()->fullId())) {
+	if (Exd::Bool(u"translucent_deleted"_q)
+		&& history()->owner().exdIsDeleted(data()->fullId())) {
 		p.setOpacity(exdOpacity * 0.5);
 	}
 	auto g = countGeometry();
@@ -2631,7 +2631,7 @@ void Message::paintFromName(
 		: 0;
 	const auto exdGap = style::ConvertScale(4) + st::msgNameFont->spacew;
 	const auto exdSecond = (_exdBadgeStatus && from)
-		? Extera::BadgeSecondEmoji(from)
+		? Exd::BadgeSecondEmoji(from)
 		: DocumentId();
 	const auto exdSecondGap = style::ConvertScale(2);
 	const auto exdWidth = _exdBadgeStatus
@@ -2655,7 +2655,7 @@ void Message::paintFromName(
 	if (exdWidth && availableWidth > (statusWidth + exdWidth)) {
 		const auto x = availableLeft;
 		const auto y = trect.top();
-		const auto id = from ? Extera::BadgeEmoji(from) : DocumentId();
+		const auto id = from ? Exd::BadgeEmoji(from) : DocumentId();
 		if (_exdBadgeId != id || !_exdBadgeStatus->custom) {
 			const auto that = const_cast<Message*>(this);
 			_exdBadgeStatus->custom = id
@@ -2672,7 +2672,7 @@ void Message::paintFromName(
 		}
 		if (_exdBadgeStatus->custom) {
 			clearCustomEmojiRepaint();
-			Extera::PaintBadgeEmoji(p, _exdBadgeStatus->custom.get(), {
+			Exd::PaintBadgeEmoji(p, _exdBadgeStatus->custom.get(), {
 				.textColor = nameFg,
 				.now = context.now,
 				.position = QPoint(
@@ -2693,7 +2693,7 @@ void Message::paintFromName(
 				_exdBadge2Id = exdSecond;
 			}
 			clearCustomEmojiRepaint();
-			Extera::PaintBadgeEmoji(p, _exdBadge2.get(), {
+			Exd::PaintBadgeEmoji(p, _exdBadge2.get(), {
 				.textColor = nameFg,
 				.now = context.now,
 				.position = QPoint(
@@ -2780,6 +2780,11 @@ void Message::paintFromName(
 		.availableWidth = nameAvailableWidth,
 		.elisionLines = 1,
 	});
+	AyuFeatures::MessageShot::exdMarkName(p, QRect(
+		trect.left(),
+		trect.top(),
+		(availableLeft - trect.left()) + nameWidth + statusWidth,
+		st::msgNameFont->height));
 	const auto skipWidth = nameWidth
 		+ (_fromNameStatus
 			? (st::dialogsPremiumIcon.icon.width()
@@ -3078,6 +3083,11 @@ void Message::paintForwardedInfo(
 			.elisionLines = 2,
 			.elisionBreakEverywhere = breakEverywhere,
 		});
+		AyuFeatures::MessageShot::exdMarkName(p, QRect(
+			trect.x(),
+			trect.y(),
+			std::min(forwarded->text.maxWidth(), useWidth),
+			std::min(countedHeight, 2 * serviceFont->height)));
 		if (recomputeHidden) {
 			hiddenTooltip->cachedWidth = useWidth;
 			if (!hiddenSenderRange.empty() && !highlightPath.isEmpty()) {
@@ -3211,12 +3221,12 @@ void Message::paintText(
 		&& !context.gestureHorizontal.translation) {
 		return;
 	}
-	if (Extera::Streamer::HideTextOf(history()->peer)) {
+	if (Exd::Streamer::HideTextOf(history()->peer)) {
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(anim::with_alpha(stm->historyTextFg->c, 0.25));
 		const auto line = st::msgFont->height;
-		const auto bar = st::exteraStreamerBar;
+		const auto bar = st::exdStreamerBar;
 		const auto widths = text().countLineWidths(trect.width());
 		const auto lines = std::max(int(widths.size()), 1);
 		for (auto i = 0; i != lines; ++i) {
@@ -4058,7 +4068,7 @@ void Message::unloadHeavyPart() {
 bool Message::hasFromPhoto() const {
 	if (isHidden()) {
 		return false;
-	} else if (Extera::IsFeedList(delegate().get())) {
+	} else if (Exd::IsFeedList(delegate().get())) {
 		return data()->isRegular() && !data()->isService();
 	}
 	switch (context()) {
@@ -5710,7 +5720,7 @@ void Message::validateFromNameText(PeerData *from) const {
 			from->name(),
 			Ui::NameTextOptions());
 	}
-	if (Extera::BadgeEmoji(from)) {
+	if (Exd::BadgeEmoji(from)) {
 		if (!_exdBadgeStatus) {
 			_exdBadgeStatus = std::make_unique<FromNameStatus>();
 			const auto size = st::emojiSize;
@@ -6223,7 +6233,7 @@ bool Message::displayFastShare() const {
 	const auto peer = item->history()->peer;
 	if (!item->allowsForward()
 		|| IsAnchoredEphemeral(item)
-		|| Extera::Bool(u"hide_share_button"_q)) {
+		|| Exd::Bool(u"hide_share_button"_q)) {
 		return false;
 	} else if (peer->isChannel()) {
 		return !peer->isMegagroup();
@@ -6799,7 +6809,7 @@ QRect Message::countGeometry() const {
 	//} else if (!Adaptive::Wide() && !out() && !fromChannel() && st::msgPhotoSkip - (hmaxwidth - hwidth) > 0) {
 	//	contentLeft += st::msgPhotoSkip - (hmaxwidth - hwidth);
 	}
-	if (!isExteraWidePost()) {
+	if (!isExdWidePost()) {
 		accumulate_min(contentWidth, maxWidth());
 	}
 	accumulate_min(contentWidth, int(_bubbleWidthLimit));
@@ -6844,12 +6854,12 @@ QRect Message::countGeometry() const {
 		height() - contentTop - marginBottom());
 }
 
-bool Message::isExteraWidePost() const {
+bool Message::isExdWidePost() const {
 	const auto item = data();
 	const auto key = (context() == Context::Pinned)
 		? u"feed_wide_posts"_q
 		: u"wide_posts"_q;
-	return Extera::Bool(key)
+	return Exd::Bool(key)
 		&& item->isPost()
 		&& item->history()->peer->isBroadcast()
 		&& !hasOutLayout();
@@ -6875,7 +6885,7 @@ Ui::BubbleRounding Message::countMessageRounding() const {
 		|| (keyboard != nullptr)
 		|| item->isFakeAboutView()
 		|| isCommentsRootView()
-		|| Extera::Bool(u"remove_message_tail"_q);
+		|| Exd::Bool(u"remove_message_tail"_q);
 	const auto right = hasRightLayout();
 	using Corner = Ui::BubbleCornerRounding;
 	return Ui::BubbleRounding{
@@ -6953,11 +6963,11 @@ int Message::resizeContentGetHeight(int newWidth) {
 			contentWidth -= size->width() + (st::msgPhotoSkip - st::historyFastShareSize);
 		}
 	}
-	if (!isExteraWidePost()) {
+	if (!isExdWidePost()) {
 		accumulate_min(contentWidth, maxWidth());
 	}
 	_bubbleWidthLimit = ((UnlimitedMessageWidth.value() && !mediaDisplayed)
-		|| isExteraWidePost())
+		|| isExdWidePost())
 		? 0x3FFFFFF
 		: std::max({
 			st::msgMaxWidth,

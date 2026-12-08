@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_stories.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "apiwrap.h"
 #include "base/const_string.h"
 #include "base/unixtime.h"
@@ -1442,7 +1442,7 @@ void Stories::sendMarkAsReadRequest(
 		not_null<PeerData*> peer,
 		StoryId tillId) {
 	const auto peerId = peer->id;
-	if (Extera::GhostStories()) {
+	if (Exd::GhostStories()) {
 		checkQuitPreventFinished();
 		return;
 	}
@@ -1491,7 +1491,7 @@ void Stories::sendMarkAsReadRequests() {
 void Stories::sendIncrementViewsRequests() {
 	if (_incrementViewsPending.empty()) {
 		return;
-	} else if (Extera::GhostStories()) {
+	} else if (Exd::GhostStories()) {
 		_incrementViewsPending.clear();
 		checkQuitPreventFinished();
 		return;

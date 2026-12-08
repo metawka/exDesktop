@@ -8,12 +8,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_pills.h"
 #include "styles/style_menu_icons.h"
 
-#include "extera/extera_streamer.h"
+#include "exd/exd_streamer.h"
 #include "data/data_saved_music.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "main/main_session.h"
 #include "ui/image/image.h"
 #include "ui/image/image_prepare.h"
@@ -53,7 +53,7 @@ void ShowMusicViewMenu(not_null<QWidget*> parent, bool toCard) {
 			? tr::lng_exd_music_view_card
 			: tr::lng_exd_music_view_standard)(tr::now),
 		[=] {
-			Extera::Config::Instance().setBool(
+			Exd::Config::Instance().setBool(
 				u"exd_profile_music_card"_q,
 				toCard);
 		},
@@ -68,7 +68,7 @@ void SetupMusicCover(
 		rpl::lifetime &lifetime) {
 	lifetime.destroy();
 	music->setCover(QImage(), std::nullopt);
-	if (!Extera::Bool(u"profile_music_cover"_q)) {
+	if (!Exd::Bool(u"profile_music_cover"_q)) {
 		return;
 	}
 	const auto media = document->createMediaView();
@@ -176,8 +176,8 @@ PillsRow::PillsRow(
 	rpl::combine(
 		ProfileMusicValue(user),
 		rpl::single(
-			Extera::Bool(u"exd_profile_music_card"_q)
-		) | rpl::then(Extera::Config::Instance().boolChanges(
+			Exd::Bool(u"exd_profile_music_card"_q)
+		) | rpl::then(Exd::Config::Instance().boolChanges(
 			u"exd_profile_music_card"_q))
 	) | rpl::on_next([=](DocumentData *document, bool card) {
 		if (document && !card) {
@@ -279,7 +279,7 @@ void TopBar::setupPills(
 	if (!user
 		|| _savedMessages
 		|| _topic
-		|| (user->isSelf() && Extera::Streamer::HideProfile())
+		|| (user->isSelf() && Exd::Streamer::HideProfile())
 		|| !(_source == Source::Profile
 			|| (_source == Source::Stories && user->isSelf()))) {
 		return;
@@ -700,8 +700,8 @@ object_ptr<Ui::RpWidget> CreateProfileMusicCard(
 	rpl::combine(
 		ProfileMusicValue(user),
 		rpl::single(
-			Extera::Bool(u"exd_profile_music_card"_q)
-		) | rpl::then(Extera::Config::Instance().boolChanges(
+			Exd::Bool(u"exd_profile_music_card"_q)
+		) | rpl::then(Exd::Config::Instance().boolChanges(
 			u"exd_profile_music_card"_q))
 	) | rpl::on_next([=](DocumentData *document, bool shown) {
 		card->setDocument(document);

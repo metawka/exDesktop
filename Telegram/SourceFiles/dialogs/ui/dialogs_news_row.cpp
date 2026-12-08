@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/ui/dialogs_news_row.h"
 
-#include "extera/exd_md3.h"
+#include "exd/exd_md3.h"
 
 #include "base/unixtime.h"
 #include "core/ui_integration.h"
@@ -1319,7 +1319,7 @@ TimeId NewsRow::timeChanges(TimeId now) const {
 }
 
 void NewsRow::paint(QPainter &p, const NewsRowPaintContext &context) {
-	const auto md3 = Extera::Md3::RoundedSelection();
+	const auto md3 = Exd::Md3::RoundedSelection();
 	if (md3) {
 		p.fillRect(QRect(0, 0, context.width, _height), st::dialogsBg);
 		if (context.selected) {

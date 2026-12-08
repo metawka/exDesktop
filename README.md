@@ -206,7 +206,7 @@ emerge net-im/exdesktop
 
 ```bash
 sudo mkdir -p /usr/share/exDesktop/python/extera
-sudo cp -r Telegram/SourceFiles/extera/python/* /usr/share/exDesktop/python/extera/
+sudo cp -r Telegram/SourceFiles/exd/python/* /usr/share/exDesktop/python/extera/
 ```
 
 </details>
@@ -299,7 +299,7 @@ cmake --build out --config Release --target Telegram
 - [Emoji alpha codes](https://github.com/emojione/emojione): MIT
 - [FrequencyWords](https://github.com/hermitdave/FrequencyWords) by Hermit Dave: CC BY-SA 4.0
 - [Python 3.11 (CPython)](https://github.com/python/cpython): PSF-2.0
-- [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy): MIT, sources in `Telegram/SourceFiles/extera/tgws`
+- [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy): MIT, sources in `Telegram/SourceFiles/exd/tgws`
 - [cryptography](https://github.com/pyca/cryptography): Apache-2.0 or BSD-3-Clause
 - [h2](https://github.com/python-hyper/h2): MIT
 - [httpx](https://github.com/encode/httpx): BSD-3-Clause

@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_authorizations.h"
 #include "apiwrap.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 #include "base/platform/base_platform_info.h"
 #include "base/algorithm.h"
 #include "base/timer.h"
@@ -1245,7 +1245,7 @@ void Sessions::showFinished() {
 
 void Sessions::setupContent() {
 	[[maybe_unused]] const auto screenHook
-		= Extera::Plugins::InterceptClientEvent(
+		= Exd::Plugins::InterceptClientEvent(
 			u"screen_open"_q,
 			nullptr,
 			QJsonObject{ { u"screen"_q, u"sessions"_q } });

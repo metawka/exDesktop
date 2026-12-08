@@ -56,7 +56,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_information.h"
 #include "settings/sections/settings_local_passcode.h"
 #include "settings/sections/settings_main.h"
-#include "settings/sections/settings_extera.h"
+#include "settings/sections/settings_exd.h"
 #include "settings/cloud_password/settings_cloud_password_email_confirm.h"
 #include "settings/cloud_password/settings_cloud_password_input.h"
 #include "settings/cloud_password/settings_cloud_password_start.h"
@@ -524,19 +524,19 @@ void RegisterSettingsHandlers(Router &router) {
 	});
 
 	const auto exdSections = std::vector<std::pair<QString, ::Settings::Type>>{
-		{ QString(), ::Settings::ExteraId() },
-		{ u"/general"_q, ::Settings::ExteraGeneralId() },
-		{ u"/appearance"_q, ::Settings::ExteraAppearanceId() },
-		{ u"/chats"_q, ::Settings::ExteraChatsId() },
-		{ u"/plugins"_q, ::Settings::ExteraPluginsId() },
-		{ u"/plugins/engine"_q, ::Settings::ExteraPluginsEngineId() },
-		{ u"/navigation"_q, ::Settings::ExteraNavigationId() },
-		{ u"/aichat"_q, ::Settings::ExteraAiChatId() },
-		{ u"/other"_q, ::Settings::ExteraOtherId() },
-		{ u"/privacy"_q, ::Settings::ExteraPrivacyId() },
-		{ u"/network"_q, ::Settings::ExteraNetworkId() },
-		{ u"/updates"_q, ::Settings::ExteraUpdatesId() },
-		{ u"/support"_q, ::Settings::ExteraSupportId() },
+		{ QString(), ::Settings::ExdId() },
+		{ u"/general"_q, ::Settings::ExdGeneralId() },
+		{ u"/appearance"_q, ::Settings::ExdAppearanceId() },
+		{ u"/chats"_q, ::Settings::ExdChatsId() },
+		{ u"/plugins"_q, ::Settings::ExdPluginsId() },
+		{ u"/plugins/engine"_q, ::Settings::ExdPluginsEngineId() },
+		{ u"/navigation"_q, ::Settings::ExdNavigationId() },
+		{ u"/aichat"_q, ::Settings::ExdAiChatId() },
+		{ u"/other"_q, ::Settings::ExdOtherId() },
+		{ u"/privacy"_q, ::Settings::ExdPrivacyId() },
+		{ u"/network"_q, ::Settings::ExdNetworkId() },
+		{ u"/updates"_q, ::Settings::ExdUpdatesId() },
+		{ u"/support"_q, ::Settings::ExdSupportId() },
 	};
 	for (const auto &prefix : { u"exd"_q, u"extera"_q }) {
 		for (const auto &[suffix, id] : exdSections) {

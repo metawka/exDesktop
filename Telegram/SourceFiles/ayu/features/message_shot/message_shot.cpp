@@ -43,6 +43,8 @@ ShotConfig *config = nullptr;
 bool takingShot = false;
 bool choosingTheme = false;
 
+std::vector<QRect> exdNames;
+
 void setShotConfig(ShotConfig &config) {
 	MessageShot::config = &config;
 }
@@ -70,6 +72,61 @@ bool ignoreRender(RenderPart part) {
 
 bool isTakingShot() {
 	return takingShot;
+}
+
+void exdMarkName(const QPainter &p, QRect rect) {
+	if (takingShot
+		&& !rect.isEmpty()
+		&& AyuSettings::getInstance().messageShotSettings().blurNames()) {
+		exdNames.push_back(p.worldTransform().mapRect(rect));
+	}
+}
+
+void exdObscure(QImage &image, QRect logical, int rows) {
+	const auto ratio = style::DevicePixelRatio();
+	const auto rect = QRect(
+		logical.topLeft() * ratio,
+		logical.size() * ratio).intersected(image.rect());
+	if (rect.isEmpty()) {
+		return;
+	}
+	auto original = image.copy(rect);
+	original.setDevicePixelRatio(1.);
+	const auto cell = std::max(rect.height() / rows, 1);
+	auto tiny = original.scaled(
+		std::max(rect.width() / cell, 1),
+		rows,
+		Qt::IgnoreAspectRatio,
+		Qt::SmoothTransformation
+	).convertToFormat(QImage::Format_ARGB32);
+	for (auto y = 0; y != tiny.height(); ++y) {
+		for (auto x = 0; x != tiny.width(); ++x) {
+			const auto color = tiny.pixel(x, y);
+			if (qAlpha(color)) {
+				tiny.setPixel(x, y, color | 0xFF000000U);
+			}
+		}
+	}
+	const auto blurred = tiny.scaled(
+		rect.size(),
+		Qt::IgnoreAspectRatio,
+		Qt::SmoothTransformation
+	).convertToFormat(QImage::Format_ARGB32);
+	for (auto y = 0; y != rect.height(); ++y) {
+		const auto from = reinterpret_cast<const QRgb*>(
+			blurred.constScanLine(y));
+		const auto mask = reinterpret_cast<const QRgb*>(
+			original.constScanLine(y));
+		const auto to = reinterpret_cast<QRgb*>(
+			image.scanLine(rect.y() + y)) + rect.x();
+		for (auto x = 0; x != rect.width(); ++x) {
+			to[x] = qPremultiply(qRgba(
+				qRed(from[x]),
+				qGreen(from[x]),
+				qBlue(from[x]),
+				qAlpha(mask[x])));
+		}
+	}
 }
 
 bool setChoosingTheme(bool val) {
@@ -306,6 +363,8 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 	auto render = [=, messages = std::move(messages), delegate = std::move(delegate)](bool final)
 	{
 		takingShot = true;
+		exdNames.clear();
+		auto exdUserpics = std::vector<QRect>();
 
 		// calculate the size of the image
 		int width = st::msgMaxWidth + (st::boxPadding.left() + st::boxPadding.right());
@@ -361,6 +420,8 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 			if (displayUserpic) {
 				const auto picX = st::msgMargin.left();
 				const auto picY = y + view->height() - st::msgPhotoSize;
+				exdUserpics.push_back(
+					{ picX, picY, st::msgPhotoSize, st::msgPhotoSize });
 
 				if (const auto from = message->displayFrom()) {
 					Dialogs::Ui::PaintUserpic(
@@ -389,6 +450,18 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 		}
 
 		takingShot = false;
+		p.end();
+		for (const auto &rect : base::take(exdNames)) {
+			const auto lines = std::max(
+				rect.height() / st::msgServiceFont->height,
+				1);
+			exdObscure(image, rect, lines * 2);
+		}
+		if (AyuSettings::getInstance().messageShotSettings().blurUserpics()) {
+			for (const auto &rect : exdUserpics) {
+				exdObscure(image, rect, 4);
+			}
+		}
 
 		auto result = addPadding(removeEmptySpaceAround(image));
 		if (!showBackground) {

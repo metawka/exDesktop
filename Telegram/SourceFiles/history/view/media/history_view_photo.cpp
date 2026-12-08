@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_photo.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "boxes/send_credits_box.h"
 #include "data/data_peer.h"
@@ -381,7 +381,7 @@ QSize Photo::countCurrentSize(int newWidth) {
 	}
 	const auto hostedInstantView = IsHostedInstantViewMedia(_parent);
 	const auto item = _parent->data();
-	const auto widePost = Extera::Bool((_parent->context() == Context::Pinned) ? u"feed_wide_posts"_q : u"wide_posts"_q)
+	const auto widePost = Exd::Bool((_parent->context() == Context::Pinned) ? u"feed_wide_posts"_q : u"wide_posts"_q)
 		&& item->isPost()
 		&& item->history()->peer->isBroadcast()
 		&& !_parent->hasOutLayout();

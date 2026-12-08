@@ -47,7 +47,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/vertical_list.h"
 #include "window/themes/window_theme.h"
 #include "window/notifications_manager.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "core/file_utilities.h"
 #include "window/section_widget.h"
 #include "window/window_session_controller.h"
@@ -1041,8 +1041,8 @@ void BuildGlobalNotificationsSection(SectionBuilder &builder) {
 	});
 
 	const auto customSound = rpl::merge(
-		rpl::single(Extera::String(u"notify_sound"_q)),
-		Extera::Config::Instance().stringChanges(u"notify_sound"_q));
+		rpl::single(Exd::String(u"notify_sound"_q)),
+		Exd::Config::Instance().stringChanges(u"notify_sound"_q));
 	builder.addButton({
 		.id = u"notifications/exd_sound"_q,
 		.title = tr::lng_exd_notify_sound(),
@@ -1061,7 +1061,7 @@ void BuildGlobalNotificationsSection(SectionBuilder &builder) {
 					if (result.paths.isEmpty()) {
 						return;
 					}
-					Extera::Config::Instance().setString(
+					Exd::Config::Instance().setString(
 						u"notify_sound"_q,
 						result.paths.front());
 					Core::App().notifications().resetSound();
@@ -1074,7 +1074,7 @@ void BuildGlobalNotificationsSection(SectionBuilder &builder) {
 		.title = tr::lng_exd_notify_sound_reset(),
 		.icon = { &st::menuIconRestore },
 		.onClick = [] {
-			Extera::Config::Instance().setString(u"notify_sound"_q, QString());
+			Exd::Config::Instance().setString(u"notify_sound"_q, QString());
 			Core::App().notifications().resetSound();
 		},
 		.shown = rpl::duplicate(customSound) | rpl::map([](QString path) {
@@ -1083,16 +1083,16 @@ void BuildGlobalNotificationsSection(SectionBuilder &builder) {
 	});
 	const auto noDelay = builder.addButton({
 		.id = u"notifications/exd_no_delay"_q,
-		.title = tr::lng_extera_disable_notify_delay(),
+		.title = tr::lng_exd_disable_notify_delay(),
 		.icon = { &st::menuIconTimer },
 		.toggled = rpl::single(
-			Extera::Bool(u"disable_notification_delay"_q)),
+			Exd::Bool(u"disable_notification_delay"_q)),
 		.keywords = { u"delay"_q },
 	});
 	if (noDelay) {
 		noDelay->toggledChanges(
 		) | rpl::on_next([](bool value) {
-			Extera::Config::Instance().setBool(
+			Exd::Config::Instance().setBool(
 				u"disable_notification_delay"_q,
 				value);
 		}, noDelay->lifetime());

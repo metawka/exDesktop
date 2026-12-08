@@ -8,8 +8,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_chat_section.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "styles/style_menu_icons.h"
-#include "extera/extera_config.h"
-#include "extera/exd_safety.h"
+#include "exd/exd_config.h"
+#include "exd/exd_safety.h"
 
 #include "api/api_bot.h"
 #include "api/api_chat_participants.h"
@@ -141,7 +141,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_helpers.h"
 #include "styles/style_info.h"
 #include "styles/style_layers.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 #include "styles/style_window.h"
 
 #include <limits>
@@ -2086,12 +2086,12 @@ void ChatWidget::setupSwipeReplyAndBack() {
 void ChatWidget::chooseAttach(
 		std::optional<bool> overrideSendImagesAsPhotos) {
 	_choosingAttach = false;
-	if (Extera::Plugins::InterceptClientEvent(
+	if (Exd::Plugins::InterceptClientEvent(
 			u"attach_menu"_q,
 			nullptr,
 			QJsonObject{
 				{ u"dialog_id"_q, double(
-					Extera::Plugins::DialogId(_history->peer)) },
+					Exd::Plugins::DialogId(_history->peer)) },
 			})) {
 		return;
 	}
@@ -2528,7 +2528,7 @@ void ChatWidget::send(Api::SendOptions options) {
 		return;
 	}
 	if (!_exdSecretConfirmed
-		&& Extera::Bool(u"exd_paste_guard"_q)
+		&& Exd::Bool(u"exd_paste_guard"_q)
 		&& Exd::Safety::LooksLikeSecret(
 			_composeControls->getTextWithAppliedMarkdown().text)) {
 		controller()->show(Ui::MakeConfirmBox({
@@ -4402,10 +4402,10 @@ bool ChatWidget::confirmSendingFiles(
 
 void ChatWidget::replyToMessage(FullReplyTo id) {
 	if (const auto item = _history->owner().message(id.messageId)) {
-		if (Extera::Plugins::InterceptClientEvent(u"reply"_q, item)) {
+		if (Exd::Plugins::InterceptClientEvent(u"reply"_q, item)) {
 			return;
 		}
-		if (Extera::Bool(u"quote_reply"_q) && id.quote.empty()) {
+		if (Exd::Bool(u"quote_reply"_q) && id.quote.empty()) {
 			const auto text = item->originalText();
 			if (!text.empty()) {
 				id.quote = Ui::Text::Mid(text, 0, 1024);

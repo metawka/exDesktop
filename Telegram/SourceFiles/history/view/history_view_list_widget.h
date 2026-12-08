@@ -8,7 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
-#include "extera/exd_right_double.h"
+#include "exd/exd_right_double.h"
 #include "data/data_messages.h"
 #include "data/data_report.h"
 #include "history/view/history_view_cursor_state.h"
@@ -858,7 +858,7 @@ private:
 
 	void trySwitchToWordSelection();
 	bool exdRightAction(not_null<Element*> view, int action);
-	Extera::RightDouble _exdRight;
+	Exd::RightDouble _exdRight;
 	void switchToWordSelection();
 	void validateTrippleClickStartTime();
 	SelectedItems collectSelectedItems() const;

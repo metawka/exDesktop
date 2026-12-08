@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/compose_ai_button_factory.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "base/options.h"
 #include "boxes/compose_ai_box.h"
@@ -39,7 +39,7 @@ bool HasEnoughLinesForAi(
 		not_null<Main::Session*> session,
 		not_null<Ui::InputField*> field) {
 	if (HideAiButtonOption.value()
-		|| Extera::Bool(u"disable_telegram_ai"_q)
+		|| Exd::Bool(u"disable_telegram_ai"_q)
 		|| session->data().aiComposeTones().list().empty()) {
 		return false;
 	}

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_bottom_info.h"
 
+#include "ayu/features/message_shot/message_shot.h"
+
 #include "base/unixtime.h"
 #include "chat_helpers/emoji_interactions.h"
 #include "core/click_handler_types.h"
@@ -32,8 +34,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_options.h"
 #include "ui/text/text_utilities.h"
 #include "ui/painter.h"
-#include "extera/extera_config.h"
-#include "extera/extera_utils.h"
+#include "exd/exd_config.h"
+#include "exd/exd_utils.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
@@ -75,7 +77,7 @@ namespace {
 
 [[nodiscard]] QString FormatEditedDate(QDateTime sent, QDateTime edited) {
 	const auto today = QDateTime::currentDateTime().date();
-	const auto time = Extera::FormatTime(edited.time());
+	const auto time = Exd::FormatTime(edited.time());
 	if (sent.date() == today && edited.date() == today) {
 		return tr::lng_edited_at(tr::now, lt_time, time);
 	}
@@ -310,6 +312,20 @@ void BottomInfo::paint(
 		position.y(),
 		authorEditedWidth,
 		outerWidth);
+	if (!_data.author.isEmpty()
+		&& AyuFeatures::MessageShot::isTakingShot()) {
+		const auto text = _authorEditedDate.toString();
+		const auto till = text.lastIndexOf(u", "_q);
+		if (till > 0) {
+			AyuFeatures::MessageShot::exdMarkName(p, QRect(
+				right,
+				position.y(),
+				std::min(
+					st::msgDateFont->width(text.left(till)),
+					authorEditedWidth),
+				st::msgDateFont->height));
+		}
+	}
 
 	if (_data.flags & Data::Flag::Silent) {
 		const auto &icon = inverted
@@ -501,7 +517,7 @@ void BottomInfo::layoutDateText() {
 		: updated
 		? (tr::lng_ephemeral_updated(tr::now) + ' ')
 		: (_data.flags & Data::Flag::Edited)
-		? ((Extera::Bool(u"edited_icon"_q)
+		? ((Exd::Bool(u"edited_icon"_q)
 			? QString(QChar(0x270E))
 			: tr::lng_edited(tr::now)) + ' ')
 		: (_data.flags & Data::Flag::EstimateDate)
@@ -509,8 +525,8 @@ void BottomInfo::layoutDateText() {
 		: _data.scheduleRepeatPeriod
 		? (SchedulePeriodText(_data.scheduleRepeatPeriod) + ' ')
 		: QString();
-	const auto deletedMark = Extera::Int(u"deleted_mark"_q);
-	const auto deleted = (!(_data.flags & Data::Flag::ExteraDeleted)
+	const auto deletedMark = Exd::Int(u"deleted_mark"_q);
+	const auto deleted = (!(_data.flags & Data::Flag::ExdDeleted)
 		|| deletedMark <= 0)
 		? QString()
 		: (deletedMark == 1)
@@ -523,7 +539,7 @@ void BottomInfo::layoutDateText() {
 		: deleted + edited + ((_data.flags
 			& (Data::Flag::ForwardedDate | Data::Flag::FullDate))
 		? Ui::FormatDateTimeSavedFrom(_data.date)
-		: Extera::FormatTime(_data.date.time()));
+		: Exd::FormatTime(_data.date.time()));
 	const auto afterAuthor = prefix + date;
 	const auto afterAuthorWidth = st::msgDateFont->width(afterAuthor);
 	const auto authorWidth = st::msgDateFont->width(author);
@@ -562,7 +578,7 @@ void BottomInfo::layoutDateText() {
 		})).append("  ");
 	}
 	const auto marker = QString(QChar(0x270E)) + ' ';
-	const auto markerAt = Extera::Bool(u"edited_icon"_q)
+	const auto markerAt = Exd::Bool(u"edited_icon"_q)
 		? full.indexOf(marker)
 		: -1;
 	const auto trash = QString(QChar(0x2716)) + ' ';
@@ -571,16 +587,16 @@ void BottomInfo::layoutDateText() {
 	if (trashAt >= 0) {
 		marked.append(rest.left(trashAt));
 		marked.append(Ui::Text::IconEmoji((deletedMark == 3)
-			? &st::exteraDeletedCrossIconEmoji
+			? &st::exdDeletedCrossIconEmoji
 			: (deletedMark == 4)
-			? &st::exteraDeletedEyeIconEmoji
-			: &st::exteraDeletedIconEmoji));
+			? &st::exdDeletedEyeIconEmoji
+			: &st::exdDeletedIconEmoji));
 		rest = rest.mid(trashAt + trash.size());
 	}
 	const auto editAt = (markerAt >= 0) ? rest.indexOf(marker) : -1;
 	if (editAt >= 0) {
 		marked.append(rest.left(editAt));
-		marked.append(Ui::Text::IconEmoji(&st::exteraEditedIconEmoji));
+		marked.append(Ui::Text::IconEmoji(&st::exdEditedIconEmoji));
 		marked.append(rest.mid(editAt + marker.size()));
 	} else {
 		marked.append(rest);
@@ -602,9 +618,9 @@ void BottomInfo::layoutViewsText() {
 	};
 	if (_data.forwardsCount
 		&& *_data.forwardsCount > 0
-		&& Extera::Bool(u"forward_count"_q)) {
+		&& Exd::Bool(u"forward_count"_q)) {
 		text.append(u"   "_q);
-		text.append(Ui::Text::IconEmoji(&st::exteraForwardsIconEmoji));
+		text.append(Ui::Text::IconEmoji(&st::exdForwardsIconEmoji));
 		text.append(Lang::FormatCountToShort(*_data.forwardsCount).string);
 	}
 	_views.setMarkedText(
@@ -729,8 +745,8 @@ BottomInfo::Data BottomInfoDataFromMessage(not_null<Message*> message) {
 	if (item->isPinned() && message->context() != Context::Pinned) {
 		result.flags |= Flag::Pinned;
 	}
-	if (item->history()->owner().exteraIsDeleted(item->fullId())) {
-		result.flags |= Flag::ExteraDeleted;
+	if (item->history()->owner().exdIsDeleted(item->fullId())) {
+		result.flags |= Flag::ExdDeleted;
 	}
 	if (message->context() == Context::ShortcutMessages) {
 		result.flags |= Flag::Shortcut;

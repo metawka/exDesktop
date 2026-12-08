@@ -8,7 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/timer.h"
-#include "extera/exd_right_double.h"
+#include "exd/exd_right_double.h"
 #include "data/data_report.h"
 #include "history/view/history_view_cursor_state.h"
 #include "history/view/history_view_keyboard_text_selection.h"
@@ -574,7 +574,7 @@ public:
 	void setExdTopInset(int inset);
 	void setExdBottomInset(int inset);
 private:
-	bool exteraDoubleAction(
+	bool exdDoubleAction(
 		not_null<Element*> view,
 		int action,
 		bool right = false);
@@ -698,7 +698,7 @@ private:
 	base::Timer _trippleClickTimer;
 	int _exdTopInset = 0;
 	int _exdBottomInset = 0;
-	Extera::RightDouble _exdRight;
+	Exd::RightDouble _exdRight;
 
 	Element *_dragSelFrom = nullptr;
 	Element *_dragSelTo = nullptr;

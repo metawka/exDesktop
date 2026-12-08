@@ -8,14 +8,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_widget.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/features/message_shot/message_shot.h"
-#include "extera/extera_plugins.h"
-#include "extera/exd_md3.h"
-#include "extera/exd_safety.h"
+#include "exd/exd_plugins.h"
+#include "exd/exd_md3.h"
+#include "exd/exd_safety.h"
 #include "ui/wrap/fade_wrap.h"
 
-#include "extera/extera_utils.h"
+#include "exd/exd_utils.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "api/api_bot.h"
 #include "api/api_chat_participants.h"
@@ -416,7 +416,7 @@ HistoryWidget::HistoryWidget(
 	_exdFieldBack = std::make_unique<Ui::RpWidget>(this);
 	_exdFieldBack->setAttribute(Qt::WA_TransparentForMouseEvents);
 	_exdFieldBack->paintRequest() | rpl::on_next([=](QRect clip) {
-		if (!_list || !Extera::Md3::FloatingField()) {
+		if (!_list || !Exd::Md3::FloatingField()) {
 			return;
 		}
 		auto p = Painter(_exdFieldBack.get());
@@ -556,7 +556,7 @@ HistoryWidget::HistoryWidget(
 	}, _field->lifetime());
 	{
 		const auto weak = QPointer<QWidget>(this);
-		Extera::Plugins::RegisterComposeField(
+		Exd::Plugins::RegisterComposeField(
 			_field.data(),
 			[=]() -> QString {
 				return (weak && _history)
@@ -2404,7 +2404,7 @@ void HistoryWidget::applyInlineBotQuery(UserData *bot, const QString &query) {
 }
 
 void HistoryWidget::orderWidgets() {
-	if (_exdFieldBack && Extera::Md3::FloatingField()) {
+	if (_exdFieldBack && Exd::Md3::FloatingField()) {
 		_exdFieldBack->lower();
 		_scroll->lower();
 	}
@@ -2524,7 +2524,7 @@ bool HistoryWidget::suppressSendAction() const {
 }
 
 void HistoryWidget::updateExdMathGhost() {
-	const auto value = Extera::InlineMathValue(_field->getLastText());
+	const auto value = Exd::InlineMathValue(_field->getLastText());
 	if (!value) {
 		if (_exdMathGhost) {
 			_exdMathGhost->hide(anim::type::normal);
@@ -2571,16 +2571,16 @@ void HistoryWidget::updateExdMathGhost() {
 void HistoryWidget::fieldChanged() {
 	if (_peer) {
 		[[maybe_unused]] const auto ignored
-			= Extera::Plugins::InterceptClientEvent(
+			= Exd::Plugins::InterceptClientEvent(
 				u"compose_changed"_q,
 				nullptr,
 				QJsonObject{
-					{ u"dialog_id"_q, double(Extera::Plugins::DialogId(_peer)) },
+					{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_peer)) },
 				});
 	}
 	const auto original = _field->getLastText();
 	updateExdMathGhost();
-	if (const auto math = Extera::InlineMathResult(original)) {
+	if (const auto math = Exd::InlineMathResult(original)) {
 		const auto result = *math;
 		InvokeQueued(_field, [=] {
 			if (_field->getLastText() != original) {
@@ -4340,7 +4340,7 @@ void HistoryWidget::updateNotifyControls() {
 		return;
 	}
 
-	const auto discussion = (Extera::Int(u"bottom_button"_q) == 1)
+	const auto discussion = (Exd::Int(u"bottom_button"_q) == 1)
 		&& _peer->isChannel()
 		&& _peer->asChannel()->discussionLink();
 	if (discussion) {
@@ -4541,7 +4541,7 @@ void HistoryWidget::refreshSendAsToggle() {
 	const auto key = Main::SendAsKey{ _peer, Main::SendAsType::Message };
 	if (_editMsgId
 		|| !session().sendAsPeers().shouldChoose(key)
-		|| Extera::Bool(u"hide_send_as"_q)) {
+		|| Exd::Bool(u"hide_send_as"_q)) {
 		_sendAs.destroy();
 		return;
 	} else if (_sendAs) {
@@ -4681,7 +4681,7 @@ void HistoryWidget::updateControlsVisibility() {
 		} else if (isJoinChannel()) {
 			toggle(_joinChannel);
 		} else if (isMuteUnmute()) {
-			toggle((Extera::Int(u"bottom_button"_q) == 2)
+			toggle((Exd::Int(u"bottom_button"_q) == 2)
 				? nullptr
 				: _muteUnmute.data());
 		} else if (isBotStart()) {
@@ -6235,7 +6235,7 @@ void HistoryWidget::send(Api::SendOptions options) {
 		return;
 	}
 	if (!_exdSecretConfirmed
-		&& Extera::Bool(u"exd_paste_guard"_q)
+		&& Exd::Bool(u"exd_paste_guard"_q)
 		&& Exd::Safety::LooksLikeSecret(_field->getLastText())) {
 		controller()->show(Ui::MakeConfirmBox({
 			.text = tr::lng_exd_secret_send_text(),
@@ -6251,7 +6251,7 @@ void HistoryWidget::send(Api::SendOptions options) {
 		}));
 		return;
 	}
-	if (const auto value = Extera::InlineMathValue(_field->getLastText())) {
+	if (const auto value = Exd::InlineMathValue(_field->getLastText())) {
 		auto cursor = _field->textCursor();
 		cursor.movePosition(QTextCursor::End);
 		cursor.insertText(*value);
@@ -6658,7 +6658,7 @@ void HistoryWidget::joinChannel() {
 }
 
 void HistoryWidget::toggleMuteUnmute() {
-	if (Extera::Int(u"bottom_button"_q) == 1 && _peer && _peer->isChannel()) {
+	if (Exd::Int(u"bottom_button"_q) == 1 && _peer && _peer->isChannel()) {
 		if (const auto linked = _peer->asChannel()->discussionLink()) {
 			controller()->showPeerHistory(
 				linked,
@@ -6923,11 +6923,11 @@ void HistoryWidget::finishAnimating() {
 
 void HistoryWidget::chooseAttach(
 		std::optional<bool> overrideSendImagesAsPhotos) {
-	if (_peer && Extera::Plugins::InterceptClientEvent(
+	if (_peer && Exd::Plugins::InterceptClientEvent(
 			u"attach_menu"_q,
 			nullptr,
 			QJsonObject{
-				{ u"dialog_id"_q, double(Extera::Plugins::DialogId(_peer)) },
+				{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_peer)) },
 			})) {
 		return;
 	}
@@ -7443,7 +7443,7 @@ void HistoryWidget::updateSendButtonType() {
 		|| (_send->type() == Type::Round);
 	const auto exdInside = (delay <= 0)
 		&& (type == Type::Record || type == Type::Round);
-	if (exdWasInside != exdInside && Extera::Md3::FloatingField()) {
+	if (exdWasInside != exdInside && Exd::Md3::FloatingField()) {
 		update();
 	}
 	_send->setState({
@@ -8124,7 +8124,7 @@ void HistoryWidget::moveFieldControls() {
 	updateExpandButtonGeometry();
 	updateDiscardRichDraftGeometry();
 
-	const auto exdFloating = Extera::Md3::FloatingField()
+	const auto exdFloating = Exd::Md3::FloatingField()
 		&& (st::historyComposePillRadius > 0);
 	_fieldBarCancel->moveToRight(
 		exdFloating
@@ -8859,7 +8859,7 @@ void HistoryWidget::updateControlsGeometry() {
 		_topBar->raise();
 	}
 	_exdFieldBack->setGeometry(rect());
-	if (Extera::Md3::FloatingField()) {
+	if (Exd::Md3::FloatingField()) {
 		_exdFieldBack->show();
 		_exdFieldBack->lower();
 		_scroll->lower();
@@ -9194,7 +9194,7 @@ void HistoryWidget::updateHistoryGeometry(
 			|| _suggestOptions) {
 			newScrollHeight -= st::historyReplyHeight;
 		}
-		exdFieldPart = (Extera::Md3::FloatingField() && !_kbShown)
+		exdFieldPart = (Exd::Md3::FloatingField() && !_kbShown)
 			? (exdBefore - newScrollHeight)
 			: 0;
 		if (_kbShown) {
@@ -10313,11 +10313,11 @@ void HistoryWidget::checkPinnedBarState() {
 	Expects(_list != nullptr);
 
 	[[maybe_unused]] const auto pinnedHook
-		= Extera::Plugins::InterceptClientEvent(
+		= Exd::Plugins::InterceptClientEvent(
 			u"pinned_update"_q,
 			nullptr,
 			QJsonObject{
-				{ u"dialog_id"_q, double(Extera::Plugins::DialogId(_peer)) },
+				{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_peer)) },
 			});
 
 	const auto hiddenId = _peer->canPinMessages()
@@ -11046,7 +11046,7 @@ void HistoryWidget::checkCharsCount() {
 }
 
 void HistoryWidget::checkCharsLimitation() {
-	const auto counter = Extera::Bool(u"chars_counter"_q);
+	const auto counter = Exd::Bool(u"chars_counter"_q);
 	if (!_history || (!_editMsgId && !counter)) {
 		_charsLimitation = nullptr;
 		return;
@@ -11083,7 +11083,7 @@ void HistoryWidget::checkCharsLimitation() {
 		if (!_exdCharsCounter) {
 			_exdCharsCounter = base::make_unique_q<Ui::FlatLabel>(
 				this,
-				st::exteraCharsCounter);
+				st::exdCharsCounter);
 			_exdCharsCounter->setAttribute(Qt::WA_TransparentForMouseEvents);
 			_exdCharsCounter->show();
 			_exdCharsCountShown = -1;
@@ -11093,7 +11093,7 @@ void HistoryWidget::checkCharsLimitation() {
 			_exdCharsCountShown = count;
 			_exdCharsCounter->setText(text);
 			_exdCharsCounter->resizeToNaturalWidth(
-				st::exteraCharsCounter.style.font->width(text) + 1);
+				st::exdCharsCounter.style.font->width(text) + 1);
 			updateFieldSize();
 			moveFieldControls();
 		}
@@ -11152,11 +11152,11 @@ void HistoryWidget::replyToMessage(
 	if (isJoinChannel()) {
 		return;
 	}
-	if (Extera::Plugins::InterceptClientEvent(u"reply"_q, item)) {
+	if (Exd::Plugins::InterceptClientEvent(u"reply"_q, item)) {
 		return;
 	}
 	fields.messageId = item->fullId();
-	if (Extera::Bool(u"quote_reply"_q) && fields.quote.empty()) {
+	if (Exd::Bool(u"quote_reply"_q) && fields.quote.empty()) {
 		const auto text = item->originalText();
 		if (!text.empty()) {
 			fields.quote = Ui::Text::Mid(text, 0, kExdQuoteMax);
@@ -11813,12 +11813,12 @@ void HistoryWidget::updateTopBarSelection(bool keepFocus) {
 		if (now != was) {
 			was = now;
 			[[maybe_unused]] const auto ignored
-				= Extera::Plugins::InterceptClientEvent(
+				= Exd::Plugins::InterceptClientEvent(
 					now ? u"selection_start"_q : u"selection_end"_q,
 					nullptr,
 					QJsonObject{
 						{ u"dialog_id"_q, double(_peer
-							? Extera::Plugins::DialogId(_peer)
+							? Exd::Plugins::DialogId(_peer)
 							: 0) },
 						{ u"count"_q, selectedState.count },
 					});
@@ -12027,7 +12027,7 @@ void HistoryWidget::updateField() {
 	const auto fieldAreaTop = _scroll->y()
 		+ _scroll->height()
 		- _exdBottomInset;
-	if (Extera::Md3::FloatingField()) {
+	if (Exd::Md3::FloatingField()) {
 		_exdFieldBack->update(
 			0,
 			fieldAreaTop,
@@ -12056,7 +12056,7 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 	}
 	p.setInactive(
 		controller()->isGifPausedAtLeastFor(Window::GifPauseReason::Any));
-	if (const auto pillRadius = Extera::Md3::FloatingField()
+	if (const auto pillRadius = Exd::Md3::FloatingField()
 				? st::historyComposePillRadius
 				: 0;
 			pillRadius > 0) {
@@ -12374,7 +12374,7 @@ void HistoryWidget::paintEvent(QPaintEvent *e) {
 			|| readyToForward()
 			|| _kbShown
 			|| _suggestOptions) {
-			if (!isSearching() && !Extera::Md3::FloatingField()) {
+			if (!isSearching() && !Exd::Md3::FloatingField()) {
 				drawField(p, clip);
 			}
 		}

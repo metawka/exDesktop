@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "apiwrap.h"
 #include "ayu/features/forward/ayu_forward.h"
-#include "extera/extera_config.h"
-#include "extera/extera_emoji.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_config.h"
+#include "exd/exd_emoji.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_attached_stickers.h"
 #include "api/api_authorizations.h"
@@ -1537,7 +1537,7 @@ void ApiWrap::markContentsRead(
 			markedIds.push_back(MTP_int(item->id));
 		}
 	}
-	if (Extera::GhostRead()) {
+	if (Exd::GhostRead()) {
 		return;
 	}
 	if (!markedIds.isEmpty()) {
@@ -1558,7 +1558,7 @@ void ApiWrap::markContentsRead(
 void ApiWrap::markContentsRead(not_null<HistoryItem*> item) {
 	if (!item->markContentsRead(true) || !item->isRegular()) {
 		return;
-	} else if (Extera::GhostRead()) {
+	} else if (Exd::GhostRead()) {
 		return;
 	}
 	const auto ids = MTP_vector<MTPint>(1, MTP_int(item->id));
@@ -4562,20 +4562,20 @@ void ApiWrap::sendFiles(
 		SendMediaType type,
 		std::shared_ptr<SendingAlbum> album,
 		SendAction action) {
-	if (Extera::Plugins::HasUiHook(u"send_media"_q)) {
+	if (Exd::Plugins::HasUiHook(u"send_media"_q)) {
 		auto paths = QJsonArray();
 		for (const auto &file : list.files) {
 			paths.push_back(file.path);
 		}
-		if (Extera::Plugins::InterceptClientEvent(u"send_media"_q, nullptr, {
-			{ u"dialog_id"_q, double(Extera::Plugins::DialogId(action.history->peer)) },
+		if (Exd::Plugins::InterceptClientEvent(u"send_media"_q, nullptr, {
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(action.history->peer)) },
 			{ u"paths"_q, paths },
 			{ u"caption"_q, list.files.empty() ? QString() : list.files.front().caption.text },
 		})) {
 			return;
 		}
 	}
-	if (_session->data().exteraIsDeleted(action.replyTo.messageId)) {
+	if (_session->data().exdIsDeleted(action.replyTo.messageId)) {
 		auto quote = list.files.empty()
 			? TextWithTags()
 			: list.files.front().caption;
@@ -5001,15 +5001,15 @@ void ApiWrap::sendMessage(
 		std::optional<MsgId> localMessageId,
 		Fn<void(bool)> finished,
 		bool commandOnly) {
-	if (!Extera::Plugins::Bypassing()
+	if (!Exd::Plugins::Bypassing()
 		&& !message.textWithTags.text.isEmpty()) {
-		const auto hook = Extera::Plugins::OnSendMessage(
+		const auto hook = Exd::Plugins::OnSendMessage(
 			message.action.history,
 			message.textWithTags.text,
 			message.action.replyTo.messageId.msg);
-		if (hook.strategy == Extera::Plugins::SendStrategy::Cancel) {
+		if (hook.strategy == Exd::Plugins::SendStrategy::Cancel) {
 			return;
-		} else if (hook.strategy == Extera::Plugins::SendStrategy::Modify) {
+		} else if (hook.strategy == Exd::Plugins::SendStrategy::Modify) {
 			message.textWithTags = TextWithTags{
 				hook.text,
 				TextUtilities::ConvertEntitiesToTextTags(hook.entities),
@@ -5081,7 +5081,7 @@ void ApiWrap::sendMessage(
 		history,
 		_session->user()).flags;
 	TextUtilities::PrepareForSending(left, prepareFlags);
-	Extera::ConvertPremiumEmojiForSending(left, history);
+	Exd::ConvertPremiumEmojiForSending(left, history);
 
 	auto lastMessage = (HistoryItem*)nullptr;
 

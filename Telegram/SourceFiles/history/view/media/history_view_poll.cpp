@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_poll.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "api/api_polls.h"
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -2241,7 +2241,7 @@ bool Poll::paintVotes() const {
 	if (showVotes()) {
 		return true;
 	}
-	return Extera::Bool(u"poll_results_before_voting"_q)
+	return Exd::Bool(u"poll_results_before_voting"_q)
 		&& !(_flags & PollData::Flag::HideResultsUntilClose);
 }
 

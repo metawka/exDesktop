@@ -7,20 +7,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/local_url_handlers.h"
 
-#include "settings/sections/settings_extera.h"
-#include "extera/extera_ai_chat.h"
-#include "extera/extera_welcome.h"
-#include "extera/extera_feed.h"
-#include "extera/exd_ai_chat_section.h"
-#include "extera/extera_plugins_ui.h"
-#include "extera/extera_plugins.h"
-#include "extera/extera_config.h"
-#include "extera/extera_streamer.h"
-#include "extera/extera_badges.h"
+#include "ayu/features/message_shot/message_shot.h"
+
+#include "settings/sections/settings_exd.h"
+#include "exd/exd_ai_chat.h"
+#include "exd/exd_welcome.h"
+#include "exd/exd_feed.h"
+#include "exd/exd_ai_chat_section.h"
+#include "exd/exd_plugins_ui.h"
+#include "exd/exd_plugins.h"
+#include "exd/exd_config.h"
+#include "exd/exd_streamer.h"
+#include "exd/exd_badges.h"
 #include "info/stories/info_stories_widget.h"
 #include "settings.h"
 #include <QtCore/QDir>
-#include "extera/exd_update_box.h"
+#include "exd/exd_update_box.h"
 
 #include "core/deep_links/deep_links_router.h"
 #include "api/api_confirm_phone.h"
@@ -107,7 +109,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_indexed_list.h"
 #include "dialogs/dialogs_row.h"
 #include "window/window_columns.h"
-#include "extera/exd_md3.h"
+#include "exd/exd_md3.h"
 #include <QtWidgets/QApplication>
 #include <QtGui/QClipboard>
 #include <QtCore/QPointer>
@@ -1879,58 +1881,58 @@ bool TryRouterForLocalUrl(
 	return DeepLinks::Router::Instance().tryHandle(controller, command);
 }
 
-bool ShowExteraPlugin(
+bool ShowExdPlugin(
 		Window::SessionController *controller,
 		const Match &match,
 		const QVariant &context) {
-	if (!controller || !Extera::Plugins::Started()) {
+	if (!controller || !Exd::Plugins::Started()) {
 		return false;
 	}
-	Extera::Plugins::ShowPluginSettings(controller, match->captured(1));
+	Exd::Plugins::ShowPluginSettings(controller, match->captured(1));
 	return true;
 }
 
-bool ShowExteraFeed(
+bool ShowExdFeed(
 		Window::SessionController *controller,
 		const Match &match,
 		const QVariant &context) {
 	if (!controller) {
 		return false;
 	}
-	Extera::ShowChannelFeed(controller);
+	Exd::ShowChannelFeed(controller);
 	return true;
 }
 
-bool ShowExteraWelcome(
+bool ShowExdWelcome(
 		Window::SessionController *controller,
 		const Match &match,
 		const QVariant &context) {
 	if (!controller) {
 		return false;
 	}
-	Extera::ShowWelcomeBox(controller);
+	Exd::ShowWelcomeBox(controller);
 	return true;
 }
 
-bool ShowExteraAiChat(
+bool ShowExdAiChat(
 		Window::SessionController *controller,
 		const Match &match,
 		const QVariant &context) {
 	if (!controller) {
 		return false;
 	}
-	Extera::ShowAiChat(controller);
+	Exd::ShowAiChat(controller);
 	return true;
 }
 
-bool ShowExteraSupport(
+bool ShowExdSupport(
 		Window::SessionController *controller,
 		const Match &match,
 		const QVariant &context) {
 	if (!controller) {
 		return false;
 	}
-	::Settings::ShowExteraSupportBox(controller);
+	::Settings::ShowExdSupportBox(controller);
 	return true;
 }
 
@@ -1970,11 +1972,27 @@ bool ShowExdTestBox(
 		controller->window().hideSettingsAndLayer();
 		return true;
 	} else if (match->captured(1) == u"plugins"_q) {
-		Extera::Plugins::ShowPluginsWindow(controller);
+		Exd::Plugins::ShowPluginsWindow(controller);
+		return true;
+	} else if (match->captured(1) == u"shot"_q) {
+		const auto history = controller->activeChatCurrent().history();
+		if (!history) {
+			return false;
+		}
+		auto ids = MessageIdsList();
+		for (const auto &block : ranges::views::reverse(history->blocks)) {
+			for (const auto &view : ranges::views::reverse(block->messages)) {
+				if (ids.size() < (match->captured(3).isEmpty() ? 3 : match->captured(3).toInt())
+					&& !view->data()->isService()) {
+					ids.insert(ids.begin(), view->data()->fullId());
+				}
+			}
+		}
+		AyuFeatures::MessageShot::Show(controller, ids);
 		return true;
 	} else if (match->captured(1) == u"kpm"_q) {
 		qApp->setProperty("exd_open_kpm", true);
-		Extera::Plugins::ShowPluginsWindow(controller);
+		Exd::Plugins::ShowPluginsWindow(controller);
 		return true;
 	} else if (match->captured(1) == u"pwresize"_q) {
 		const auto window = controller->widget()->window();
@@ -1983,7 +2001,7 @@ bool ShowExdTestBox(
 		const auto weak = base::make_weak(controller);
 		base::call_delayed(800, [=] {
 			if (const auto strong = weak.get()) {
-				Extera::Plugins::ShowPluginsWindow(strong);
+				Exd::Plugins::ShowPluginsWindow(strong);
 			}
 		});
 		base::call_delayed(2500, [=] {
@@ -2031,7 +2049,7 @@ bool ShowExdTestBox(
 		});
 		return true;
 	} else if (match->captured(1) == u"md3"_q) {
-		Extera::Md3::ShowSettingsBox(controller);
+		Exd::Md3::ShowSettingsBox(controller);
 		return true;
 	} else if (match->captured(1) == u"close"_q) {
 		controller->clearSectionStack();
@@ -2145,7 +2163,7 @@ bool ShowExdTestBox(
 		Exd::ShowAiChatSection(controller);
 		return true;
 	} else if (match->captured(1) == u"feed"_q) {
-		Extera::ShowChannelFeed(controller);
+		Exd::ShowChannelFeed(controller);
 		return true;
 	} else if (match->captured(1) == u"probe"_q) {
 		class Probe final : public QObject {
@@ -2330,9 +2348,9 @@ bool ShowExdTestBox(
 	}
 	const auto path = folder.absoluteFilePath(files.front());
 	if (match->captured(1) == u"port"_q) {
-		Extera::Plugins::ShowPortSetupBox(controller, path);
+		Exd::Plugins::ShowPortSetupBox(controller, path);
 	} else {
-		Extera::Plugins::ShowInstallBox(controller, path, true);
+		Exd::Plugins::ShowInstallBox(controller, path, true);
 	}
 	return true;
 }
@@ -2352,10 +2370,10 @@ bool ShowExdBadge(
 	const auto peer = loaded
 		? not_null<PeerData*>(loaded)
 		: not_null<PeerData*>(session->user());
-	::Settings::ShowExteraBadgeBox(
+	::Settings::ShowExdBadgeBox(
 		controller,
 		peer,
-		Extera::BadgeCustomText(peer),
+		Exd::BadgeCustomText(peer),
 		false);
 	return true;
 }
@@ -2366,11 +2384,11 @@ bool ToggleExdMode(
 		const QVariant &context) {
 	const auto mode = match->captured(1);
 	if (mode == u"streamer"_q) {
-		Extera::Config::Instance().setBool(
+		Exd::Config::Instance().setBool(
 			u"streamer_mode"_q,
-			!Extera::Streamer::Active());
-	} else if (mode == u"ghost"_q && Extera::Bool(u"ayu_features"_q)) {
-		Extera::SetGhostAll(!Extera::GhostActive());
+			!Exd::Streamer::Active());
+	} else if (mode == u"ghost"_q && Exd::Bool(u"ayu_features"_q)) {
+		Exd::SetGhostAll(!Exd::GhostActive());
 	}
 	return true;
 }
@@ -2407,7 +2425,7 @@ bool OpenChatById(
 		}
 	}
 	if (!peer) {
-		controller->showToast(tr::lng_extera_chat_not_found(tr::now));
+		controller->showToast(tr::lng_exd_chat_not_found(tr::now));
 		return true;
 	}
 	controller->showPeerHistory(
@@ -2420,23 +2438,23 @@ const std::vector<LocalUrlHandler> &LocalUrlHandlers() {
 	static auto Result = std::vector<LocalUrlHandler>{
 		{
 			u"^plugin/?\\?id=([a-zA-Z0-9\\.\\_\\-]+)(&|$)"_q,
-			ShowExteraPlugin
+			ShowExdPlugin
 		},
 		{
 			u"^feed/?(\\?.*)?$"_q,
-			ShowExteraFeed
+			ShowExdFeed
 		},
 		{
 			u"^aichat/?(\\?.*)?$"_q,
-			ShowExteraAiChat
+			ShowExdAiChat
 		},
 		{
 			u"^welcome/?(\\?.*)?$"_q,
-			ShowExteraWelcome
+			ShowExdWelcome
 		},
 		{
 			u"^(donate|support)/?(\\?.*)?$"_q,
-			ShowExteraSupport
+			ShowExdSupport
 		},
 		{
 			u"^exd_toggle/?\\?mode=(streamer|ghost)(&|$)"_q,
@@ -2447,7 +2465,7 @@ const std::vector<LocalUrlHandler> &LocalUrlHandlers() {
 			ShowExdBadge
 		},
 		{
-			u"^exd_test_box/?\\?kind=(install|port|profile|crash|rmb|forward|archive|archiveread|close|self|state|third|menu|esc|plugins|md3|lmb|fuzz|paste|ai|feed|probe|pwresize|kpm)(&x=(\\d+)&y=(\\d+))?(&|$)"_q,
+			u"^exd_test_box/?\\?kind=(install|port|profile|crash|rmb|forward|archive|archiveread|close|self|state|third|menu|esc|plugins|md3|lmb|fuzz|paste|ai|feed|probe|pwresize|kpm|shot)(&x=(\\d+)&y=(\\d+))?(&|$)"_q,
 			ShowExdTestBox
 		},
 		{

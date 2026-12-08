@@ -85,8 +85,8 @@ public:
 	};
 	int drawGetWidth(Painter &p, Descriptor &&descriptor);
 	[[nodiscard]] QRect emojiStatusRect() const;
-	[[nodiscard]] QRect exteraStatusRect() const;
-	void paintExteraStatusFrame(
+	[[nodiscard]] QRect exdStatusRect() const;
+	void paintExdStatusFrame(
 		QPainter &p,
 		crl::time now,
 		bool paused,
@@ -131,8 +131,8 @@ private:
 	int drawTrustedPuzzle(Painter &p, const Descriptor &descriptor);
 
 	std::unique_ptr<EmojiStatus> _emojiStatus;
-	std::unique_ptr<EmojiStatus> _exteraStatus;
-	std::unique_ptr<EmojiStatus> _exteraStatus2;
+	std::unique_ptr<EmojiStatus> _exdStatus;
+	std::unique_ptr<EmojiStatus> _exdStatus2;
 	mutable std::unique_ptr<BotVerifiedData> _botVerifiedData;
 
 };

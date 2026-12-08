@@ -5,10 +5,10 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
-#include "extera/extera_menu.h"
-#include "extera/extera_config.h"
+#include "exd/exd_menu.h"
+#include "exd/exd_config.h"
 #include "history/view/history_view_list_widget.h"
-#include "extera/exd_flood.h"
+#include "exd/exd_flood.h"
 
 #include "api/api_views.h"
 #include "api/api_who_reacted.h"
@@ -110,7 +110,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 #include "styles/style_window.h" // columnMaximalWidthLeft
 
 #include <QtWidgets/QApplication>
@@ -2115,7 +2115,7 @@ void ListWidget::changeSelection(
 	if (action == SelectAction::Select) {
 		auto already = int(applyTo.size());
 		if (isGoodForSelection(applyTo, item, already)
-			&& !Extera::Plugins::InterceptClientEvent(
+			&& !Exd::Plugins::InterceptClientEvent(
 				u"select_message"_q,
 				item)) {
 			addToSelection(applyTo, item);
@@ -4607,7 +4607,7 @@ void ListWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		const auto view = _overElement;
 		const auto item = view ? view->data().get() : nullptr;
 		const auto action = item
-			? Extera::Int(item->out()
+			? Exd::Int(item->out()
 				? u"right_click_outgoing"_q
 				: u"right_click_incoming"_q)
 			: 5;
@@ -4632,7 +4632,7 @@ void ListWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 	if (const auto menuItem = _overElement
 			? _overElement->data().get()
 			: nullptr) {
-		if (Extera::Plugins::InterceptClientEvent(
+		if (Exd::Plugins::InterceptClientEvent(
 				u"message_menu"_q,
 				menuItem)) {
 			return;
@@ -4774,7 +4774,7 @@ void ListWidget::showContextMenu(QContextMenuEvent *e, bool showFromTouch) {
 		return;
 	}
 
-	Extera::ApplyQuickActions(_menu.get());
+	Exd::ApplyQuickActions(_menu.get());
 	using namespace HistoryView::Reactions;
 	const auto desiredPosition = e->globalPos();
 	const auto reactItem = (_overElement

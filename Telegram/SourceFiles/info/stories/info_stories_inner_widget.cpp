@@ -25,7 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/profile/info_profile_widget.h"
 #include "info/saved/info_saved_music_widget.h"
 #include "info/profile/info_profile_pills.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "info/stories/info_stories_albums.h"
 #include "info/stories/info_stories_widget.h"
 #include "info/info_controller.h"

@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "mainwidget.h"
 
-#include "extera/exd_md3.h"
+#include "exd/exd_md3.h"
 #include "base/call_delayed.h"
 
 #include "api/api_news_feed.h"
@@ -1707,7 +1707,7 @@ void MainWidget::showHistory(
 			if (isOneColumn()) {
 				return _dialogs && firstColumn()->isHidden();
 			} else {
-				return Extera::Md3::Expressive()
+				return Exd::Md3::Expressive()
 					&& ((!_history->isHidden() && _history->peer())
 						|| (_mainSection != nullptr));
 			}
@@ -1715,10 +1715,10 @@ void MainWidget::showHistory(
 		if (_history->isHidden()) {
 			if (!isOneColumn()
 				&& way == Way::ClearStack
-				&& !Extera::Md3::Expressive()) {
+				&& !Exd::Md3::Expressive()) {
 				return false;
 			}
-			if (Extera::Md3::Expressive() && !isOneColumn()) {
+			if (Exd::Md3::Expressive() && !isOneColumn()) {
 				return true;
 			}
 			return (_mainSection != nullptr)
@@ -1727,7 +1727,7 @@ void MainWidget::showHistory(
 		if (back || way == Way::Forward) {
 			return true;
 		}
-		if (Extera::Md3::Expressive()
+		if (Exd::Md3::Expressive()
 			&& !isOneColumn()
 			&& (!_history->peer() || _history->peer()->id != peerId)) {
 			return true;
@@ -2408,7 +2408,7 @@ void MainWidget::showNewSection(
 			orderWidgets();
 		}
 		updateControlsGeometry();
-		if (Extera::Md3::Expressive()
+		if (Exd::Md3::Expressive()
 			&& _mainSection
 			&& _mainSection->animatingShow()) {
 			exdHoldThirdSection();
@@ -2468,13 +2468,13 @@ bool MainWidget::animatesNewSection(
 		return true;
 	} else if (!isOneColumn()
 		&& (params.way == SectionShow::Way::ClearStack)
-		&& !(Extera::Md3::Expressive() && !third)) {
+		&& !(Exd::Md3::Expressive() && !third)) {
 		return false;
 	}
 	return isOneColumn()
 		|| (third && _thirdSection)
 		|| (!third && isMainSectionShown())
-		|| (!third && Extera::Md3::Expressive());
+		|| (!third && Exd::Md3::Expressive());
 }
 
 void MainWidget::checkMainSectionToLayer() {

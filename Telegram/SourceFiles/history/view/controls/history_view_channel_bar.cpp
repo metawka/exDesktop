@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session.h"
 #include "menu/menu_mute.h"
 #include "ui/boxes/confirm_box.h"
+#include "ui/painter.h"
 #include "ui/widgets/menu/menu_add_action_callback.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/popup_menu.h"
@@ -35,7 +36,7 @@ namespace {
 [[nodiscard]] rpl::producer<QString> StateLabel(ChannelBarState state) {
 	switch (state) {
 	case ChannelBarState::AddToNews:
-		return tr::lng_channel_add_to_news(tr::upper);
+		return tr::lng_profile_join_channel(tr::upper);
 	case ChannelBarState::AddedToNews:
 		return tr::lng_channel_added_to_news(tr::upper);
 	case ChannelBarState::AddedToChats:
@@ -256,9 +257,21 @@ void ChannelBarButton::paintEvent(QPaintEvent *e) {
 
 	const auto over = isOver();
 	const auto inner = QRect(0, height() - _st.height, width(), _st.height);
-	p.fillRect(inner, over ? _st.overBgColor : _st.bgColor);
-
-	paintRipple(p, 0, 0);
+	const auto exdPill = (_st.exdRadius > 0) && style::Md3Floating();
+	if (exdPill) {
+		const auto pill = inner.marginsRemoved(_st.exdMargins);
+		const auto radius = std::min(_st.exdRadius, pill.height() / 2);
+		{
+			auto hq = PainterHighQualityEnabler(p);
+			p.setPen(Qt::NoPen);
+			p.setBrush(over ? _st.overBgColor : _st.bgColor);
+			p.drawRoundedRect(pill, radius, radius);
+		}
+		paintRipple(p, pill.topLeft());
+	} else {
+		p.fillRect(inner, over ? _st.overBgColor : _st.bgColor);
+		paintRipple(p, 0, 0);
+	}
 
 	const auto &font = over ? _st.overFont : _st.font;
 	p.setFont(font);
@@ -293,9 +306,12 @@ void ChannelBarButton::paintEvent(QPaintEvent *e) {
 			- trailingSkip
 			- trailingWidth,
 		0);
-	const auto full = font->width(_label);
+	const auto text = exdPill
+		? (_label.left(1) + _label.mid(1).toLower())
+		: _label;
+	const auto full = font->width(text);
 	const auto fits = (full <= available);
-	const auto label = fits ? _label : font->elided(_label, available);
+	const auto label = fits ? text : font->elided(text, available);
 	const auto labelWidth = fits ? full : font->width(label);
 	const auto group = leadingWidth
 		+ leadingSkip
@@ -387,7 +403,7 @@ bool HandleChannelBarClick(
 	} else if (state == ChannelBarState::AddToNews) {
 		channel->session().api().joinChannel(
 			channel,
-			ApiWrap::JoinChannelMode::News);
+			ApiWrap::JoinChannelMode::Chats);
 	} else {
 		button->showMenu([=](not_null<Ui::PopupMenu*> menu) {
 			if (state == ChannelBarState::AddedToNews) {

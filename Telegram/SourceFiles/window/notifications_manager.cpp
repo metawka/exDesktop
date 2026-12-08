@@ -6,10 +6,10 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/notifications_manager.h"
-#include "extera/exd_radar.h"
+#include "exd/exd_radar.h"
 
-#include "extera/extera_config.h"
-#include "extera/extera_streamer.h"
+#include "exd/exd_config.h"
+#include "exd/exd_streamer.h"
 
 #include "api/api_reactions_notify_settings.h"
 #include "api/api_updates.h"
@@ -47,7 +47,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_config.h"
 #include "platform/platform_notifications_manager.h"
 #include "platform/platform_specific.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 #include "ui/text/text_utilities.h"
 #include "window/notifications_manager_default.h"
 #include "window/window_controller.h"
@@ -460,7 +460,7 @@ System::Timing System::countTiming(
 	const bool isOnline = updates.lastWasOnline();
 	const auto otherNotOld = ((cOtherOnline() * 1000LL) + config.onlineCloudTimeout > t * 1000LL);
 	const bool otherLaterThanMe = (cOtherOnline() * 1000LL + (ms - updates.lastSetOnline()) > t * 1000LL);
-	if (Extera::Bool(u"disable_notification_delay"_q)) {
+	if (Exd::Bool(u"disable_notification_delay"_q)) {
 	} else if (!isOnline && otherNotOld && otherLaterThanMe) {
 		delay = config.notifyCloudDelay;
 	} else if (cOtherOnline() >= t) {
@@ -495,10 +495,10 @@ void System::registerThread(not_null<Data::Thread*> thread) {
 void System::schedule(Data::ItemNotification notification) {
 	Expects(_manager != nullptr);
 
-	if (Extera::Streamer::NotificationsMuted()) {
+	if (Exd::Streamer::NotificationsMuted()) {
 		return;
 	}
-	if (Extera::Plugins::InterceptClientEvent(
+	if (Exd::Plugins::InterceptClientEvent(
 			u"notification"_q,
 			notification.item,
 			{ { u"reaction"_q, notification.type

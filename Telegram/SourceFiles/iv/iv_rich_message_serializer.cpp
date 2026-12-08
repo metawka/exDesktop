@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/iv_rich_message_serializer.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "base/flat_map.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -537,7 +537,7 @@ bool CollectUser(SerializeContext *context, uint64 userId) {
 		}
 		const auto documentId = ::Data::ParseCustomEmojiData(entity.data());
 		if (documentId
-			&& Extera::Bool(u"local_premium_emoji"_q)
+			&& Exd::Bool(u"local_premium_emoji"_q)
 			&& !context->session->premium()
 			&& context->session->data().document(
 				documentId)->isPremiumEmoji()) {

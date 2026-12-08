@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/connection_box.h"
 
-#include "extera/extera_ws_proxy.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_ws_proxy.h"
+#include "exd/exd_plugins.h"
 #include "base/qt/qt_key_modifiers.h"
 #include "base/call_delayed.h"
 #include "base/qthelp_regex.h"
@@ -1351,16 +1351,16 @@ void ProxiesBox::setupContent() {
 		}
 	}, inner->lifetime());
 
-	if (Extera::WsProxy::Available()) {
+	if (Exd::WsProxy::Available()) {
 		const auto wsProxy = inner->add(
 			object_ptr<Ui::Checkbox>(
 				inner,
 				tr::lng_exd_ws_proxy(tr::now),
-				Extera::WsProxy::Enabled()),
+				Exd::WsProxy::Enabled()),
 			st::proxyTryIPv6Padding);
 		wsProxy->checkedChanges(
 		) | rpl::on_next([](bool checked) {
-			Extera::WsProxy::SetEnabled(checked);
+			Exd::WsProxy::SetEnabled(checked);
 		}, wsProxy->lifetime());
 	}
 	_tryIPv6 = inner->add(
@@ -2607,7 +2607,7 @@ object_ptr<Ui::BoxContent> ProxiesBoxController::CreateOwningBox(
 		not_null<Main::Account*> account,
 		const QString &highlightId) {
 	[[maybe_unused]] const auto screenHook
-		= Extera::Plugins::InterceptClientEvent(
+		= Exd::Plugins::InterceptClientEvent(
 			u"screen_open"_q,
 			nullptr,
 			QJsonObject{ { u"screen"_q, u"proxies"_q } });

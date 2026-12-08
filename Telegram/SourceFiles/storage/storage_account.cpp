@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/storage_account.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "core/application.h"
 #include "core/core_settings.h"
 #include "core/file_location.h"
@@ -2623,7 +2623,7 @@ void Account::importOldRecentStickers() {
 		}
 		if (std::abs(value) > 1
 			&& (recent.size()
-				< Extera::RecentStickersLimit(
+				< Exd::RecentStickersLimit(
 					_owner->session().serverConfig().stickersRecentLimit))) {
 			recent.push_back({ doc, ushort(std::abs(value)) });
 		}

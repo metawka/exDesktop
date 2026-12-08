@@ -1,7 +1,7 @@
 ﻿#define MyAppShortName "exDesktop"
 #define MyAppName "exDesktop"
 #define MyAppPublisher "exDesktop"
-#define MyAppURL "https://exteradesktop.xyz"
+#define MyAppURL "https://exdesktop.xyz"
 #define MyAppExeName "Telegram.exe"
 #define MyAppId "7D324782-E0D8-4A3C-BCF8-ECABD916542F"
 #define CurrentYear GetDateTimeString('yyyy','','')

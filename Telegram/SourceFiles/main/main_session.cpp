@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "main/main_session.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "api/api_peer_colors.h"
 #include "api/api_updates.h"
 #include "api/api_user_privacy.h"
@@ -375,7 +375,7 @@ bool Session::premium() const {
 
 bool Session::premiumEmoji() const {
 	return _user->isPremiumReal()
-		|| Extera::Bool(u"local_premium_emoji"_q);
+		|| Exd::Bool(u"local_premium_emoji"_q);
 }
 
 bool Session::premiumPossible() const {

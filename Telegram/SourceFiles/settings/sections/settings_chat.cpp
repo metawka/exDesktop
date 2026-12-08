@@ -9,7 +9,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/themes/window_theme_preview.h"
 #include "ayu/features/message_shot/message_shot_theme_state.h"
 #include "ayu/features/message_shot/message_shot.h"
-#include "settings/sections/settings_extera.h"
+#include "settings/sections/settings_exd.h"
 
 #include "base/platform/base_platform_info.h"
 #include "base/timer_rpl.h"
@@ -2708,11 +2708,11 @@ void SetupThemeSettings(
 	}
 	AddButtonWithIcon(
 		container,
-		tr::lng_extera_app_icon(),
+		tr::lng_exd_app_icon(),
 		st::settingsButton,
-		{ &st::exteraIconAppearance }
+		{ &st::exdIconAppearance }
 	)->setClickedCallback([=] {
-		ShowExteraAppIconBox(controller);
+		ShowExdAppIconBox(controller);
 	});
 
 	Ui::AddSkip(container, st::settingsCheckboxesSkip);

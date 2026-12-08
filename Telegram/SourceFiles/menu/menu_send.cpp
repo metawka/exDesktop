@@ -59,7 +59,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_window.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 
 #include <QtWidgets/QApplication>
 
@@ -879,7 +879,7 @@ FillMenuResult FillSendMenu(
 			desiredPositionOverride);
 	}
 	const auto position = desiredPositionOverride.value_or(QCursor::pos());
-	Extera::Plugins::FillSendMenuExtra(menu);
+	Exd::Plugins::FillSendMenuExtra(menu);
 	menu->prepareGeometryFor(position);
 	return FillMenuResult::Prepared;
 }

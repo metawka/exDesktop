@@ -27,7 +27,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/format_values.h"
 #include "ui/text/text_options.h"
 #include "ui/ui_utility.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 
 #include "styles/style_dialogs.h" // st::dialogsTextWidthMin
 
@@ -333,15 +333,15 @@ void Entry::notifyUnreadStateChange(const UnreadState &wasState) {
 const Ui::Text::String &Entry::chatListNameText() const {
 	static auto applied = base::flat_map<const Entry*, int>();
 	const auto version = chatListNameVersion();
-	const auto generation = Extera::Plugins::UiHookGeneration();
+	const auto generation = Exd::Plugins::UiHookGeneration();
 	auto &seen = applied[this];
 	if (_chatListNameVersion < version || seen != generation) {
 		_chatListNameVersion = version;
 		seen = generation;
 		auto name = chatListName();
 		const auto history = asHistory();
-		if (history && Extera::Plugins::HasUiHook(u"dialog_name"_q)) {
-			if (const auto replaced = Extera::Plugins::UiHookText(
+		if (history && Exd::Plugins::HasUiHook(u"dialog_name"_q)) {
+			if (const auto replaced = Exd::Plugins::UiHookText(
 					u"dialog_name"_q,
 					nullptr,
 					history->peer,

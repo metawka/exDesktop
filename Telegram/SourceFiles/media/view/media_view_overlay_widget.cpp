@@ -7,8 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/view/media_view_overlay_widget.h"
 
-#include "extera/extera_config.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_config.h"
+#include "exd/exd_plugins.h"
 #include "api/api_attached_stickers.h"
 #include "api/api_peer_photo.h"
 #include "api/api_polls.h"
@@ -379,7 +379,7 @@ void RefreshCaptionQuoteCaches(
 }
 
 [[nodiscard]] crl::time SeekTime() {
-	return std::max(Extera::Int(u"video_seek_step"_q), 1) * crl::time(1000);
+	return std::max(Exd::Int(u"video_seek_step"_q), 1) * crl::time(1000);
 }
 
 } // namespace
@@ -4782,7 +4782,7 @@ void OverlayWidget::show(OpenRequest request) {
 	const auto contextPeer = request.peer();
 	const auto contextTopicRootId = request.topicRootId();
 	const auto contextMonoforumPeerId = request.monoforumPeerId();
-	if (!story && !call && Extera::Plugins::InterceptClientEvent(
+	if (!story && !call && Exd::Plugins::InterceptClientEvent(
 			u"media_view_open"_q,
 			contextItem,
 			QJsonObject{

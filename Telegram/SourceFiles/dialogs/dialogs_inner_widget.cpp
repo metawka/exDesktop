@@ -8,7 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/style/style_core.h"
 #include "dialogs/dialogs_inner_widget.h"
 
-#include "extera/extera_streamer.h"
+#include "exd/exd_streamer.h"
 #include "api/api_chat_filters.h"
 #include "api/api_feed_events.h"
 #include "api/api_read_metrics.h"
@@ -1446,7 +1446,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					Ui::RowPainter::Paint(q, row, nullptr, context);
 					auto cached = CachedRow();
 					cached.badge = badge.emojiStatusRect();
-					cached.extera = badge.exteraStatusRect();
+					cached.exd = badge.exdStatusRect();
 					cached.preview = (view && view->hasAnimatedContent())
 						? view->lastPaintGeometry()
 						: QRect();
@@ -1458,8 +1458,8 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					if (!cached.badge.isEmpty()) {
 						q.fillRect(cached.badge, st::dialogsBg);
 					}
-					if (!cached.extera.isEmpty()) {
-						q.fillRect(cached.extera, st::dialogsBg);
+					if (!cached.exd.isEmpty()) {
+						q.fillRect(cached.exd, st::dialogsBg);
 					}
 					_cachedRows[cacheKey] = std::move(cached);
 				});
@@ -4036,8 +4036,8 @@ void InnerWidget::paintCachedRowOverlays(
 		return;
 	}
 	const auto streamer = row->history()
-		? Extera::Streamer::ForPeer(row->history()->peer)
-		: Extera::Streamer::ChatHide();
+		? Exd::Streamer::ForPeer(row->history()->peer)
+		: Exd::Streamer::ChatHide();
 	if (!context.narrow && !streamer.avatar) {
 		if (const auto videoUserpic = validateVideoUserpic(row)) {
 			const auto history = row->history();
@@ -4057,12 +4057,12 @@ void InnerWidget::paintCachedRowOverlays(
 		}
 	}
 	const auto streamerHidden = streamer.name;
-	if (!i->second.extera.isEmpty() && !streamerHidden) {
-		row->entry()->chatListPeerBadge().paintExteraStatusFrame(
+	if (!i->second.exd.isEmpty() && !streamerHidden) {
+		row->entry()->chatListPeerBadge().paintExdStatusFrame(
 			p,
 			context.now,
 			context.paused,
-			i->second.extera.topLeft());
+			i->second.exd.topLeft());
 	}
 	if (!i->second.badge.isEmpty() && !streamerHidden) {
 		row->entry()->chatListPeerBadge().paintEmojiStatusFrame(

@@ -25,7 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/rect.h"
 #include "window/window_session_controller.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 
 #include "styles/style_chat.h"
 
@@ -382,7 +382,7 @@ ClickHandlerPtr TranscribeButton::link() {
 		if (!item) {
 			return;
 		}
-		if (Extera::Plugins::InterceptClientEvent(u"transcribe"_q, item)) {
+		if (Exd::Plugins::InterceptClientEvent(u"transcribe"_q, item)) {
 			return;
 		}
 		auto &transcribes = session->api().transcribes();

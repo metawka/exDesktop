@@ -10,8 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "history/view/history_view_element.h"
 
-#include "extera/extera_config.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_config.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_chat_participants.h"
 #include "api/api_common.h"
@@ -407,11 +407,11 @@ void FieldAutocomplete::showFiltered(
 		bool addInlineBots) {
 	if (!query.isEmpty()) {
 		[[maybe_unused]] const auto ignored
-			= Extera::Plugins::InterceptClientEvent(
+			= Exd::Plugins::InterceptClientEvent(
 				u"mention_search"_q,
 				nullptr,
 				QJsonObject{
-					{ u"dialog_id"_q, double(Extera::Plugins::DialogId(peer)) },
+					{ u"dialog_id"_q, double(Exd::Plugins::DialogId(peer)) },
 					{ u"query"_q, query },
 				});
 	}
@@ -2173,7 +2173,7 @@ void InitFieldAutocomplete(
 		} else {
 			field->insertTag(text);
 		}
-		if (Extera::Bool(u"comma_after_mention"_q)) {
+		if (Exd::Bool(u"comma_after_mention"_q)) {
 			auto cursor = field->rawTextEdit()->textCursor();
 			const auto position = cursor.position();
 			const auto start = position - int(text.size()) - 1;

@@ -11,7 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/core_settings.h"
 #include "ui/painter.h"
 #include "ui/style/style_core.h"
-#include "extera/extera_full_player.h"
+#include "exd/exd_full_player.h"
 #include "data/data_document.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
@@ -559,7 +559,7 @@ void Widget::mouseReleaseEvent(QMouseEvent *e) {
 		}
 		if (_type == AudioMsgId::Type::Song
 				&& !_lastSongFromAnotherSession) {
-			Extera::FullPlayer::Show(_controller);
+			Exd::FullPlayer::Show(_controller);
 			return;
 		}
 		if ((_type == AudioMsgId::Type::Voice)

@@ -6,9 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_peer.h"
-#include "extera/extera_utils.h"
-#include "extera/extera_config.h"
-#include "extera/extera_streamer.h"
+#include "exd/exd_utils.h"
+#include "exd/exd_config.h"
+#include "exd/exd_streamer.h"
 
 #include "api/api_chat_participants.h"
 #include "api/api_sensitive_content.h"
@@ -312,8 +312,8 @@ void PeerData::updateNameDelayed(
 		const QString &newNameRaw,
 		const QString &newNameOrPhoneRaw,
 		const QString &newUsername) {
-	const auto newName = Extera::FilterZalgo(newNameRaw);
-	const auto newNameOrPhone = Extera::FilterZalgo(newNameOrPhoneRaw);
+	const auto newName = Exd::FilterZalgo(newNameRaw);
+	const auto newNameOrPhone = Exd::FilterZalgo(newNameOrPhoneRaw);
 	if (_name == newName && _nameVersion > 1) {
 		if (isUser()) {
 			if (asUser()->nameOrPhone == newNameOrPhone
@@ -452,9 +452,9 @@ void PeerData::paintUserpic(
 		return;
 	}
 	const auto size = context.size;
-	if ((isSelf() && Extera::Streamer::HideAvatar())
-		|| Extera::Streamer::HideAvatarOf(this)) {
-		const auto &logo = Extera::Streamer::Avatar();
+	if ((isSelf() && Exd::Streamer::HideAvatar())
+		|| Exd::Streamer::HideAvatarOf(this)) {
+		const auto &logo = Exd::Streamer::Avatar();
 		auto hq = PainterHighQualityEnabler(p);
 		auto path = QPainterPath();
 		const auto rect = QRectF(context.position, QSizeF(size, size));
@@ -1403,8 +1403,8 @@ ChannelData *PeerData::broadcastMonoforum() const {
 }
 
 const QString &PeerData::topBarNameText() const {
-	if (Extera::Streamer::HideNameOf(this)) {
-		return Extera::Streamer::PlaceholderName();
+	if (Exd::Streamer::HideNameOf(this)) {
+		return Exd::Streamer::PlaceholderName();
 	} else if (const auto to = migrateTo()) {
 		return to->topBarNameText();
 	} else if (const auto user = asUser()) {
@@ -1420,11 +1420,11 @@ int PeerData::nameVersion() const {
 }
 
 const QString &PeerData::name() const {
-	if (isSelf() && Extera::Streamer::HideName()) {
-		static const auto streamer = Extera::Streamer::Name();
+	if (isSelf() && Exd::Streamer::HideName()) {
+		static const auto streamer = Exd::Streamer::Name();
 		return streamer;
-	} else if (Extera::Streamer::HideNameOf(this)) {
-		return Extera::Streamer::PlaceholderName();
+	} else if (Exd::Streamer::HideNameOf(this)) {
+		return Exd::Streamer::PlaceholderName();
 	} else if (const auto to = migrateTo()) {
 		return to->name();
 	} else if (const auto broadcast = monoforumBroadcast()) {
@@ -1605,7 +1605,7 @@ void PeerData::setEmojiStatus(EmojiStatusId emojiStatusId, TimeId until) {
 }
 
 EmojiStatusId PeerData::emojiStatusId() const {
-	if (isSelf() && Extera::Streamer::HideProfile()) {
+	if (isSelf() && Exd::Streamer::HideProfile()) {
 		return EmojiStatusId();
 	}
 	return _emojiStatusId;
@@ -1834,7 +1834,7 @@ void PeerData::processTopics(const MTPVector<MTPForumTopic> &topics) {
 }
 
 bool PeerData::allowsForwarding() const {
-	return Extera::Bool(u"ayu_bypass_protection"_q) || allowsForwardingRaw();
+	return Exd::Bool(u"ayu_bypass_protection"_q) || allowsForwardingRaw();
 }
 
 bool PeerData::allowsForwardingRaw() const {

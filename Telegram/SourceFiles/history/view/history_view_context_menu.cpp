@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_context_menu.h"
-#include "extera/extera_menu.h"
+#include "exd/exd_menu.h"
 
 #include "api/api_attached_stickers.h"
 #include "api/api_editing.h"
@@ -123,7 +123,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 
 #include <QtGui/QGuiApplication>
 #include <QtGui/QClipboard>
@@ -609,7 +609,7 @@ bool AddForwardMessageAction(
 					: MessageIdsList{ 1, itemId }));
 		}
 	}, &st::menuIconForward);
-	Extera::AddMessageMenuActions(
+	Exd::AddMessageMenuActions(
 		menu,
 		item,
 		list->controller(),
@@ -1917,9 +1917,9 @@ void FillContextMenuItems(
 				result->addAction(tr::lng_context_copy_text(tr::now), [=] {
 					if (const auto item = owner->message(itemId)) {
 						if (!list->showCopyRestriction(item)) {
-							if (Extera::Plugins::HasUiHook(u"copy_text"_q)) {
+							if (Exd::Plugins::HasUiHook(u"copy_text"_q)) {
 								const auto original = HistoryItemText(item);
-								if (const auto replaced = Extera::Plugins::UiHookText(
+								if (const auto replaced = Exd::Plugins::UiHookText(
 										u"copy_text"_q,
 										item,
 										nullptr,

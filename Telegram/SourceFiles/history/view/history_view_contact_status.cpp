@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_contact_status.h"
 
-#include "extera/extera_streamer.h"
+#include "exd/exd_streamer.h"
 #include "api/api_blocked_peers.h"
 #include "apiwrap.h"
 #include "base/timer.h"
@@ -1103,7 +1103,7 @@ void ContactStatus::setupShareHandler(not_null<UserData*> user) {
 				tr::now,
 				lt_phone,
 				tr::marked(
-					Extera::Streamer::SelfPhoneText(Ui::FormatPhone(user->session().user()->phone()))),
+					Exd::Streamer::SelfPhoneText(Ui::FormatPhone(user->session().user()->phone()))),
 				lt_user,
 				tr::bold(user->name()),
 				tr::marked),

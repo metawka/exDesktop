@@ -23,7 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "data/data_user.h"
 #include "ui/chat/sponsored_message_bar.h"
 #include "ui/text/text_utilities.h" // tr::rich.
@@ -305,7 +305,7 @@ HistoryItem *SponsoredMessages::injectItem(
 
 bool SponsoredMessages::canHaveFor(not_null<History*> history) const {
 	if (_session->user()->isPremiumReal()
-		|| Extera::Bool(u"premium_no_ads"_q)) {
+		|| Exd::Bool(u"premium_no_ads"_q)) {
 		return false;
 	} else if (history->peer->isChannel()) {
 		return true;
@@ -317,7 +317,7 @@ bool SponsoredMessages::canHaveFor(not_null<History*> history) const {
 
 bool SponsoredMessages::canHaveFor(not_null<HistoryItem*> item) const {
 	return !_session->user()->isPremiumReal()
-		&& !Extera::Bool(u"premium_no_ads"_q)
+		&& !Exd::Bool(u"premium_no_ads"_q)
 		&& item->history()->peer->isBroadcast()
 		&& item->isRegular();
 }

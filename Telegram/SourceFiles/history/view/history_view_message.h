@@ -464,7 +464,7 @@ private:
 	[[nodiscard]] bool richPageInfoRow() const;
 	QRect countGeometry() const;
 	[[nodiscard]] Ui::BubbleRounding countMessageRounding() const;
-	[[nodiscard]] bool isExteraWidePost() const;
+	[[nodiscard]] bool isExdWidePost() const;
 	[[nodiscard]] Ui::BubbleRounding countBubbleRounding(
 		Ui::BubbleRounding messageRounding) const;
 	[[nodiscard]] Ui::BubbleRounding countBubbleRounding() const;

@@ -200,7 +200,7 @@ public:
 		const QVector<MTPMessage> &data);
 
 	void addOlderSlice(const QVector<MTPMessage> &slice);
-	[[nodiscard]] QVector<MTPMessage> exteraMergeDeleted(
+	[[nodiscard]] QVector<MTPMessage> exdMergeDeleted(
 		const QVector<MTPMessage> &slice,
 		MsgId lower,
 		MsgId upper,

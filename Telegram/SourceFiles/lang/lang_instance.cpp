@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "lang/lang_instance.h"
 
-#include "extera/extera_lang.h"
+#include "exd/exd_lang.h"
 
 #include "core/application.h"
 #include "storage/serialize_common.h"
@@ -786,12 +786,11 @@ void Instance::applyValue(const QByteArray &key, const QByteArray &value) {
 
 void Instance::updatePluralRules() {
 	if (LanguageIdOrDefault(_id).startsWith(u"ru"_q)) {
-		Extera::ApplyRussian([&](
+		Exd::ApplyRussian([&](
 				const QByteArray &key,
 				const QByteArray &value) {
 			if (!_nonDefaultValues.contains(key)
-				|| key.startsWith("lng_exd_")
-				|| key.startsWith("lng_extera_")) {
+				|| key.startsWith("lng_exd_")) {
 				applyValue(key, value);
 			}
 		});

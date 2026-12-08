@@ -47,6 +47,6 @@ bool mediaDownloadable(const Data::Media *media) {
 
 bool exdIsDeleted(not_null<const HistoryItem*> item) {
 	const auto history = item->history();
-	const auto &deleted = history->owner().exteraDeletedFor(history->peer->id);
+	const auto &deleted = history->owner().exdDeletedFor(history->peer->id);
 	return deleted.find(item->id) != deleted.end();
 }

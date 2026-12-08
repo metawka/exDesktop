@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/gifs_list_widget.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "api/api_toggling_media.h" // Api::ToggleSavedGif
 #include "base/qt/qt_key_modifiers.h"
@@ -901,7 +901,7 @@ void GifsListWidget::searchForGifs(const QString &query) {
 	}
 
 	if (!_searchBot && !_searchBotRequestId) {
-		const auto custom = Extera::String(u"gif_bot"_q).trimmed().remove('@');
+		const auto custom = Exd::String(u"gif_bot"_q).trimmed().remove('@');
 		const auto username = custom.isEmpty()
 			? session().serverConfig().gifSearchUsername
 			: custom;

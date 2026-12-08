@@ -1,11 +1,11 @@
 group material;
-exteraPluginCardMargin: margins(10px, 0px, 10px, 8px);
-exteraPluginCardRadius: 18px;
-exteraCardRadius: 18px;
-exteraCategoryGridPadding: margins(10px, 10px, 10px, 0px);
-exteraCategoryCardSkip: 2px;
-exteraCategoryCardRadius: 18px;
-exteraCategoryTileRadius: 12px;
+exdPluginCardMargin: margins(10px, 0px, 10px, 8px);
+exdPluginCardRadius: 18px;
+exdCardRadius: 18px;
+exdCategoryGridPadding: margins(10px, 10px, 10px, 0px);
+exdCategoryCardSkip: 2px;
+exdCategoryCardRadius: 18px;
+exdCategoryTileRadius: 12px;
 sessionListItem: PeerListItem(defaultPeerListItem) {
 	button: OutlineButton(defaultPeerListButton) {
 		font: normalFont;

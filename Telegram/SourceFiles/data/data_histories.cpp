@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_histories.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
@@ -808,8 +808,8 @@ void Histories::sendReadRequest(not_null<History*> history, State &state) {
 	const auto tillId = state.sentReadTill = base::take(state.willReadTill);
 	state.willReadWhen = 0;
 	state.sentReadDone = false;
-	if (Extera::GhostRead()
-		&& !Extera::ConsumeGhostRead(history->peer->id.value)) {
+	if (Exd::GhostRead()
+		&& !Exd::ConsumeGhostRead(history->peer->id.value)) {
 		state.sentReadDone = true;
 		state.sentReadTill = 0;
 		history->owner().exdRememberGhostRead(history->peer->id, tillId);
@@ -1084,15 +1084,15 @@ void Histories::deleteMessages(const MessageIdsList &ids, bool revoke) {
 				_owner->session().ephemeralMessages().deleteMessage(item);
 				continue;
 			}
-			if (_owner->exteraIsDeleted(itemId)) {
-				_owner->exteraTakeKeep(itemId);
+			if (_owner->exdIsDeleted(itemId)) {
+				_owner->exdTakeKeep(itemId);
 				exdForget.push_back(itemId);
 				remove.push_back(item);
 				continue;
 			}
-			if (_owner->exteraTakeKeep(itemId) && item->isRegular()) {
+			if (_owner->exdTakeKeep(itemId) && item->isRegular()) {
 				idsByPeer[history].push_back(MTP_int(itemId.msg));
-				_owner->exteraMarkDeleted(itemId);
+				_owner->exdMarkDeleted(itemId);
 				_owner->requestItemViewRefresh(item);
 				continue;
 			}

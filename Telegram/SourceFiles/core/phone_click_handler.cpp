@@ -26,7 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_calls.h"
 #include "styles/style_chat.h" // popupMenuExpandedSeparator.
 #include "styles/style_menu_icons.h"
-#include "extera/extera_utils.h"
+#include "exd/exd_utils.h"
 
 namespace {
 
@@ -109,7 +109,7 @@ ResolvePhoneAction::ResolvePhoneAction(
 	const auto owner = &controller->session().data();
 
 	if (_byId) {
-		resolveById(Extera::NormalizePeerId(phone));
+		resolveById(Exd::NormalizePeerId(phone));
 	} else if (const auto peer = owner->userByPhone(formattedPhone)) {
 		_peer = peer;
 		_loaded.force_assign(true);
@@ -462,7 +462,7 @@ void PhoneClickHandler::onClick(ClickContext context) const {
 	}();
 #endif
 
-	const auto idText = Extera::NormalizePeerId(phone);
+	const auto idText = Exd::NormalizePeerId(phone);
 	auto idOk = false;
 	const auto bareId = idText.toULongLong(&idOk);
 	const auto byId = idOk

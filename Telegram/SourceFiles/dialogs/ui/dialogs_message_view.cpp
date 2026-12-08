@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/ui/dialogs_message_view.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "data/data_chat.h"
 #include "data/data_channel.h"
 #include "core/ui_integration.h"
@@ -164,7 +164,7 @@ void MessageView::prepare(
 		Fn<void()> customEmojiRepaint,
 		ToPreviewOptions options) {
 	_miniSender = nullptr;
-	if (Extera::Bool(u"sender_mini_avatars"_q)) {
+	if (Exd::Bool(u"sender_mini_avatars"_q)) {
 		const auto peer = item->history()->peer;
 		if (peer->isChat() || peer->isMegagroup()) {
 			if (const auto from = item->from(); from && from != peer) {

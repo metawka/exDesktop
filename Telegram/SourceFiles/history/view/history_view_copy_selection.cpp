@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_copy_selection.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "base/qt_signal_producer.h"
 #include "base/weak_ptr.h"

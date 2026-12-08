@@ -115,103 +115,104 @@ settingsUpdate: SettingsButton(infoMainButton, settingsButtonNoIcon) {
 settingsUpdateStatePosition: point(22px, 29px);
 
 settingsIconInterfaceScale: icon {{ "settings/interface_scale", menuIconColor }};
-exteraIconLogo: icon {{ "extera/logo", menuIconColor }};
-exteraIconGeneral: icon {{ "extera/media", menuIconColor }};
-exteraIconAppearance: icon {{ "extera/theme", menuIconColor }};
-exteraIconChats: icon {{ "extera/discussion", menuIconColor }};
-exteraIconPlugins: icon {{ "extera/plugins", menuIconColor }};
-exteraIconOpenCode: icon {{ "extera/open_code-24x24", menuIconColor }};
-exteraIconMore: icon {{ "title_menu_dots", menuIconColor }};
-exteraIconToBeginning: icon {{ "extera/to_beginning-24x24", menuIconColor }};
-exteraIconOther: icon {{ "extera/fave", menuIconColor }};
-exteraIconChannel: icon {{ "extera/channel", menuIconColor }};
-exteraIconForum: icon {{ "extera/groups", menuIconColor }};
-exteraIconTranslate: icon {{ "extera/translate", menuIconColor }};
-exteraIconWebsite: icon {{ "extera/language", menuIconColor }};
-exteraIconExport: icon {{ "extera/settings", menuIconColor }};
-exteraIconImport: icon {{ "extera/archive", menuIconColor }};
-exteraIconReset: icon {{ "extera/reset", menuIconColor }};
-exteraIconDeveloper: icon {{ "menu/profile", menuIconColor }};
-exteraCardMargin: margins(12px, 0px, 12px, 0px);
-exteraCardPadding: margins(0px, 8px, 0px, 8px);
-exteraCardRadius: 10px;
-exteraCardGap: 12px;
-exteraTitleAddPadding: margins(12px, 6px, 0px, 0px);
-exteraAboutPadding: margins(34px, 8px, 34px, 6px);
-exteraAbout: FlatLabel(defaultFlatLabel) {
+exdIconLogo: icon {{ "exd/logo", menuIconColor }};
+exdIconGeneral: icon {{ "exd/media", menuIconColor }};
+exdIconAppearance: icon {{ "exd/theme", menuIconColor }};
+exdIconChats: icon {{ "exd/discussion", menuIconColor }};
+exdIconPlugins: icon {{ "exd/plugins", menuIconColor }};
+exdIconOpenCode: icon {{ "exd/open_code-24x24", menuIconColor }};
+exdIconMore: icon {{ "title_menu_dots", menuIconColor }};
+exdIconToBeginning: icon {{ "exd/to_beginning-24x24", menuIconColor }};
+exdIconOther: icon {{ "exd/fave", menuIconColor }};
+exdIconChannel: icon {{ "exd/channel", menuIconColor }};
+exdIconForum: icon {{ "exd/groups", menuIconColor }};
+exdIconTranslate: icon {{ "exd/translate", menuIconColor }};
+exdIconWebsite: icon {{ "exd/language", menuIconColor }};
+exdIconExport: icon {{ "exd/settings", menuIconColor }};
+exdIconImport: icon {{ "exd/archive", menuIconColor }};
+exdIconReset: icon {{ "exd/reset", menuIconColor }};
+exdIconDeveloper: icon {{ "menu/profile", menuIconColor }};
+exdCardMargin: margins(12px, 0px, 12px, 0px);
+exdCardPadding: margins(0px, 8px, 0px, 8px);
+exdCardRadius: 10px;
+exdCardGap: 12px;
+exdTitleAddPadding: margins(12px, 6px, 0px, 0px);
+exdAboutPadding: margins(34px, 8px, 34px, 6px);
+exdAbout: FlatLabel(defaultFlatLabel) {
 	minWidth: 64px;
 	textFg: windowSubTextFg;
 	style: TextStyle(defaultTextStyle) {
 		font: font(12px);
 	}
 }
-exteraButtonWithSubtitle: SettingsButton(settingsButtonNoIcon) {
+exdButtonWithSubtitle: SettingsButton(settingsButtonNoIcon) {
 	padding: margins(22px, 8px, 22px, 28px);
 }
-exteraButtonWithSubtitleIcon: SettingsButton(settingsButton) {
+exdButtonWithSubtitleIcon: SettingsButton(settingsButton) {
 	padding: margins(60px, 8px, 22px, 28px);
 }
-exteraButtonWithLongSubtitle: SettingsButton(settingsButtonNoIcon) {
+exdButtonWithLongSubtitle: SettingsButton(settingsButtonNoIcon) {
 	padding: margins(22px, 8px, 22px, 44px);
 }
-exteraSubtitle: FlatLabel(defaultFlatLabel) {
+exdSubtitle: FlatLabel(defaultFlatLabel) {
 	minWidth: 64px;
 	textFg: windowSubTextFg;
 	style: TextStyle(defaultTextStyle) {
 		font: font(12px);
 	}
 }
-exteraSubtitleSkip: 1px;
-exteraPreviewPadding: margins(16px, 8px, 16px, 8px);
-exteraPreviewAvatarHeight: 72px;
-exteraPreviewStickerHeight: 150px;
-exteraPreviewAvatar: 46px;
-exteraPreviewLine: 10px;
-exteraPreviewSkip: 14px;
-exteraPreviewBubble: 40px;
-exteraPluginMetaPadding: margins(22px, 0px, 22px, 4px);
-exteraPluginDescriptionPadding: margins(22px, 4px, 22px, 6px);
-exteraTrustedLabel: FlatLabel(defaultFlatLabel) {
+exdSubtitleSkip: 1px;
+exdPreviewPadding: margins(16px, 8px, 16px, 8px);
+exdPreviewAvatarHeight: 72px;
+exdPreviewStickerHeight: 150px;
+exdPreviewAvatar: 46px;
+exdPreviewLine: 10px;
+exdPreviewSkip: 14px;
+exdPreviewBubble: 40px;
+exdPreviewBubblesHeight: 112px;
+exdPluginMetaPadding: margins(22px, 0px, 22px, 4px);
+exdPluginDescriptionPadding: margins(22px, 4px, 22px, 6px);
+exdTrustedLabel: FlatLabel(defaultFlatLabel) {
 	textFg: windowActiveTextFg;
 }
-exteraUnknownLabel: FlatLabel(defaultFlatLabel) {
+exdUnknownLabel: FlatLabel(defaultFlatLabel) {
 	textFg: attentionButtonFg;
 }
-exteraAppIconCell: 62px;
-exteraAppIconPadding: 6px;
-exteraWelcomePointPadding: margins(22px, 4px, 22px, 4px);
-exteraWelcomeBadge: FlatLabel(defaultFlatLabel) {
+exdAppIconCell: 62px;
+exdAppIconPadding: 6px;
+exdWelcomePointPadding: margins(22px, 4px, 22px, 4px);
+exdWelcomeBadge: FlatLabel(defaultFlatLabel) {
 	textFg: attentionButtonFg;
 	style: TextStyle(defaultTextStyle) {
 		font: font(13px semibold);
 	}
 }
-exteraPluginCardMargin: margins(12px, 0px, 12px, 10px);
-exteraPluginCardSkip: 6px;
-exteraPluginSubtextPadding: margins(22px, 0px, 22px, 8px);
-exteraAiAuthorPadding: margins(22px, 10px, 22px, 2px);
-exteraAiMessagePadding: margins(22px, 0px, 22px, 6px);
-exteraFeedMediaPadding: margins(22px, 4px, 22px, 6px);
-exteraFeedMediaMaxHeight: 260px;
-exteraFeedMediaRadius: 12px;
-exteraPluginIcon: 42px;
-exteraPluginIconSkip: 14px;
-exteraHeaderLogoSize: 72px;
-exteraHeaderLogoPadding: margins(0px, 12px, 0px, 0px);
-exteraHeaderTitle: FlatLabel(defaultFlatLabel) {
+exdPluginCardMargin: margins(12px, 0px, 12px, 10px);
+exdPluginCardSkip: 6px;
+exdPluginSubtextPadding: margins(22px, 0px, 22px, 8px);
+exdAiAuthorPadding: margins(22px, 10px, 22px, 2px);
+exdAiMessagePadding: margins(22px, 0px, 22px, 6px);
+exdFeedMediaPadding: margins(22px, 4px, 22px, 6px);
+exdFeedMediaMaxHeight: 260px;
+exdFeedMediaRadius: 12px;
+exdPluginIcon: 42px;
+exdPluginIconSkip: 14px;
+exdHeaderLogoSize: 72px;
+exdHeaderLogoPadding: margins(0px, 12px, 0px, 0px);
+exdHeaderTitle: FlatLabel(defaultFlatLabel) {
 	style: TextStyle(defaultTextStyle) {
 		font: font(20px semibold);
 	}
 	textFg: windowBoldFg;
 }
-exteraHeaderTitlePadding: margins(0px, 10px, 0px, 0px);
-exteraHeaderVersion: FlatLabel(defaultFlatLabel) {
+exdHeaderTitlePadding: margins(0px, 10px, 0px, 0px);
+exdHeaderVersion: FlatLabel(defaultFlatLabel) {
 	style: TextStyle(defaultTextStyle) {
 		font: font(14px);
 	}
 	textFg: windowSubTextFg;
 }
-exteraHeaderVersionPadding: margins(0px, 2px, 0px, 6px);
+exdHeaderVersionPadding: margins(0px, 2px, 0px, 6px);
 
 settingsPremiumIconDouble: icon {{ "settings/premium/double", settingsIconFg }};
 settingsPremiumIconTags: icon {{ "settings/premium/tags", settingsIconFg }};
@@ -908,7 +909,7 @@ logoutIconContactSupport: icon {{ "logout/contact_support-24x24", menuIconColor 
 
 settingsToastStarIcon: icon {{ "toast/star", toastFg }};
 
-exteraInstallWidth: 600px;
+exdInstallWidth: 600px;
 exdInstallLeftWidth: 210px;
 exdInstallRightTop: 28px;
 exdInstallColumnsPadding: margins(0px, 0px, 8px, 0px);
@@ -981,18 +982,18 @@ exdUpdateProgressMargin: margins(10px, 0px, 10px, 10px);
 exdUpdateProgressHeight: 4px;
 exdUpdateBetaAboutPadding: margins(22px, 0px, 22px, 8px);
 exdUpdateButtonsPadding: margins(10px, 8px, 10px, 16px);
-exteraInstallBox: Box(defaultBox) {
+exdInstallBox: Box(defaultBox) {
 	buttonPadding: margins(0px, 0px, 0px, 0px);
 	buttonHeight: 0px;
 }
-exteraInstallIconDuration: 240;
-exteraInstallBadgeGlyph: 16px;
-exteraInstallIcon: 96px;
-exteraInstallIconRadius: 24px;
-exteraInstallIconPadding: margins(22px, 28px, 22px, 0px);
-exteraInstallBadge: 32px;
-exteraInstallBadgeStroke: 3px;
-exteraInstallName: FlatLabel(defaultFlatLabel) {
+exdInstallIconDuration: 240;
+exdInstallBadgeGlyph: 16px;
+exdInstallIcon: 96px;
+exdInstallIconRadius: 24px;
+exdInstallIconPadding: margins(22px, 28px, 22px, 0px);
+exdInstallBadge: 32px;
+exdInstallBadgeStroke: 3px;
+exdInstallName: FlatLabel(defaultFlatLabel) {
 	align: align(top);
 	minWidth: 320px;
 	textFg: windowBoldFg;
@@ -1000,8 +1001,8 @@ exteraInstallName: FlatLabel(defaultFlatLabel) {
 		font: font(22px semibold);
 	}
 }
-exteraInstallNamePadding: margins(22px, 12px, 22px, 0px);
-exteraBlockedTitle: FlatLabel(defaultFlatLabel) {
+exdInstallNamePadding: margins(22px, 12px, 22px, 0px);
+exdBlockedTitle: FlatLabel(defaultFlatLabel) {
 	align: align(top);
 	minWidth: 320px;
 	textFg: attentionButtonFg;
@@ -1009,12 +1010,12 @@ exteraBlockedTitle: FlatLabel(defaultFlatLabel) {
 		font: font(15px semibold);
 	}
 }
-exteraBlockedText: FlatLabel(defaultFlatLabel) {
+exdBlockedText: FlatLabel(defaultFlatLabel) {
 	align: align(top);
 	minWidth: 320px;
 	textFg: windowSubTextFg;
 }
-exteraInstallVersion: FlatLabel(defaultFlatLabel) {
+exdInstallVersion: FlatLabel(defaultFlatLabel) {
 	align: align(top);
 	minWidth: 320px;
 	textFg: windowSubTextFg;
@@ -1022,51 +1023,51 @@ exteraInstallVersion: FlatLabel(defaultFlatLabel) {
 		font: font(14px);
 	}
 }
-exteraInstallVersionPadding: margins(22px, 6px, 22px, 0px);
-exteraInstallShield: icon {{ "menu/exd_warning-20x20", windowFg }};
-exteraInstallPuzzle: icon {{ "menu/exd_puzzle-20x20", windowFg }};
-exteraInstallTranslate: icon {{ "menu/translate", windowFg }};
-exteraInstallPillFont: font(14px semibold);
-exteraInstallPillHeight: 32px;
-exteraInstallPillPadding: margins(10px, 0px, 14px, 0px);
-exteraInstallPillSkip: 6px;
-exteraInstallPillMargin: margins(22px, 14px, 22px, 0px);
-exteraInstallCardMargin: margins(16px, 16px, 16px, 0px);
-exteraInstallCardPadding: margins(16px, 12px, 16px, 14px);
-exteraInstallCardRadius: 16px;
-exteraInstallDescription: FlatLabel(defaultFlatLabel) {
+exdInstallVersionPadding: margins(22px, 6px, 22px, 0px);
+exdInstallShield: icon {{ "menu/exd_warning-20x20", windowFg }};
+exdInstallPuzzle: icon {{ "menu/exd_puzzle-20x20", windowFg }};
+exdInstallTranslate: icon {{ "menu/translate", windowFg }};
+exdInstallPillFont: font(14px semibold);
+exdInstallPillHeight: 32px;
+exdInstallPillPadding: margins(10px, 0px, 14px, 0px);
+exdInstallPillSkip: 6px;
+exdInstallPillMargin: margins(22px, 14px, 22px, 0px);
+exdInstallCardMargin: margins(16px, 16px, 16px, 0px);
+exdInstallCardPadding: margins(16px, 12px, 16px, 14px);
+exdInstallCardRadius: 16px;
+exdInstallDescription: FlatLabel(defaultFlatLabel) {
 	minWidth: 200px;
 	style: TextStyle(defaultTextStyle) {
 		font: font(14px);
 	}
 }
-exteraInstallButton: RoundButton(defaultActiveButton) {
+exdInstallButton: RoundButton(defaultActiveButton) {
 	height: 46px;
 	textTop: 14px;
 	radius: 23px;
 	style: semiboldTextStyle;
 }
-exteraInstallButtonMargin: margins(16px, 18px, 16px, 0px);
-exteraInstallCancel: RoundButton(defaultLightButton) {
+exdInstallButtonMargin: margins(16px, 18px, 16px, 0px);
+exdInstallCancel: RoundButton(defaultLightButton) {
 	height: 46px;
 	textTop: 14px;
 	radius: 23px;
 	style: semiboldTextStyle;
 }
-exteraInstallCancelMargin: margins(16px, 8px, 16px, 16px);
-exteraPermPrimary: RoundButton(exteraInstallButton) {
+exdInstallCancelMargin: margins(16px, 8px, 16px, 16px);
+exdPermPrimary: RoundButton(exdInstallButton) {
 	textFg: windowBg;
 	textFgOver: windowBg;
 	textBg: windowActiveTextFg;
 	textBgOver: windowActiveTextFg;
 }
-exteraPermSecondary: RoundButton(exteraInstallCancel) {
+exdPermSecondary: RoundButton(exdInstallCancel) {
 	textFg: windowFg;
 	textFgOver: windowFg;
 	textBg: windowBgOver;
 	textBgOver: windowBgRipple;
 }
-exteraPermButtonsGap: 8px;
+exdPermButtonsGap: 8px;
 menuIconExdPuzzle: icon {{ "menu/exd_puzzle", menuIconColor }};
 menuIconExdShield: icon {{ "menu/exd_shield_ok", menuIconColor }};
 menuIconExdCode: icon {{ "menu/exd_code", menuIconColor }};
@@ -1074,102 +1075,102 @@ menuIconExdAi: icon {{ "menu/exd_ai", menuIconColor }};
 menuIconExdWarning: icon {{ "menu/exd_warning", menuIconColor }};
 menuIconExdTune: icon {{ "menu/exd_tune", menuIconColor }};
 menuIconExdDisable: icon {{ "menu/disable", menuIconColor }};
-exteraDescriptionLines: 5;
-exteraDescriptionMore: margins(16px, 0px, 16px, 12px);
-exteraTopActionSize: 36px;
-exteraTopActionsMargin: margins(0px, 14px, 16px, 0px);
-exteraTopActionTranslate: icon {{ "menu/translate", windowSubTextFg }};
-exteraTopActionCode: icon {{ "menu/exd_code", windowSubTextFg }};
-exteraTopActionReport: icon {{ "menu/report", windowSubTextFg }};
-exteraThreatTile: 44px;
-exteraThreatTileRadius: 12px;
-exteraThreatRowPadding: margins(14px, 12px, 14px, 12px);
-exteraThreatTextSkip: 14px;
-exteraThreatChipHeight: 34px;
-exteraThreatChipRadius: 10px;
-exteraThreatChipPadding: margins(10px, 0px, 12px, 0px);
-exteraThreatChipSkip: 6px;
-exteraThreatChipsGap: 8px;
-exteraThreatChipsPadding: margins(14px, 0px, 14px, 14px);
-exteraThreatChipFont: font(13px semibold);
-exteraThreatCodeMargin: margins(14px, 0px, 14px, 14px);
-exteraThreatCodePadding: margins(12px, 10px, 12px, 10px);
-exteraThreatCodeLineSkip: 4px;
-exteraThreatCodeNumber: 34px;
-exteraThreatTitle: FlatLabel(defaultFlatLabel) {
+exdDescriptionLines: 5;
+exdDescriptionMore: margins(16px, 0px, 16px, 12px);
+exdTopActionSize: 36px;
+exdTopActionsMargin: margins(0px, 14px, 16px, 0px);
+exdTopActionTranslate: icon {{ "menu/translate", windowSubTextFg }};
+exdTopActionCode: icon {{ "menu/exd_code", windowSubTextFg }};
+exdTopActionReport: icon {{ "menu/report", windowSubTextFg }};
+exdThreatTile: 44px;
+exdThreatTileRadius: 12px;
+exdThreatRowPadding: margins(14px, 12px, 14px, 12px);
+exdThreatTextSkip: 14px;
+exdThreatChipHeight: 34px;
+exdThreatChipRadius: 10px;
+exdThreatChipPadding: margins(10px, 0px, 12px, 0px);
+exdThreatChipSkip: 6px;
+exdThreatChipsGap: 8px;
+exdThreatChipsPadding: margins(14px, 0px, 14px, 14px);
+exdThreatChipFont: font(13px semibold);
+exdThreatCodeMargin: margins(14px, 0px, 14px, 14px);
+exdThreatCodePadding: margins(12px, 10px, 12px, 10px);
+exdThreatCodeLineSkip: 4px;
+exdThreatCodeNumber: 34px;
+exdThreatTitle: FlatLabel(defaultFlatLabel) {
 	minWidth: 60px;
 	textFg: windowBoldFg;
 	style: TextStyle(defaultTextStyle) {
 		font: font(15px semibold);
 	}
 }
-exteraThreatAbout: FlatLabel(defaultFlatLabel) {
+exdThreatAbout: FlatLabel(defaultFlatLabel) {
 	minWidth: 60px;
 	textFg: windowSubTextFg;
 	style: TextStyle(defaultTextStyle) {
 		font: font(13px);
 	}
 }
-exteraThreatSectionTitle: FlatLabel(defaultFlatLabel) {
+exdThreatSectionTitle: FlatLabel(defaultFlatLabel) {
 	textFg: windowBoldFg;
 	style: TextStyle(defaultTextStyle) {
 		font: font(15px semibold);
 	}
 }
-exteraThreatSectionPadding: margins(22px, 16px, 22px, 8px);
-exteraThreatAlert: icon {{ "menu/exd_alert-24x24", windowFg }};
-exteraThreatOk: icon {{ "menu/exd_shield_ok-24x24", windowFg }};
-exteraGuardLevelIcon: icon {{ "menu/exd_shield_ok-40x40", windowFg }};
-exteraIconsNoMd3StdFolder: icon {{ "menu/show_in_folder", windowFg }};
-exteraIconsNoMd3StdChats: icon {{ "menu/chats", windowFg }};
-exteraIconsNoMd3StdSend: icon {{ "menu/send", windowFg }};
-exteraIconsNoMd3MgFolder: icon {{ "mg/menu/show_in_folder", windowFg }};
-exteraIconsNoMd3MgChats: icon {{ "mg/menu/chats", windowFg }};
-exteraIconsNoMd3MgSend: icon {{ "mg/menu/send", windowFg }};
-exteraIconsCardHeight: 72px;
-exteraGuardLevelCircle: 72px;
-exteraThreatCode: icon {{ "menu/exd_code-24x24", windowFg }};
-exteraThreatGlobe: icon {{ "menu/exd_globe-24x24", windowFg }};
-exteraThreatFile: icon {{ "menu/exd_file-24x24", windowFg }};
-exteraThreatChat: icon {{ "menu/exd_chat-24x24", windowFg }};
-exteraThreatLink: icon {{ "menu/exd_link-24x24", windowFg }};
-exteraThreatTune: icon {{ "menu/exd_tune-24x24", windowFg }};
-exteraChipCode: icon {{ "menu/exd_code-18x18", windowFg }};
-exteraChipGlobe: icon {{ "menu/exd_globe-18x18", windowFg }};
-exteraChipFile: icon {{ "menu/exd_file-18x18", windowFg }};
-exteraChipChat: icon {{ "menu/exd_chat-18x18", windowFg }};
-exteraChipLink: icon {{ "menu/exd_link-18x18", windowFg }};
-exteraChipTune: icon {{ "menu/exd_tune-18x18", windowFg }};
-exteraThreatChevron: icon {{ "intro_country_dropdown", windowSubTextFg }};
+exdThreatSectionPadding: margins(22px, 16px, 22px, 8px);
+exdThreatAlert: icon {{ "menu/exd_alert-24x24", windowFg }};
+exdThreatOk: icon {{ "menu/exd_shield_ok-24x24", windowFg }};
+exdGuardLevelIcon: icon {{ "menu/exd_shield_ok-40x40", windowFg }};
+exdIconsNoMd3StdFolder: icon {{ "menu/show_in_folder", windowFg }};
+exdIconsNoMd3StdChats: icon {{ "menu/chats", windowFg }};
+exdIconsNoMd3StdSend: icon {{ "menu/send", windowFg }};
+exdIconsNoMd3MgFolder: icon {{ "mg/menu/show_in_folder", windowFg }};
+exdIconsNoMd3MgChats: icon {{ "mg/menu/chats", windowFg }};
+exdIconsNoMd3MgSend: icon {{ "mg/menu/send", windowFg }};
+exdIconsCardHeight: 72px;
+exdGuardLevelCircle: 72px;
+exdThreatCode: icon {{ "menu/exd_code-24x24", windowFg }};
+exdThreatGlobe: icon {{ "menu/exd_globe-24x24", windowFg }};
+exdThreatFile: icon {{ "menu/exd_file-24x24", windowFg }};
+exdThreatChat: icon {{ "menu/exd_chat-24x24", windowFg }};
+exdThreatLink: icon {{ "menu/exd_link-24x24", windowFg }};
+exdThreatTune: icon {{ "menu/exd_tune-24x24", windowFg }};
+exdChipCode: icon {{ "menu/exd_code-18x18", windowFg }};
+exdChipGlobe: icon {{ "menu/exd_globe-18x18", windowFg }};
+exdChipFile: icon {{ "menu/exd_file-18x18", windowFg }};
+exdChipChat: icon {{ "menu/exd_chat-18x18", windowFg }};
+exdChipLink: icon {{ "menu/exd_link-18x18", windowFg }};
+exdChipTune: icon {{ "menu/exd_tune-18x18", windowFg }};
+exdThreatChevron: icon {{ "intro_country_dropdown", windowSubTextFg }};
 
-exteraEditedIconEmoji: IconEmoji {
-	icon: icon {{ "extera/msg_edited-11x11", windowFg }};
+exdEditedIconEmoji: IconEmoji {
+	icon: icon {{ "exd/msg_edited-11x11", windowFg }};
 	padding: margins(0px, 3px, 3px, 0px);
 }
-exteraDeletedIconEmoji: IconEmoji {
-	icon: icon {{ "extera/msg_deleted-11x11", windowFg }};
+exdDeletedIconEmoji: IconEmoji {
+	icon: icon {{ "exd/msg_deleted-11x11", windowFg }};
 	padding: margins(0px, 3px, 3px, 0px);
 }
-exteraDeletedCrossIconEmoji: IconEmoji {
-	icon: icon {{ "extera/msg_deleted_cross-11x11", windowFg }};
+exdDeletedCrossIconEmoji: IconEmoji {
+	icon: icon {{ "exd/msg_deleted_cross-11x11", windowFg }};
 	padding: margins(0px, 3px, 3px, 0px);
 }
-exteraDeletedEyeIconEmoji: IconEmoji {
-	icon: icon {{ "extera/msg_deleted_eye-11x11", windowFg }};
+exdDeletedEyeIconEmoji: IconEmoji {
+	icon: icon {{ "exd/msg_deleted_eye-11x11", windowFg }};
 	padding: margins(0px, 3px, 3px, 0px);
 }
-exteraForwardsIconEmoji: IconEmoji {
-	icon: icon {{ "extera/msg_forwards-13x13", windowFg }};
+exdForwardsIconEmoji: IconEmoji {
+	icon: icon {{ "exd/msg_forwards-13x13", windowFg }};
 	padding: margins(0px, 2px, 3px, 0px);
 }
-exteraStreamerBar: 10px;
-exteraStreamerPreviewHeight: 300px;
-exteraStreamerRadius: 14px;
-exteraStreamerPadding: 14px;
-exteraStreamerPhoto: 42px;
-exteraStreamerLineSkip: 6px;
-exteraPluginCardRadius: 16px;
-exteraPluginAction: IconButton(defaultIconButton) {
+exdStreamerBar: 10px;
+exdStreamerPreviewHeight: 300px;
+exdStreamerRadius: 14px;
+exdStreamerPadding: 14px;
+exdStreamerPhoto: 42px;
+exdStreamerLineSkip: 6px;
+exdPluginCardRadius: 16px;
+exdPluginAction: IconButton(defaultIconButton) {
 	width: 44px;
 	height: 44px;
 	icon: icon {{ "menu/share", menuIconColor }};
@@ -1178,18 +1179,18 @@ exteraPluginAction: IconButton(defaultIconButton) {
 	rippleAreaSize: 36px;
 	ripple: defaultRippleAnimationBgOver;
 }
-exteraPluginActionsPadding: margins(10px, 2px, 10px, 4px);
-exteraPluginCodeWidth: 560px;
-exteraPluginCode: FlatLabel(defaultFlatLabel) {
+exdPluginActionsPadding: margins(10px, 2px, 10px, 4px);
+exdPluginCodeWidth: 560px;
+exdPluginCode: FlatLabel(defaultFlatLabel) {
 	minWidth: 500px;
 	style: TextStyle(defaultTextStyle) {
 		font: font(12px);
 	}
 }
-exteraAppIconBoxWidth: 400px;
-exteraAppIconPreview: 112px;
-exteraAppIconPreviewPadding: margins(22px, 26px, 22px, 0px);
-exteraAppIconAuthor: FlatLabel(defaultFlatLabel) {
+exdAppIconBoxWidth: 400px;
+exdAppIconPreview: 112px;
+exdAppIconPreviewPadding: margins(22px, 26px, 22px, 0px);
+exdAppIconAuthor: FlatLabel(defaultFlatLabel) {
 	align: align(top);
 	minWidth: 320px;
 	textFg: windowSubTextFg;
@@ -1197,37 +1198,37 @@ exteraAppIconAuthor: FlatLabel(defaultFlatLabel) {
 		font: font(14px);
 	}
 }
-exteraAppIconGridPadding: margins(12px, 20px, 12px, 0px);
-exteraAppIconCellWidth: 88px;
-exteraAppIconCellHeight: 98px;
-exteraAppIconSize: 60px;
-exteraAppIconCaptionSkip: 6px;
-exteraAppIconCaptionFont: font(12px);
-exteraAiHeaderTitlePadding: margins(22px, 18px, 22px, 0px);
-exteraAiHeaderAboutPadding: margins(22px, 6px, 22px, 4px);
-exteraPluginNameButton: SettingsButton(settingsButtonNoIcon) {
+exdAppIconGridPadding: margins(12px, 20px, 12px, 0px);
+exdAppIconCellWidth: 88px;
+exdAppIconCellHeight: 98px;
+exdAppIconSize: 60px;
+exdAppIconCaptionSkip: 6px;
+exdAppIconCaptionFont: font(12px);
+exdAiHeaderTitlePadding: margins(22px, 18px, 22px, 0px);
+exdAiHeaderAboutPadding: margins(22px, 6px, 22px, 4px);
+exdPluginNameButton: SettingsButton(settingsButtonNoIcon) {
 	textBg: transparent;
 	textBgOver: transparent;
 	ripple: emptyRippleAnimation;
 }
-exteraStreamerDateSkip: 64px;
-exteraStreamerToggleSkip: 14px;
-exteraStreamerSplit: 26px;
+exdStreamerDateSkip: 64px;
+exdStreamerToggleSkip: 14px;
+exdStreamerSplit: 26px;
 
-exteraQuickHeight: 48px;
-exteraQuickPadding: 4px;
-exteraQuickButtonWidth: 48px;
-exteraQuickAboutPadding: margins(22px, 8px, 22px, 8px);
+exdQuickHeight: 48px;
+exdQuickPadding: 4px;
+exdQuickButtonWidth: 48px;
+exdQuickAboutPadding: margins(22px, 8px, 22px, 8px);
 
-exteraBadgeLogoSize: 96px;
-exteraBadgeLogoPadding: margins(0px, 28px, 0px, 16px);
-exteraBadgeTitle: FlatLabel(defaultFlatLabel) {
+exdBadgeLogoSize: 96px;
+exdBadgeLogoPadding: margins(0px, 28px, 0px, 16px);
+exdBadgeTitle: FlatLabel(defaultFlatLabel) {
 	style: TextStyle(defaultTextStyle) {
 		font: font(20px semibold);
 	}
 	align: align(top);
 }
-exteraBadgeTitlePadding: margins(24px, 0px, 24px, 8px);
+exdBadgeTitlePadding: margins(24px, 0px, 24px, 8px);
 exdBadgeInfoPadding: margins(24px, 28px, 24px, 8px);
 exdBadgeInfoTitle: FlatLabel(defaultFlatLabel) {
 	style: TextStyle(defaultTextStyle) {
@@ -1239,63 +1240,63 @@ exdBadgeInfoText: FlatLabel(defaultFlatLabel) {
 }
 exdBadgeInfoSkip: 6px;
 exdBadgeInfoLineSkip: 12px;
-exteraBadgeText: FlatLabel(defaultFlatLabel) {
+exdBadgeText: FlatLabel(defaultFlatLabel) {
 	minWidth: 100px;
 	align: align(top);
 }
-exteraBadgeTextPadding: margins(24px, 0px, 24px, 18px);
-exteraBadgeStepPadding: margins(24px, 0px, 24px, 14px);
-exteraBadgeStepLabelPadding: margins(42px, 0px, 0px, 2px);
-exteraBadgeStepTitle: FlatLabel(defaultFlatLabel) {
+exdBadgeTextPadding: margins(24px, 0px, 24px, 18px);
+exdBadgeStepPadding: margins(24px, 0px, 24px, 14px);
+exdBadgeStepLabelPadding: margins(42px, 0px, 0px, 2px);
+exdBadgeStepTitle: FlatLabel(defaultFlatLabel) {
 	style: semiboldTextStyle;
 }
-exteraBadgeStepText: FlatLabel(defaultFlatLabel) {
+exdBadgeStepText: FlatLabel(defaultFlatLabel) {
 	minWidth: 100px;
 	textFg: windowSubTextFg;
 }
-exteraBadgePreviewHeight: 56px;
-exteraBadgePreviewPadding: margins(24px, 8px, 24px, 16px);
-exteraBadgePreviewUserpic: 36px;
-exteraBadgePreviewSkip: 8px;
-exteraBadgePreviewName: FlatLabel(defaultFlatLabel) {
+exdBadgePreviewHeight: 56px;
+exdBadgePreviewPadding: margins(24px, 8px, 24px, 16px);
+exdBadgePreviewUserpic: 36px;
+exdBadgePreviewSkip: 8px;
+exdBadgePreviewName: FlatLabel(defaultFlatLabel) {
 	style: semiboldTextStyle;
 	textFg: windowActiveTextFg;
 }
-exteraBadgePreviewText: FlatLabel(defaultFlatLabel) {
+exdBadgePreviewText: FlatLabel(defaultFlatLabel) {
 	minWidth: 100px;
 }
 
-exteraSearchTitle: FlatLabel(defaultFlatLabel) {
+exdSearchTitle: FlatLabel(defaultFlatLabel) {
 	minWidth: 64px;
 	textFg: windowBoldFg;
 	style: semiboldTextStyle;
 	maxHeight: 20px;
 }
-exteraSearchFieldPadding: margins(0px, 0px, 0px, 0px);
-exteraSourceText: FlatLabel(defaultFlatLabel) {
+exdSearchFieldPadding: margins(0px, 0px, 0px, 0px);
+exdSourceText: FlatLabel(defaultFlatLabel) {
 	minWidth: 100px;
 	style: TextStyle(defaultTextStyle) {
 		font: font(12px);
 	}
 }
-exteraPlayerBox: Box(defaultBox) {
+exdPlayerBox: Box(defaultBox) {
 	buttonPadding: margins(0px, 0px, 0px, 0px);
 	buttonHeight: 0px;
 }
-exteraCategoryGridPadding: margins(14px, 10px, 14px, 6px);
-exteraCategoryCardHeight: 72px;
-exteraCategoryCardSkip: 8px;
-exteraCategoryCardRadius: 12px;
-exteraCategoryCardPadding: 14px;
-exteraCategoryTileSize: 38px;
-exteraCategoryTileRadius: 10px;
-exteraCategoryTitleSkip: 12px;
-exteraCategoryAboutSkip: 2px;
-exteraCategoryAboutFont: font(12px);
+exdCategoryGridPadding: margins(14px, 10px, 14px, 6px);
+exdCategoryCardHeight: 72px;
+exdCategoryCardSkip: 8px;
+exdCategoryCardRadius: 12px;
+exdCategoryCardPadding: 14px;
+exdCategoryTileSize: 38px;
+exdCategoryTileRadius: 10px;
+exdCategoryTitleSkip: 12px;
+exdCategoryAboutSkip: 2px;
+exdCategoryAboutFont: font(12px);
 
-exteraWelcomeLogoSize: 96px;
-exteraWelcomeLogoPadding: margins(0px, 8px, 0px, 14px);
-exteraWelcomeTitle: FlatLabel(defaultFlatLabel) {
+exdWelcomeLogoSize: 96px;
+exdWelcomeLogoPadding: margins(0px, 8px, 0px, 14px);
+exdWelcomeTitle: FlatLabel(defaultFlatLabel) {
 	align: align(top);
 	minWidth: 100px;
 	textFg: windowBoldFg;
@@ -1303,13 +1304,13 @@ exteraWelcomeTitle: FlatLabel(defaultFlatLabel) {
 		font: font(20px semibold);
 	}
 }
-exteraWelcomeTitlePadding: margins(24px, 4px, 24px, 8px);
-exteraWelcomeText: FlatLabel(defaultFlatLabel) {
+exdWelcomeTitlePadding: margins(24px, 4px, 24px, 8px);
+exdWelcomeText: FlatLabel(defaultFlatLabel) {
 	align: align(top);
 	minWidth: 100px;
 	textFg: windowSubTextFg;
 }
-exteraWelcomeTextPadding: margins(24px, 0px, 24px, 14px);
+exdWelcomeTextPadding: margins(24px, 0px, 24px, 14px);
 
 exdPdfHeaderMargin: 12px;
 exdPdfHeaderHeight: 64px;
@@ -1332,4 +1333,4 @@ exdPdfBox: Box(defaultBox) {
 }
 exdPdfPageSkip: 12px;
 
-exteraCategoryHoverDuration: 140;
+exdCategoryHoverDuration: 140;

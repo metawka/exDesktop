@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/calls_instance.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 
 #include "apiwrap.h"
 #include "base/platform/base_platform_file_utilities.h"
@@ -256,9 +256,9 @@ void Instance::startOutgoingCall(
 		|| (!args.isConfirmed && activateUnconfirmedCall(user))) {
 		return;
 	}
-	if (Extera::Plugins::InterceptClientEvent(u"start_call"_q, nullptr, {
+	if (Exd::Plugins::InterceptClientEvent(u"start_call"_q, nullptr, {
 			{ u"user_id"_q, double(peerToUser(user->id).bare) },
-			{ u"dialog_id"_q, double(Extera::Plugins::DialogId(user)) },
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(user)) },
 			{ u"video"_q, args.video },
 		})) {
 		return;

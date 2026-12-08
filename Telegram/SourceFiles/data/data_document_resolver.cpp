@@ -7,12 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_document_resolver.h"
 
-#include "extera/extera_pdf_viewer.h"
+#include "exd/exd_pdf_viewer.h"
 
-#include "extera/extera_plugins.h"
-#include "extera/extera_plugins_ui.h"
+#include "exd/exd_plugins.h"
+#include "exd/exd_plugins_ui.h"
 #include "data/data_channel.h"
-#include "extera/extera_plugin_trust.h"
+#include "exd/exd_plugin_trust.h"
 #include "history/history_item_components.h"
 
 #include "base/platform/base_platform_info.h"
@@ -287,7 +287,7 @@ void ResolveDocument(
 		if (document->isAudioFile()
 			|| document->isVoiceMessage()
 			|| document->isVideoMessage()) {
-			if (Extera::Plugins::InterceptClientEvent(
+			if (Exd::Plugins::InterceptClientEvent(
 					u"play_message"_q,
 					item)) {
 				return;
@@ -318,8 +318,8 @@ void ResolveDocument(
 		}
 		const auto path = document->filepath(true);
 		if (!path.isEmpty()
-			&& !Extera::Plugins::IsPluginFile(path)
-			&& Extera::Plugins::InterceptFileOpen(path, item)) {
+			&& !Exd::Plugins::IsPluginFile(path)
+			&& Exd::Plugins::InterceptFileOpen(path, item)) {
 			return;
 		}
 		if (!path.isEmpty()) {
@@ -334,8 +334,8 @@ void ResolveDocument(
 				context = QVariant::fromValue(clickHandlerContext);
 			}
 			if (controller
-				&& Extera::Plugins::IsPluginFile(path)
-				&& Extera::Plugins::Started()) {
+				&& Exd::Plugins::IsPluginFile(path)
+				&& Exd::Plugins::Started()) {
 				const auto forwarded = item
 					? item->Get<HistoryMessageForwarded>()
 					: nullptr;
@@ -343,20 +343,20 @@ void ResolveDocument(
 					? forwarded->originalSender->asChannel()
 					: nullptr;
 				if (item
-					&& !Extera::Plugins::IsTrustedSource(item->history()->peer)
+					&& !Exd::Plugins::IsTrustedSource(item->history()->peer)
 					&& origin
 					&& forwarded->originalId
-					&& Extera::Plugins::IsTrustedSource(
+					&& Exd::Plugins::IsTrustedSource(
 						not_null<PeerData*>(origin))) {
 					const auto weak = base::make_weak(controller);
-					Extera::PluginTrust::VerifyForward(
+					Exd::PluginTrust::VerifyForward(
 						&controller->session(),
 						origin,
 						forwarded->originalId,
 						document->id,
 						[=](bool trusted) {
 							if (const auto strong = weak.get()) {
-								Extera::Plugins::ShowInstallBox(
+								Exd::Plugins::ShowInstallBox(
 									strong,
 									path,
 									trusted);
@@ -364,16 +364,16 @@ void ResolveDocument(
 						});
 					return;
 				}
-				Extera::Plugins::ShowInstallBox(
+				Exd::Plugins::ShowInstallBox(
 					controller,
 					path,
-					item && Extera::Plugins::IsTrustedSource(
+					item && Exd::Plugins::IsTrustedSource(
 						item->history()->peer));
 				return;
 			}
 			if (controller
-				&& Extera::Plugins::IsPluginFile(path)) {
-				const auto error = Extera::Plugins::RuntimeError();
+				&& Exd::Plugins::IsPluginFile(path)) {
+				const auto error = Exd::Plugins::RuntimeError();
 				controller->showToast(error.isEmpty()
 					? tr::lng_exd_plugins_engine_off(tr::now)
 					: tr::lng_exd_plugins_engine_failed(
@@ -384,8 +384,8 @@ void ResolveDocument(
 			}
 			if (controller
 				&& path.endsWith(u".pdf"_q, Qt::CaseInsensitive)
-				&& Extera::PdfViewer::Supported()) {
-				Extera::PdfViewer::Show(
+				&& Exd::PdfViewer::Supported()) {
+				Exd::PdfViewer::Show(
 					controller,
 					path,
 					document->filename());

@@ -975,9 +975,7 @@ bool CachedPageChannelRuntime::joinVisible() const {
 }
 
 QString CachedPageChannelRuntime::joinText() const {
-	return Api::UsesNewsSubscription(_channel)
-		? tr::lng_iv_add_to_news(tr::now)
-		: tr::lng_iv_join_channel(tr::now);
+	return tr::lng_iv_join_channel(tr::now);
 }
 
 void CachedPageChannelRuntime::open(Qt::MouseButton button) const {

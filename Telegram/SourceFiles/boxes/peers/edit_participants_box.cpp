@@ -7,10 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/peers/edit_participants_box.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "history/view/history_view_element.h"
 #include "history/history_item.h"
-#include "extera/extera_utils.h"
+#include "exd/exd_utils.h"
 
 #include "api/api_chat_participants.h"
 #include "apiwrap.h"
@@ -1795,7 +1795,7 @@ void ParticipantsBoxController::loadMoreRows() {
 	const auto exdHidden = (_role == Role::Members || _role == Role::Profile)
 		&& channel->isMegagroup()
 		&& !channel->canViewMembers()
-		&& Extera::Bool(u"full_members"_q);
+		&& Exd::Bool(u"full_members"_q);
 	const auto filter = [&] {
 		if (exdHidden) {
 			return MTP_channelParticipantsAdmins();
@@ -1856,7 +1856,7 @@ void ParticipantsBoxController::loadMoreRows() {
 			&& channel->isMegagroup()
 			&& !channel->amCreator()
 			&& !channel->hasAdminRights()
-			&& Extera::Bool(u"full_members"_q)
+			&& Exd::Bool(u"full_members"_q)
 			&& firstLoad
 			&& (exdHidden
 				|| (channel->flags() & ChannelDataFlag::ParticipantsHidden));
@@ -1968,7 +1968,7 @@ bool ParticipantsBoxController::exdAppendAuthors() {
 	if (!channel
 		|| channel->amCreator()
 		|| channel->hasAdminRights()
-		|| !Extera::Bool(u"full_members"_q)) {
+		|| !Exd::Bool(u"full_members"_q)) {
 		return false;
 	}
 	const auto rows = delegate()->peerListFullRowsCount();
@@ -2002,7 +2002,7 @@ bool ParticipantsBoxController::feedMegagroupLastParticipants() {
 	const auto megagroup = _peer->asMegagroup();
 	if (!megagroup || !megagroup->canViewMembers()) {
 		return false;
-	} else if (Extera::Bool(u"full_members"_q)
+	} else if (Exd::Bool(u"full_members"_q)
 		&& !megagroup->amCreator()
 		&& !megagroup->hasAdminRights()) {
 		return false;
@@ -2166,12 +2166,12 @@ base::unique_qptr<Ui::PopupMenu> ParticipantsBoxController::rowContextMenu(
 				const auto parsed = base::unixtime::parse(since);
 				result->addSeparator();
 				result->addAction(
-					tr::lng_extera_member_joined(
+					tr::lng_exd_member_joined(
 						tr::now,
 						lt_date,
 						QLocale().toString(parsed.date(), u"dd.MM.yy"_q),
 						lt_time,
-						Extera::FormatTime(parsed.time())),
+						Exd::FormatTime(parsed.time())),
 					[] {},
 					&st::menuIconSchedule);
 			}

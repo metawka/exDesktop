@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/section_widget.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "boxes/premium_preview_box.h"
 #include "core/application.h"
@@ -40,7 +40,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_polls.h"
 
-#include "extera/exd_md3.h"
+#include "exd/exd_md3.h"
 
 #include <QtCore/QTimer>
 #include <rpl/range.h>
@@ -305,7 +305,7 @@ void SectionWidget::showAnimated(
 	if (_showAnimation || _exdPendingShow) {
 		return;
 	}
-	if (Extera::Md3::Expressive()
+	if (Exd::Md3::Expressive()
 		&& exdWaitsBeforeShow()
 		&& !params.oldContentCache.isNull()) {
 		const auto id = ++_exdPendingCounter;
@@ -425,7 +425,7 @@ void SectionWidget::exdStartShowAnimation(
 	_showAnimation->setTopSkip(params.topSkip);
 	_showAnimation->setTopBarMask(params.topMask);
 	_showAnimation->start();
-	if (Extera::Md3::Expressive()) {
+	if (Exd::Md3::Expressive()) {
 		exdCreateCover();
 	}
 
@@ -702,7 +702,7 @@ auto ChatThemeValueFromPeer(
 	) | rpl::map([=](ResolvedTheme resolved)
 	-> rpl::producer<std::shared_ptr<Ui::ChatTheme>> {
 		if ((!resolved.theme && !resolved.paper)
-			|| !Extera::Bool(u"custom_chat_themes"_q)) {
+			|| !Exd::Bool(u"custom_chat_themes"_q)) {
 			return rpl::single(controller->defaultChatTheme());
 		}
 		const auto theme = resolved.theme.value_or(Data::CloudTheme());

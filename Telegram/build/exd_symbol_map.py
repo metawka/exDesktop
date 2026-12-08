@@ -17,9 +17,9 @@ def read(path):
 
 
 base_version = re.search(r'AppVersionStr = "([^"]+)"', read('SourceFiles/core/version.h')).group(1)
-update = read('SourceFiles/extera/extera_update.cpp')
-build = re.search(r'kExteraBuild = (\d+);', update).group(1)
-suffix = re.search(r'kExteraSuffix = "([^"]*)";', update).group(1)
+update = read('SourceFiles/exd/exd_update.cpp')
+build = re.search(r'kExdBuild = (\d+);', update).group(1)
+suffix = re.search(r'kExdSuffix = "([^"]*)";', update).group(1)
 ident = '%s.%s%s' % (base_version, build, suffix)
 
 load_base = 0

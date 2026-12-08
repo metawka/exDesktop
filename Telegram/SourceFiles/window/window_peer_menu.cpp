@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_peer_menu.h"
 #include "ayu/features/forward/ayu_forward.h"
-#include "extera/extera_cross_send.h"
-#include "extera/extera_streamer.h"
-#include "extera/extera_plugins_ui.h"
+#include "exd/exd_cross_send.h"
+#include "exd/exd_streamer.h"
+#include "exd/exd_plugins_ui.h"
 
 #include "api/api_blocked_peers.h"
 #include "api/api_chat_filters.h"
@@ -78,7 +78,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "dialogs/dialogs_key.h"
 #include "export/export_manager.h"
-#include "extera/exd_hidden_topics.h"
+#include "exd/exd_hidden_topics.h"
 #include "history/view/controls/history_view_forward_panel.h"
 #include "history/view/history_view_context_menu.h"
 #include "history/view/history_view_schedule_box.h"
@@ -139,7 +139,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 #include "styles/style_boxes.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_credits.h"
@@ -366,6 +366,7 @@ private:
 	void addVideoChat();
 	void addViewStatistics();
 	void addExdHiddenTopics();
+	void addExdClearDeleted();
 	void addBoostChat();
 	void addToggleFee();
 	void addSetPersonalChannel();
@@ -922,6 +923,28 @@ void Filler::addClearHistory() {
 		tr::lng_profile_clear_history(tr::now),
 		ClearHistoryHandler(_controller, _peer),
 		&st::menuIconClear);
+}
+
+void Filler::addExdClearDeleted() {
+	if (!_peer
+		|| _topic
+		|| _sublist
+		|| !_peer->owner().exdHasDeleted(_peer->id)) {
+		return;
+	}
+	const auto peer = _peer;
+	const auto controller = _controller;
+	_addAction(tr::lng_exd_clear_deleted_chat(tr::now), [=] {
+		controller->show(Ui::MakeConfirmBox({
+			.text = tr::lng_exd_clear_deleted_chat_sure(),
+			.confirmed = [=](Fn<void()> close) {
+				peer->owner().exdClearDeleted(peer->id);
+				close();
+			},
+			.confirmText = tr::lng_exd_ayu_clear_deleted_button(),
+			.confirmStyle = &st::attentionBoxButton,
+		}));
+	}, &st::menuIconClear);
 }
 
 void Filler::addDeleteChat() {
@@ -2071,47 +2094,48 @@ void Filler::fillHistoryActions() {
 	if (_peer && _request.key.history()) {
 		const auto peer = _peer;
 		const auto controller = _controller;
-		_addAction(tr::lng_extera_to_beginning(tr::now), [=] {
+		_addAction(tr::lng_exd_to_beginning(tr::now), [=] {
 			controller->showPeerHistory(
 				peer,
 				Window::SectionShow::Way::Forward,
 				MsgId(1));
-		}, &st::exteraIconToBeginning);
+		}, &st::exdIconToBeginning);
 	}
 	addReport();
+	addExdClearDeleted();
 	addClearHistory();
 	addDeleteChat();
 	addLeaveChat();
-	if (_peer && Extera::Streamer::Active()) {
+	if (_peer && Exd::Streamer::Active()) {
 		const auto peer = _peer;
 		_addAction(PeerMenuCallback::Args{
-			.text = tr::lng_extera_streamer_mode(tr::now),
+			.text = tr::lng_exd_streamer_mode(tr::now),
 			.handler = nullptr,
 			.icon = &st::menuIconUserHide,
 			.fillSubmenu = [&](not_null<Ui::PopupMenu*> menu) {
-				using Exception = Extera::Streamer::Exception;
-				const auto current = Extera::Streamer::ExceptionFor(peer);
+				using Exception = Exd::Streamer::Exception;
+				const auto current = Exd::Streamer::ExceptionFor(peer);
 				const auto add = [&](tr::phrase<> text, Exception value) {
 					menu->addAction(text(tr::now), [=] {
-						Extera::Streamer::SetException(peer, value);
+						Exd::Streamer::SetException(peer, value);
 					}, (current == value) ? &st::menuIconSelect : nullptr);
 				};
-				add(tr::lng_extera_streamer_by_type, Exception::None);
-				add(tr::lng_extera_streamer_always_show, Exception::Shown);
-				add(tr::lng_extera_streamer_always_hide, Exception::Hidden);
+				add(tr::lng_exd_streamer_by_type, Exception::None);
+				add(tr::lng_exd_streamer_always_show, Exception::Shown);
+				add(tr::lng_exd_streamer_always_hide, Exception::Hidden);
 			},
 		});
 	}
 	if (_peer) {
 		auto items = std::vector<std::pair<QString, Fn<void()>>>();
-		Extera::Plugins::AddChatMenuItems([&](QString text, Fn<void()> handler) {
+		Exd::Plugins::AddChatMenuItems([&](QString text, Fn<void()> handler) {
 			items.emplace_back(std::move(text), std::move(handler));
 		}, _peer);
 		if (!items.empty()) {
 			_addAction(PeerMenuCallback::Args{
-				.text = tr::lng_extera_plugins(tr::now),
+				.text = tr::lng_exd_plugins(tr::now),
 				.handler = nullptr,
-				.icon = &st::exteraIconPlugins,
+				.icon = &st::exdIconPlugins,
 				.fillSubmenu = [&](not_null<Ui::PopupMenu*> menu) {
 					for (const auto &[text, handler] : items) {
 						menu->addAction(text, handler, &st::menuIconBotCommands);
@@ -2126,7 +2150,7 @@ void Filler::fillProfileActions() {
 	addTTLSubmenu(true);
 	if (_peer) {
 		auto items = std::vector<std::pair<QString, Fn<void()>>>();
-		Extera::Plugins::AddProfileMenuItems([&](QString text, Fn<void()> handler) {
+		Exd::Plugins::AddProfileMenuItems([&](QString text, Fn<void()> handler) {
 			items.emplace_back(std::move(text), std::move(handler));
 		}, _peer);
 		for (auto &[text, handler] : items) {
@@ -3211,7 +3235,7 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 	const auto session = &show->session();
 	const auto owner = &session->data();
 	const auto itemsList = owner->idsToItems(draft.ids);
-	if (Extera::Plugins::InterceptClientEvent(
+	if (Exd::Plugins::InterceptClientEvent(
 			u"forward"_q,
 			itemsList.empty() ? nullptr : itemsList.front().get(),
 			QJsonObject{ { u"count"_q, int(itemsList.size()) } })) {
@@ -3833,7 +3857,7 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 
 			state->menu->addSeparator();
 		}
-		Extera::AddSendFromAccountActions(
+		Exd::AddSendFromAccountActions(
 			state->menu.get(),
 			session,
 			msgIds,
@@ -3914,7 +3938,7 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 
 	const auto addAccountsButton = [=] {
 		const auto box = state->box.get();
-		if (!box || !Extera::HasOtherAccounts(session)) {
+		if (!box || !Exd::HasOtherAccounts(session)) {
 			return;
 		}
 		const auto top = box->addTopButton(st::boxTitleMenu);
@@ -3925,7 +3949,7 @@ base::weak_qptr<Ui::BoxContent> ShowForwardMessagesBox(
 			*menu = base::make_unique_q<Ui::PopupMenu>(
 				top,
 				st::popupMenuWithIcons);
-			Extera::AddSendFromAccountActions(
+			Exd::AddSendFromAccountActions(
 				menu->get(),
 				session,
 				msgIds,

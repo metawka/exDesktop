@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_media_grouped.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "data/data_peer.h"
 #include "data/data_document.h"
 #include "data/data_media_types.h"
@@ -211,7 +211,7 @@ QSize GroupedMedia::countOptimalSize() {
 
 QSize GroupedMedia::countCurrentSize(int newWidth) {
 	const auto item = _parent->data();
-	const auto widePost = Extera::Bool((_parent->context() == Context::Pinned) ? u"feed_wide_posts"_q : u"wide_posts"_q)
+	const auto widePost = Exd::Bool((_parent->context() == Context::Pinned) ? u"feed_wide_posts"_q : u"wide_posts"_q)
 		&& item->isPost()
 		&& item->history()->peer->isBroadcast()
 		&& !_parent->hasOutLayout();

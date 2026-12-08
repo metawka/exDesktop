@@ -7,11 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/send_files_box.h"
 
-#include "extera/extera_round_video.h"
+#include "exd/exd_round_video.h"
 #include "api/api_common.h"
 #include "data/data_session.h"
 #include "history/history.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "base/call_delayed.h"
 #include "base/event_filter.h"
 #include "boxes/premium_limits_box.h"
@@ -1520,7 +1520,7 @@ void SendFilesBox::addMenuButton() {
 					_toPeer->owner().history(_toPeer));
 				action.replyTo = _replyTo;
 				crl::on_main(window, [=] {
-					Extera::RoundVideo::ShowForPath(window, path, action);
+					Exd::RoundVideo::ShowForPath(window, path, action);
 				});
 			}, &st::menuIconVideoChat);
 		}
@@ -1555,7 +1555,7 @@ void SendFilesBox::addMenuButton() {
 void SendFilesBox::initSendWay() {
 	_sendWay = [&] {
 		auto result = Core::App().settings().sendFilesWay();
-		if (Extera::Bool(u"always_send_hd"_q)) {
+		if (Exd::Bool(u"always_send_hd"_q)) {
 			result.setSendLargePhotos(true);
 		}
 		result.setHasCompressedStickers(_list.hasSticker());

@@ -10,10 +10,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "ui/widgets/popup_menu.h"
 #include "styles/style_menu_icons.h"
-#include "extera/extera_update.h"
-#include "extera/exd_update_box.h"
+#include "exd/exd_update.h"
+#include "exd/exd_update_box.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "api/api_authorizations.h"
 #include "api/api_chat_filters.h"
@@ -62,9 +62,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_group_call_bar.h"
 #include "history/view/history_view_requests_bar.h"
 #include "history/view/history_view_top_bar_widget.h"
-#include "extera/exd_port_bar.h"
-#include "extera/extera_plugins_ui.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_port_bar.h"
+#include "exd/exd_plugins_ui.h"
+#include "exd/exd_plugins.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "info/downloads/info_downloads_widget.h"
@@ -283,7 +283,7 @@ Widget::Widget(
 , _scroll(this)
 , _scrollToTop(_scroll, st::dialogsToUp)
 , _stories((_layout != Layout::Child
-		&& !Extera::Bool(u"hide_stories"_q))
+		&& !Exd::Bool(u"hide_stories"_q))
 	? std::make_unique<Stories::List>(
 		this,
 		st::dialogsStoriesList,
@@ -534,7 +534,7 @@ Widget::Widget(
 		[=] { searchCursorMoved(); },
 		Qt::QueuedConnection); // So getLastText() works already.
 
-	Extera::Update::AvailableValue(
+	Exd::Update::AvailableValue(
 	) | rpl::on_next([=](bool available) {
 		if (_layout == Layout::Child) {
 			return;
@@ -542,7 +542,7 @@ Widget::Widget(
 		if (available && !_updateTelegram) {
 			_updateTelegram.create(
 				this,
-				tr::lng_extera_update(tr::now),
+				tr::lng_exd_update(tr::now),
 				st::dialogsUpdateButton,
 				st::dialogsInstallUpdate,
 				st::dialogsInstallUpdateOver,
@@ -1502,14 +1502,14 @@ void Widget::setupExdPortBar() {
 	}
 	_exdPortBar = std::make_unique<Exd::PortBar>(
 		this,
-		Extera::Plugins::PortBarValue());
+		Exd::Plugins::PortBarValue());
 	_exdPortBar->heightValue(
 	) | rpl::on_next([=] {
 		updateControlsGeometry();
 	}, _exdPortBar->lifetime());
 	_exdPortBar->clicks(
 	) | rpl::on_next([=] {
-		Extera::Plugins::OpenPortTask(controller());
+		Exd::Plugins::OpenPortTask(controller());
 	}, _exdPortBar->lifetime());
 }
 
@@ -2090,7 +2090,7 @@ void Widget::updateHasFocus(
 	if (_searchHasFocus != has) {
 		_searchHasFocus = has;
 		[[maybe_unused]] const auto ignored
-			= Extera::Plugins::InterceptClientEvent(
+			= Exd::Plugins::InterceptClientEvent(
 				u"dialogs_search"_q,
 				nullptr,
 				QJsonObject{ { u"show"_q, has } });
@@ -3169,7 +3169,7 @@ void Widget::escape(CancelSearchOptions options) {
 			const auto filters = &session().data().chatsFilters();
 			const auto &list = filters->list();
 			auto first = list.empty() ? FilterId() : list.front().id();
-			if (!first && Extera::Bool(u"hide_all_chats"_q)) {
+			if (!first && Exd::Bool(u"hide_all_chats"_q)) {
 				for (const auto &filter : list) {
 					if (filter.id()) {
 						first = filter.id();

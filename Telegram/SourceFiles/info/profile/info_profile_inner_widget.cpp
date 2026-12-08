@@ -6,8 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_inner_widget.h"
-#include "extera/extera_streamer.h"
-#include "extera/extera_config.h"
+#include "exd/exd_streamer.h"
+#include "exd/exd_config.h"
 
 #include "api/api_peer_photo.h"
 #include "apiwrap.h"

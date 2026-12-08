@@ -4,7 +4,7 @@ import types
 
 # Main
 here = os.path.dirname(os.path.abspath(__file__))
-python_dir = os.path.normpath(os.path.join(here, "..", "SourceFiles", "extera", "python"))
+python_dir = os.path.normpath(os.path.join(here, "..", "SourceFiles", "exd", "python"))
 sys.path.insert(0, python_dir)
 native = types.ModuleType("_extera")
 native.log = lambda text: None

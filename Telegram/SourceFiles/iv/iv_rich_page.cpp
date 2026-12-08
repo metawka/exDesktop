@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/iv_rich_page.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "base/algorithm.h"
 #include "base/flat_map.h"
@@ -992,7 +992,7 @@ bool AppendRichText(
 			&& AddEntity(&result->text, from, EntityType::Code);
 	}, [&](const MTPDtextUrl &data) {
 		const auto target = qs(data.vurl());
-		if (Extera::Bool(u"local_premium_emoji"_q)
+		if (Exd::Bool(u"local_premium_emoji"_q)
 			&& target.startsWith(u"tg://emoji?id="_q)) {
 			const auto id = target.mid(14).toULongLong();
 			const auto alt = data.vtext().match([](const MTPDtextPlain &d) {

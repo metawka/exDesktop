@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/dialogs_row.h"
-#include "extera/exd_md3.h"
+#include "exd/exd_md3.h"
 
 #include "base/unixtime.h"
 #include "data/data_channel.h"
@@ -341,7 +341,7 @@ void BasicRow::addRipple(
 		QSize size,
 		Fn<void()> updateCallback) {
 	if (!_ripple) {
-		const auto radius = Extera::Md3::RoundedSelection()
+		const auto radius = Exd::Md3::RoundedSelection()
 			? st::dialogsRowActiveRadius
 			: 0;
 		addRippleWithMask(

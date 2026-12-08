@@ -724,7 +724,7 @@ bool ApplyDeletedReplyQuote(
 		FullReplyTo &replyTo,
 		TextWithTags &text) {
 	if (!replyTo.messageId
-		|| !session->data().exteraIsDeleted(replyTo.messageId)) {
+		|| !session->data().exdIsDeleted(replyTo.messageId)) {
 		return false;
 	}
 	const auto replied = session->data().message(replyTo.messageId);
@@ -798,7 +798,7 @@ void StripEphemeralReply(
 	if (item && item->isEphemeral()) {
 		replyTo.messageId = FullMsgId();
 	} else if (replyTo.messageId
-		&& session->data().exteraIsDeleted(replyTo.messageId)) {
+		&& session->data().exdIsDeleted(replyTo.messageId)) {
 		replyTo.messageId = FullMsgId();
 		replyTo.quote = TextWithEntities();
 		replyTo.richQuote = nullptr;
@@ -921,9 +921,9 @@ QString ItemDateText(not_null<const HistoryItem*> item, bool isUntilOnline) {
 	const auto date = ItemDateTime(item).date();
 	const auto today = QDate::currentDate();
 	const auto dateText = (!item->isScheduled() && date == today)
-		? tr::lng_extera_today(tr::now)
+		? tr::lng_exd_today(tr::now)
 		: (!item->isScheduled() && date == today.addDays(-1))
-		? tr::lng_extera_yesterday(tr::now)
+		? tr::lng_exd_yesterday(tr::now)
 		: langDayOfMonthFull(date);
 	return !item->isScheduled()
 		? dateText

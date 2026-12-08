@@ -10,7 +10,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_document_media.h"
 #include "data/data_media_types.h"
 #include "data/data_user.h"
-#include "extera/extera_ai_chat.h"
+#include "exd/exd_ai_chat.h"
 #include <QtCore/QFile>
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
@@ -267,7 +267,7 @@ void Transcribes::loadLocal(not_null<HistoryItem*> item) {
 	const auto view = document->createMediaView();
 	const auto session = _session;
 	const auto send = [=](QByteArray bytes) {
-		Extera::Transcribe(
+		Exd::Transcribe(
 			bytes,
 			round ? u"video/mp4"_q : u"audio/ogg"_q,
 			[=](QString text, bool ok) {
@@ -317,7 +317,7 @@ void Transcribes::load(not_null<HistoryItem*> item) {
 	if (!item->isHistoryEntry() || item->isLocal()) {
 		return;
 	}
-	if (Extera::CanTranscribe()) {
+	if (Exd::CanTranscribe()) {
 		loadLocal(item);
 		return;
 	}

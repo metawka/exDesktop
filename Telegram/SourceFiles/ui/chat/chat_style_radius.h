@@ -19,5 +19,6 @@ enum class BubbleCornerRounding : uchar;
 [[nodiscard]] int MsgFileThumbRadiusLarge();
 
 extern const char kOptionUseSmallMsgBubbleRadius[];
+inline constexpr auto kExdBubbleRadiusDefault = 16;
 
 } // namespace Ui

@@ -9,15 +9,15 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/call_delayed.h"
 #include "ui/widgets/labels.h"
 #include "ui/layers/generic_box.h"
-#include "extera/exd_crash_log.h"
-#include "extera/exd_ttl_saver.h"
+#include "exd/exd_crash_log.h"
+#include "exd/exd_ttl_saver.h"
 
 #include "api/api_cloud_password.h"
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/buttons.h"
-#include "extera/extera_update.h"
+#include "exd/exd_update.h"
 #include "storage/localimageloader.h"
 #include "storage/storage_media_prepare.h"
 #include "ui/chat/attach/attach_prepare.h"
@@ -45,8 +45,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_filters_menu.h"
 #include "window/window_separate_id.h"
 //#include "history/view/reactions/history_view_reactions_button.h"
-#include "extera/extera_plugins.h"
-#include "extera/exd_settings_sync.h"
+#include "exd/exd_plugins.h"
+#include "exd/exd_settings_sync.h"
 #include "api/api_blocked_peers.h"
 #include "api/api_chat_invite.h"
 #include "api/api_global_privacy.h"
@@ -176,7 +176,7 @@ void ExdSendCrashFiles(
 		controller->showToast(tr::lng_exd_crash_send_failed(tr::now));
 		return;
 	}
-	auto caption = u"#crash "_q + Extera::Update::VersionText();
+	auto caption = u"#crash "_q + Exd::Update::VersionText();
 	caption += report.pluginCrash
 		? (u" plugin "_q + report.plugin)
 		: u" client"_q;
@@ -547,10 +547,7 @@ void SessionNavigation::showPeerByLink(const PeerByLinkInfo &info) {
 				} else if (const auto channel = info.joinChannel
 						? peer->asChannel()
 						: nullptr) {
-					using Mode = ApiWrap::JoinChannelMode;
-					channel->session().api().joinChannel(
-						channel,
-						channel->isBroadcast() ? Mode::News : Mode::Chats);
+					channel->session().api().joinChannel(channel);
 				} else {
 					showPeerByLinkResolved(peer, info);
 				}
@@ -1645,9 +1642,9 @@ void SessionNavigation::showPeerInfo(
 	//	Core::App().saveSettingsDelayed();
 	//}
 	showSection(std::make_shared<Info::Memento>(peer), params);
-	Extera::Plugins::NotifyScreen(
+	Exd::Plugins::NotifyScreen(
 		u"profile"_q,
-		Extera::Plugins::DialogId(peer));
+		Exd::Plugins::DialogId(peer));
 }
 
 void SessionNavigation::showPeerInfo(
@@ -2002,9 +1999,9 @@ SessionController::SessionController(
 	) | rpl::on_next([=](Dialogs::Key key) {
 		const auto peer = key.peer();
 		crl::on_main(this, [=] {
-			Extera::Plugins::NotifyScreen(
+			Exd::Plugins::NotifyScreen(
 				u"chat"_q,
-				peer ? Extera::Plugins::DialogId(peer) : 0);
+				peer ? Exd::Plugins::DialogId(peer) : 0);
 		});
 	}, lifetime());
 
@@ -4536,7 +4533,12 @@ void SessionController::showCloudPassword(const QString &highlight) {
 }
 
 void SessionController::setHighlightControlId(const QString &id) {
-	_window->setHighlightControlId(id);
+	const auto old = u"extera/"_q;
+	_window->setHighlightControlId(id.startsWith(old)
+		? (u"exd/"_q + id.mid(old.size()))
+		: (id == u"main/extera"_q)
+		? u"main/exd"_q
+		: id);
 }
 
 QString SessionController::highlightControlId() const {

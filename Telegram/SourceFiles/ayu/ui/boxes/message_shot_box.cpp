@@ -322,6 +322,36 @@ void MessageShotBox::setupContent() {
 		},
 		content->lifetime());
 
+	latestToggle = AddButtonWithIcon(
+		content,
+		tr::lng_exd_shot_blur_names(),
+		st::settingsButtonNoIcon
+	);
+	latestToggle->toggleOn(rpl::single(shotSettings.blurNames())
+	)->toggledValue(
+	) | rpl::skip(1) | on_next(
+		[=](bool enabled)
+		{
+			AyuSettings::getInstance().messageShotSettings().setBlurNames(enabled);
+			updatePreview();
+		},
+		content->lifetime());
+
+	latestToggle = AddButtonWithIcon(
+		content,
+		tr::lng_exd_shot_blur_userpics(),
+		st::settingsButtonNoIcon
+	);
+	latestToggle->toggleOn(rpl::single(shotSettings.blurUserpics())
+	)->toggledValue(
+	) | rpl::skip(1) | on_next(
+		[=](bool enabled)
+		{
+			AyuSettings::getInstance().messageShotSettings().setBlurUserpics(enabled);
+			updatePreview();
+		},
+		content->lifetime());
+
 	if (hasReactions) {
 		latestToggle = AddButtonWithIcon(
 			content,

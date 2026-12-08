@@ -7,9 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_reply.h"
 
-#include "extera/extera_config.h"
+#include "ayu/features/message_shot/message_shot.h"
+
+#include "exd/exd_config.h"
 #include "styles/style_settings.h"
-#include "extera/extera_streamer.h"
+#include "exd/exd_streamer.h"
 
 #include "core/click_handler_types.h"
 #include "core/ui_integration.h"
@@ -841,7 +843,7 @@ void Reply::paint(
 	y += st::historyReplyTop;
 	const auto rect = QRect(x, y, w, _height);
 	const auto selected = context.selected();
-	const auto exdPlain = Extera::Bool(u"disable_colorful_replies"_q);
+	const auto exdPlain = Exd::Bool(u"disable_colorful_replies"_q);
 	const auto backgroundEmojiId = (_colorPeer && !exdPlain)
 		? _colorPeer->backgroundEmojiId()
 		: DocumentId();
@@ -1036,6 +1038,12 @@ void Reply::paint(
 					namew,
 					w + 2 * x,
 					_nameTwoLines ? 2 : 1);
+				AyuFeatures::MessageShot::exdMarkName(p, QRect(
+					x + st::historyReplyPadding.left() + previewSkip,
+					y + st::historyReplyPadding.top(),
+					std::min(_name.maxWidth(), namew),
+					(st::msgServiceNameFont->height
+						* (_nameTwoLines ? 2 : 1))));
 
 				p.setPen(inBubble
 					? stm->historyTextFg
@@ -1056,11 +1064,11 @@ void Reply::paint(
 					copy->linkFg = owned->color();
 					replyToTextPalette = &*copy;
 				}
-				if (Extera::Streamer::HideTextOf(view->history()->peer)) {
+				if (Exd::Streamer::HideTextOf(view->history()->peer)) {
 					auto hq = PainterHighQualityEnabler(p);
 					p.setPen(Qt::NoPen);
 					p.setBrush(anim::with_alpha(cache->icon, 0.35));
-					const auto bar = st::exteraStreamerBar;
+					const auto bar = st::exdStreamerBar;
 					const auto line = st::normalFont->height;
 					p.drawRoundedRect(
 						QRect(

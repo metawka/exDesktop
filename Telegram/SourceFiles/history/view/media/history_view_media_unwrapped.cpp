@@ -7,7 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_media_unwrapped.h"
 
-#include "extera/extera_config.h"
+#include "ayu/features/message_shot/message_shot.h"
+
+#include "exd/exd_config.h"
 
 #include "data/data_session.h"
 #include "history/view/media/history_view_ephemeral_plate.h"
@@ -371,6 +373,11 @@ void UnwrappedMedia::drawSurrounding(
 				const auto skip = std::min(
 					forwarded->text.countHeight(textw),
 					kMaxForwardedBarLines * st::msgServiceNameFont->height);
+				AyuFeatures::MessageShot::exdMarkName(p, QRect(
+					textx,
+					recty + st::msgReplyPadding.top(),
+					std::min(forwarded->text.maxWidth(), textw),
+					skip));
 				recty += skip;
 			} else if (via) {
 				p.setFont(st::msgDateFont);
@@ -728,7 +735,7 @@ QPoint UnwrappedMedia::calculateFastActionPosition(
 }
 
 bool UnwrappedMedia::needInfoDisplay() const {
-	const auto timeMode = Extera::Int(u"sticker_time"_q);
+	const auto timeMode = Exd::Int(u"sticker_time"_q);
 	if (timeMode == 2) {
 		return _parent->data()->isSending() || _parent->data()->hasFailed();
 	} else if (timeMode == 1) {

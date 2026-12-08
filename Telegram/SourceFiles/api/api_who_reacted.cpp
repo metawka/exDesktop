@@ -831,8 +831,8 @@ rpl::producer<Ui::WhoReadContent> WhenEdited(
 		parsed.time(),
 		QLocale::ShortFormat);
 	const auto text = (parsed.date() == QDate::currentDate())
-		? tr::lng_extera_edited_at(tr::now, lt_time, time)
-		: tr::lng_extera_edited_at_date(
+		? tr::lng_exd_edited_at(tr::now, lt_time, time)
+		: tr::lng_exd_edited_at_date(
 			tr::now,
 			lt_date,
 			langDayOfMonthShort(parsed.date()),

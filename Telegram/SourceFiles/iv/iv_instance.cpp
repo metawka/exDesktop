@@ -220,10 +220,7 @@ void JoinRichMessageChannel(
 	if (const auto channelId = ChannelId(parsed.channelId)) {
 		const auto channel = session->data().channel(channelId);
 		if (channel->isLoaded()) {
-			using Mode = ApiWrap::JoinChannelMode;
-			session->api().joinChannel(
-				channel,
-				channel->isBroadcast() ? Mode::News : Mode::Chats);
+			session->api().joinChannel(channel);
 		} else if (const auto username = ResolveNativeIvChannelUsername(
 				channel->username(),
 				parsed.username); !username.isEmpty()) {
@@ -907,8 +904,7 @@ void Instance::showOpenedPage(
 				const auto value = not_null{ channel };
 				if (i != end(_joining)
 					&& i->second.remove(value)
-					&& _shown
-					&& !Api::UsesNewsSubscription(channel)) {
+					&& _shown) {
 					_shown->showJoinedTooltip();
 				}
 			}
@@ -1852,14 +1848,9 @@ void Instance::processJoinChannel(const QString &context) {
 	const auto parsed = ParseNativeIvChannelContext(context);
 	if (const auto channelId = ChannelId(parsed.channelId)) {
 		const auto channel = _shownSession->data().channel(channelId);
-		if (!Api::UsesNewsSubscription(channel)) {
-			_joining[_shownSession].emplace(channel);
-		}
+		_joining[_shownSession].emplace(channel);
 		if (channel->isLoaded()) {
-			using Mode = ApiWrap::JoinChannelMode;
-			_shownSession->api().joinChannel(
-				channel,
-				channel->isBroadcast() ? Mode::News : Mode::Chats);
+			_shownSession->api().joinChannel(channel);
 		} else if (const auto username = ResolveNativeIvChannelUsername(
 				channel->username(),
 				parsed.username); !username.isEmpty()) {

@@ -256,9 +256,9 @@ jobs:
           find "$APP/Contents/Resources/python311" -name "__pycache__" -type d -prune -exec rm -rf {} +
           rm -rf "$APP/Contents/Resources/python311/lib/python3.11/config-3.11-darwin"
           mkdir -p "$APP/Contents/Resources/python/extera" "$APP/Contents/Resources/python/site-packages"
-          cp -R "$GITHUB_WORKSPACE/tdesktop/Telegram/SourceFiles/extera/python/." "$APP/Contents/Resources/python/extera/"
+          cp -R "$GITHUB_WORKSPACE/tdesktop/Telegram/SourceFiles/exd/python/." "$APP/Contents/Resources/python/extera/"
           mkdir -p "$APP/Contents/Resources/python/tgws"
-          cp -R "$GITHUB_WORKSPACE/tdesktop/Telegram/SourceFiles/extera/tgws/." "$APP/Contents/Resources/python/tgws/"
+          cp -R "$GITHUB_WORKSPACE/tdesktop/Telegram/SourceFiles/exd/tgws/." "$APP/Contents/Resources/python/tgws/"
           "$pythonLocation/bin/python3" -m pip install --disable-pip-version-check \
             --target "$APP/Contents/Resources/python/tgws/lib" \
             --platform any --python-version 3.8 --implementation py --only-binary=:all: \

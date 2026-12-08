@@ -7,9 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_actions.h"
 
-#include "extera/extera_config.h"
-#include "extera/extera_streamer.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_config.h"
+#include "exd/exd_streamer.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_blocked_peers.h"
 #include "api/api_chat_participants.h"
@@ -171,9 +171,9 @@ base::options::toggle ShowChannelJoinedBelowAbout({
 [[nodiscard]] QString PeerIdText(not_null<PeerData*> peer) {
 	auto raw = QString::number(peer->id.value & PeerId::kChatTypeMask);
 	if (peer->isSelf()) {
-		raw = Extera::Streamer::MaskId(raw);
+		raw = Exd::Streamer::MaskId(raw);
 	}
-	if (Extera::Int(u"show_id_dc"_q) != 2) {
+	if (Exd::Int(u"show_id_dc"_q) != 2) {
 		return raw;
 	} else if (peer->isChat()) {
 		return u"-"_q + raw;
@@ -245,7 +245,7 @@ base::options::toggle ShowChannelJoinedBelowAbout({
 [[nodiscard]] QString RegistrationText(not_null<UserData*> user) {
 	const auto date = base::unixtime::parse(
 		RegistrationDate(user->id.value & PeerId::kChatTypeMask)).date();
-	return tr::lng_extera_registered(
+	return tr::lng_exd_registered(
 		tr::now,
 		lt_date,
 		QLocale().standaloneMonthName(date.month())
@@ -1679,12 +1679,12 @@ BlockPart DetailsFiller::makeInfo() {
 	};
 
 	auto exdRows = QJsonArray();
-	if (!_topic && Extera::Plugins::Started()) {
+	if (!_topic && Exd::Plugins::Started()) {
 		const auto user = _peer->asUser();
 		const auto phone = user ? user->phone() : QString();
 		const auto username = _peer->username();
-		exdRows = Extera::Plugins::ProfileRows(
-			Extera::Plugins::DialogId(_peer),
+		exdRows = Exd::Plugins::ProfileRows(
+			Exd::Plugins::DialogId(_peer),
 			phone.isEmpty() ? QString() : (u"+"_q + phone),
 			username.isEmpty() ? QString() : (u"@"_q + username),
 			_peer->about());
@@ -1881,7 +1881,7 @@ BlockPart DetailsFiller::makeInfo() {
 			std::move(label),
 			exdText(
 				u"bio"_q,
-				(user->isSelf() && Extera::Streamer::HideProfile())
+				(user->isSelf() && Exd::Streamer::HideProfile())
 					? rpl::single(TextWithEntities()) | rpl::type_erased
 					: AboutWithAdvancedValue(user)));
 		setupAboutContextMenu(about.text, AboutWithAdvancedValue(user));
@@ -1889,8 +1889,8 @@ BlockPart DetailsFiller::makeInfo() {
 
 		const auto usernameLine = addInfoOneLine(
 			(user->isSelf()
-				&& (Extera::Streamer::Username()
-					!= Extera::Streamer::UsernameMode::Shown))
+				&& (Exd::Streamer::Username()
+					!= Exd::Streamer::UsernameMode::Shown))
 				? (tr::lng_info_username_label(tr::marked)
 					| rpl::type_erased)
 				: UsernamesSubtext(_peer, tr::lng_info_username_label()),
@@ -1957,7 +1957,7 @@ BlockPart DetailsFiller::makeInfo() {
 		qrButton->setClickedCallback(showQr);
 
 		if (!user->isBot()
-			&& (!user->isSelf() || !Extera::Streamer::HideProfile())) {
+			&& (!user->isSelf() || !Exd::Streamer::HideProfile())) {
 			tracker.track(result->add(
 				CreateBirthday(result, controller, user),
 				{},
@@ -2077,7 +2077,7 @@ BlockPart DetailsFiller::makeInfo() {
 			SetupAboutPeerIdDrag(about.text, _peer);
 		}
 	}
-	if (!_topic && Extera::Int(u"show_id_dc"_q)) {
+	if (!_topic && Exd::Int(u"show_id_dc"_q)) {
 		const auto peer = _peer;
 		const auto id = PeerIdText(peer);
 		const auto line = addInfoOneLine(
@@ -3126,7 +3126,7 @@ void DetailsFiller::buildBlocks() {
 	Expects(!_topic || !_topic->creating());
 
 	if (const auto user = _sublist ? nullptr : _peer->asUser()) {
-		if (!user->isSelf() || !Extera::Streamer::HideProfile()) {
+		if (!user->isSelf() || !Exd::Streamer::HideProfile()) {
 			_blocks.add(makePersonalChannel(user));
 			_blocks.addSeparator();
 		}
@@ -3552,27 +3552,18 @@ void ActionsFiller::addJoinChannelAction(
 	auto newsMode = Api::NewsAvailableValue(&channel->session())
 		| rpl::map([=](bool available) {
 			return available && channel->isBroadcast();
-		})
-		| rpl::start_spawning(_wrap->lifetime());
+		});
 	auto joinVisible = rpl::combine(
 		AmInChannelValue(channel),
-		rpl::duplicate(newsMode)
+		std::move(newsMode)
 	) | rpl::map([=](bool amIn, bool news) {
 		return news ? !channel->amParticipant() : !amIn;
 	}) | rpl::start_spawning(_wrap->lifetime());
 	AddActionButton(
 		_wrap,
-		rpl::conditional(
-			std::move(newsMode),
-			tr::lng_channel_add_to_news(),
-			tr::lng_profile_join_channel()),
+		tr::lng_profile_join_channel(),
 		rpl::duplicate(joinVisible),
-		[=] {
-			using Mode = ApiWrap::JoinChannelMode;
-			channel->session().api().joinChannel(
-				channel,
-				channel->isBroadcast() ? Mode::News : Mode::Chats);
-		},
+		[=] { channel->session().api().joinChannel(channel); },
 		&st::infoIconAddMember);
 	_wrap->add(object_ptr<Ui::SlideWrap<Ui::FixedHeightWidget>>(
 		_wrap,

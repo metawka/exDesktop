@@ -7,10 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_item.h"
 #include "ayu/features/message_shot/message_shot.h"
-#include "extera/exd_radar.h"
-#include "extera/extera_config.h"
-#include "extera/extera_emoji.h"
-#include "extera/extera_utils.h"
+#include "exd/exd_radar.h"
+#include "exd/exd_config.h"
+#include "exd/exd_emoji.h"
+#include "exd/exd_utils.h"
 
 #include "api/api_premium.h"
 #include "api/api_sensitive_content.h"
@@ -97,7 +97,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_credits.h"
 #include "styles/style_dialogs.h"
-#include "extera/extera_plugins.h"
+#include "exd/exd_plugins.h"
 
 namespace {
 
@@ -116,7 +116,7 @@ template <typename T>
 [[nodiscard]] bool ShowTtlMediaAsExpired(
 		not_null<HistoryItem*> item,
 		const MTPMessageMedia &media) {
-	if (Extera::Bool(u"exd_save_ttl"_q)) {
+	if (Exd::Bool(u"exd_save_ttl"_q)) {
 		return false;
 	}
 	if (item->out() || item->hasUnreadMediaFlag()) {
@@ -1065,7 +1065,7 @@ HistoryItem::HistoryItem(
 }
 
 HistoryItem::~HistoryItem() {
-	Extera::ForgetLocalPremiumEmoji(this);
+	Exd::ForgetLocalPremiumEmoji(this);
 	_media = nullptr;
 	clearSavedMedia();
 	if (const auto reply = Get<HistoryMessageReply>()) {
@@ -1931,7 +1931,7 @@ bool HistoryItem::isTtlCoveredMedia() const {
 	const auto media = _media.get();
 	if (!media || !media->ttlSeconds()) {
 		return false;
-	} else if (Extera::Bool(u"exd_save_ttl"_q)) {
+	} else if (Exd::Bool(u"exd_save_ttl"_q)) {
 		return false;
 	} else if (media->photo()) {
 		return true;
@@ -3150,7 +3150,7 @@ void HistoryItem::clearMediaAsExpired() {
 	const auto media = this->media();
 	if (!media || !media->ttlSeconds()) {
 		return;
-	} else if (Extera::Bool(u"exd_save_ttl"_q) && !out()) {
+	} else if (Exd::Bool(u"exd_save_ttl"_q) && !out()) {
 		return;
 	}
 	unarmMediaDestroy();
@@ -3562,7 +3562,7 @@ bool HistoryItem::canStopPoll() const {
 
 bool HistoryItem::forbidsForward() const {
 	return (_flags & MessageFlag::NoForwards)
-		&& !Extera::Bool(u"ayu_bypass_protection"_q);
+		&& !Exd::Bool(u"ayu_bypass_protection"_q);
 }
 
 bool HistoryItem::forbidsSaving() const {
@@ -3661,7 +3661,7 @@ bool HistoryItem::canDeleteForEveryone(TimeId now) const {
 
 bool HistoryItem::canBeSelected() const {
 	if (isService()) {
-		return Extera::Bool(u"select_service"_q)
+		return Exd::Bool(u"select_service"_q)
 			&& isRegular()
 			&& canDelete();
 	}
@@ -3955,7 +3955,7 @@ void HistoryItem::toggleReaction(
 		HistoryReactionSource source) {
 	Expects(!reaction.paid());
 
-	if (Extera::Plugins::InterceptClientEvent(u"send_reaction"_q, this, {
+	if (Exd::Plugins::InterceptClientEvent(u"send_reaction"_q, this, {
 		{ u"emoji"_q, reaction.emoji() },
 		{ u"document_id"_q, QString::number(reaction.custom()) },
 		{ u"remove"_q, bool(_reactions
@@ -4869,9 +4869,9 @@ void HistoryItem::detectTextLinks(
 }
 
 void HistoryItem::setText(TextWithEntities textWithEntities) {
-	Extera::FilterZalgo(textWithEntities);
-	Extera::DetectPeerIds(textWithEntities);
-	Extera::ApplyLocalPremiumEmoji(this, textWithEntities);
+	Exd::FilterZalgo(textWithEntities);
+	Exd::DetectPeerIds(textWithEntities);
+	Exd::ApplyLocalPremiumEmoji(this, textWithEntities);
 	detectTextLinks(textWithEntities);
 	setTextValue((_media && _media->consumeMessageText(textWithEntities))
 		? TextWithEntities()
@@ -8613,7 +8613,7 @@ void HistoryItem::applyMediaContentsRead(TimeId readDate) {
 	const auto ttl = media ? TimeId(media->ttlSeconds()) : TimeId();
 	if (ttl <= 0) {
 		return;
-	} else if (Extera::Bool(u"exd_save_ttl"_q) && !out()) {
+	} else if (Exd::Bool(u"exd_save_ttl"_q) && !out()) {
 		return;
 	}
 	const auto now = base::unixtime::now();

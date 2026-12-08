@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/core_settings.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "base/platform/base_platform_info.h"
 #include "calls/group/calls_group_common.h"
@@ -1590,7 +1590,7 @@ void Settings::writePrefImpl<QByteArray>(
 
 QString Settings::getSoundPath(const QString &key) const {
 	if (key == u"msg_incoming"_q) {
-		const auto custom = Extera::String(u"notify_sound"_q);
+		const auto custom = Exd::String(u"notify_sound"_q);
 		if (!custom.isEmpty() && QFile::exists(custom)) {
 			return custom;
 		}
@@ -2133,7 +2133,7 @@ bool Settings::normalizeIvZoom() {
 }
 
 Media::VideoQuality Settings::videoQuality() const {
-	if (Extera::Bool(u"prefer_original_quality"_q)) {
+	if (Exd::Bool(u"prefer_original_quality"_q)) {
 		return { .manual = 1, .original = 1 };
 	}
 	return _videoQuality;

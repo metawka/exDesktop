@@ -7,10 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_main.h"
 
-#include "settings/sections/settings_extera.h"
-#include "extera/extera_config.h"
-#include "extera/extera_ai_chat.h"
-#include "extera/extera_streamer.h"
+#include "settings/sections/settings_exd.h"
+#include "exd/exd_config.h"
+#include "exd/exd_ai_chat.h"
+#include "exd/exd_streamer.h"
 #include "api/api_cloud_password.h"
 #include "api/api_credits.h"
 #include "api/api_global_privacy.h"
@@ -278,12 +278,12 @@ void Cover::initViewers() {
 		updatePhoneText();
 	}, lifetime());
 
-	Extera::Config::Instance().boolChanges(
+	Exd::Config::Instance().boolChanges(
 		u"hide_phone"_q
 	) | rpl::on_next([=] {
 		updatePhoneText();
 	}, lifetime());
-	Extera::Config::Instance().intChanges(
+	Exd::Config::Instance().intChanges(
 		u"hide_phone_mode"_q
 	) | rpl::skip(1) | rpl::on_next([=] {
 		updatePhoneText();
@@ -292,8 +292,8 @@ void Cover::initViewers() {
 	Info::Profile::UsernameValue(
 		_user
 	) | rpl::on_next([=](const TextWithEntities &value) {
-		using UsernameMode = Extera::Streamer::UsernameMode;
-		const auto mode = Extera::Streamer::Username();
+		using UsernameMode = Exd::Streamer::UsernameMode;
+		const auto mode = Exd::Streamer::Username();
 		_username->setMarkedText((mode == UsernameMode::Spoiler)
 			? Ui::Text::Wrapped(
 				{ value.text.isEmpty() ? u"@username"_q : value.text },
@@ -347,10 +347,10 @@ void Cover::refreshNameGeometry(int newWidth) {
 }
 
 void Cover::updatePhoneText() {
-	using Mode = Extera::Streamer::PhoneMode;
-	const auto mode = Extera::Streamer::SelfPhone();
+	using Mode = Exd::Streamer::PhoneMode;
+	const auto mode = Exd::Streamer::SelfPhone();
 	if (mode == Mode::Unknown) {
-		_phone->setText(tr::lng_extera_unknown_number(tr::now));
+		_phone->setText(tr::lng_exd_unknown_number(tr::now));
 	} else if (_user->session().settings().phoneNumberHidden()
 		|| mode == Mode::Spoiler) {
 		_phone->setMarkedText(
@@ -396,20 +396,20 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	const auto showOther = builder.showOther();
 
 	builder.addButton({
-		.id = u"main/extera"_q,
-		.title = tr::lng_extera_title(),
-		.icon = { &st::exteraIconLogo },
-		.onClick = [=] { showOther(ExteraId()); },
+		.id = u"main/exd"_q,
+		.title = tr::lng_exd_title(),
+		.icon = { &st::exdIconLogo },
+		.onClick = [=] { showOther(ExdId()); },
 		.keywords = { u"exdesktop"_q },
 	});
-	if (Extera::Bool(u"ai_chat_main"_q)) {
+	if (Exd::Bool(u"ai_chat_main"_q)) {
 		const auto ai = builder.addButton({
 			.id = u"main/ai_chat"_q,
-			.title = tr::lng_extera_ai_chat(),
+			.title = tr::lng_exd_ai_chat(),
 			.icon = { &st::exdMenuIconAi },
 			.onClick = [=] {
 				if (controller) {
-					Extera::ShowAiChat(controller);
+					Exd::ShowAiChat(controller);
 				}
 			},
 			.keywords = { u"ai"_q, u"chat"_q },
@@ -421,7 +421,7 @@ void BuildSectionButtons(SectionBuilder &builder) {
 			ai->widthValue() | rpl::on_next([=](int width) {
 				const auto &st = st::settingsButton;
 				const auto left = st.padding.left()
-					+ st.style.font->width(tr::lng_extera_ai_chat(tr::now))
+					+ st.style.font->width(tr::lng_exd_ai_chat(tr::now))
 					+ st.style.font->spacew;
 				badge->moveToLeft(
 					left,
@@ -441,10 +441,10 @@ void BuildSectionButtons(SectionBuilder &builder) {
 					ai,
 					st::popupMenuWithIcons);
 				(*menu)->addAction(tr::lng_exd_ai_settings(tr::now), [=] {
-					showOther(ExteraAiChatId());
+					showOther(ExdAiChatId());
 				}, &st::menuIconSettings);
 				(*menu)->addAction(tr::lng_exd_ai_hide(tr::now), [=] {
-					Extera::Config::Instance().setBool(
+					Exd::Config::Instance().setBool(
 						u"ai_chat_main"_q,
 						false);
 					ai->hide();
@@ -973,7 +973,7 @@ void SetupValidatePhoneNumberSuggestion(
 		tr::lng_settings_suggestion_phone_number_title(
 			lt_phone,
 			rpl::single(
-				Extera::Streamer::SelfPhoneText(Ui::FormatPhone(controller->session().user()->phone())))),
+				Exd::Streamer::SelfPhoneText(Ui::FormatPhone(controller->session().user()->phone())))),
 		QMargins(
 			st::boxRowPadding.left()
 				- st::defaultSubsectionTitlePadding.left(),

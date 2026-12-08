@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_sticker.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "base/options.h"
 #include "boxes/sticker_set_box.h"
@@ -209,10 +209,10 @@ QSize Sticker::Size() {
 			side);
 		return { scaled, scaled };
 	}
-	const auto extera = Extera::Int(u"sticker_size"_q);
-	if (extera > 0 && extera != 14) {
+	const auto exd = Exd::Int(u"sticker_size"_q);
+	if (exd > 0 && exd != 14) {
 		const auto scaled = std::clamp(
-			st::maxStickerSize * extera / 14,
+			st::maxStickerSize * exd / 14,
 			style::ConvertScale(50),
 			style::ConvertScale(kMaxSizeFixed));
 		return { scaled, scaled };

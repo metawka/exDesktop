@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_gif.h"
 
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 #include "data/data_peer.h"
 #include "api/api_transcribes.h"
 #include "apiwrap.h"
@@ -340,7 +340,7 @@ QSize Gif::sizeForAspectRatio() const {
 
 QSize Gif::countThumbSize(int &inOutWidthMax) const {
 	const auto item = _parent->data();
-	const auto widePost = Extera::Bool((_parent->context() == Context::Pinned) ? u"feed_wide_posts"_q : u"wide_posts"_q)
+	const auto widePost = Exd::Bool((_parent->context() == Context::Pinned) ? u"feed_wide_posts"_q : u"wide_posts"_q)
 		&& _data->isVideoFile()
 		&& item->isPost()
 		&& item->history()->peer->isBroadcast()
@@ -353,7 +353,7 @@ QSize Gif::countThumbSize(int &inOutWidthMax) const {
 		} else if (_data->isVideoFile()) {
 			return st::maxMediaSize;
 		} else if (_data->isVideoMessage()) {
-			const auto mode = Extera::Int(u"exd_round_size"_q);
+			const auto mode = Exd::Int(u"exd_round_size"_q);
 			if (mode != 1 && mode != 2) {
 				return st::maxVideoMessageSize;
 			}

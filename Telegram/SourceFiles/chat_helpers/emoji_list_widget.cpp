@@ -7,7 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/emoji_list_widget.h"
 #include "data/stickers/data_stickers_set.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "api/api_peer_photo.h"
 #include "apiwrap.h"
@@ -1938,7 +1938,7 @@ void EmojiListWidget::ensureLoaded(int section) {
 namespace {
 
 [[nodiscard]] QStringList FavoriteEmojiList() {
-	return Extera::String(u"favorite_emoji"_q).split(
+	return Exd::String(u"favorite_emoji"_q).split(
 		',',
 		Qt::SkipEmptyParts);
 }
@@ -2185,7 +2185,7 @@ void EmojiListWidget::fillRecentMenu(
 					list.removeAll(key);
 					list.push_back(key);
 				}
-				Extera::Config::Instance().setString(
+				Exd::Config::Instance().setString(
 					u"favorite_emoji"_q,
 					list.join(','));
 				refreshRecent();

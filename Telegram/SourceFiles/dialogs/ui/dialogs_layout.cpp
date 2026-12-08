@@ -6,11 +6,11 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/ui/dialogs_layout.h"
-#include "extera/exd_md3.h"
+#include "exd/exd_md3.h"
 
 #include <QtGui/QPainterPath>
-#include "extera/extera_config.h"
-#include "extera/extera_streamer.h"
+#include "exd/exd_config.h"
+#include "exd/exd_streamer.h"
 
 #include "base/options.h"
 #include "base/unixtime.h"
@@ -65,7 +65,7 @@ const char kOptionDialogsMuteIcon[] = "dialogs-mute-icon";
 namespace {
 
 [[nodiscard]] int ExdRightPadding(const style::DialogRow &st) {
-	return Extera::Md3::RoundedSelection()
+	return Exd::Md3::RoundedSelection()
 		? std::max(
 			st.padding.right(),
 			st::dialogsRowActiveMargins.right() + st::dialogsRowActiveRadius / 2)
@@ -485,15 +485,15 @@ void PaintStreamerOverlay(
 			st->photoSize,
 			st->photoSize);
 		p.fillRect(rect, bg);
-		p.drawImage(rect, Extera::Streamer::Avatar());
+		p.drawImage(rect, Exd::Streamer::Avatar());
 	}
 	if (name && !context.narrow) {
 		const auto left = st->nameLeft;
-		const auto right = st->padding.right() + st::exteraStreamerDateSkip;
+		const auto right = st->padding.right() + st::exdStreamerDateSkip;
 		const auto width = context.width - left - right;
 		if (width > 0) {
 			const auto height = st::semiboldFont->height;
-			const auto bar = st::exteraStreamerBar;
+			const auto bar = st::exdStreamerBar;
 			p.setPen(Qt::NoPen);
 			p.setBrush(anim::with_alpha(st::dialogsTextFgService->c, 0.25));
 			p.drawRoundedRect(
@@ -513,7 +513,7 @@ void PaintStreamerRow(
 		int height,
 		const PaintContext &context) {
 	const auto geometry = QRect(0, 0, context.width, height);
-	if (Extera::Md3::RoundedSelection()) {
+	if (Exd::Md3::RoundedSelection()) {
 		p.fillRect(geometry, context.currentBg);
 		const auto opacity = context.active
 			? 1.
@@ -555,11 +555,11 @@ void PaintStreamerRow(
 			st->padding.top(),
 			st->photoSize,
 			st->photoSize),
-		Extera::Streamer::Avatar());
+		Exd::Streamer::Avatar());
 	if (context.narrow) {
 		return;
 	}
-	const auto bar = st::exteraStreamerBar;
+	const auto bar = st::exdStreamerBar;
 	const auto left = st->nameLeft;
 	const auto available = context.width - left - ExdRightPadding(*st);
 	p.drawRoundedRect(
@@ -628,7 +628,7 @@ void PaintRow(
 	if (swipeTranslation) {
 		p.translate(swipeMirrored ? swipeTranslation : -swipeTranslation, 0);
 	}
-	const auto activeRadius = Extera::Md3::RoundedSelection()
+	const auto activeRadius = Exd::Md3::RoundedSelection()
 		? st::dialogsRowActiveRadius
 		: 0;
 	const auto highlight = QRectF(
@@ -1337,8 +1337,8 @@ void RowPainter::Paint(
 	const auto sublist = row->sublist();
 	const auto peer = history ? history->peer.get() : nullptr;
 	const auto streamer = peer
-		? Extera::Streamer::ForPeer(peer)
-		: Extera::Streamer::ChatHide();
+		? Exd::Streamer::ForPeer(peer)
+		: Exd::Streamer::ChatHide();
 	if (streamer.all()) {
 		PaintStreamerRow(p, row->height(), context);
 		return;
@@ -1442,9 +1442,9 @@ void RowPainter::Paint(
 			p.setBrush(anim::with_alpha(color->c, 0.35));
 			const auto bar = QRect(
 				rect.x(),
-				rect.y() + (rect.height() - st::exteraStreamerBar) / 2,
+				rect.y() + (rect.height() - st::exdStreamerBar) / 2,
 				rect.width() * 2 / 3,
-				st::exteraStreamerBar);
+				st::exdStreamerBar);
 			p.drawRoundedRect(bar, bar.height() / 2., bar.height() / 2.);
 		} else if (view) {
 			const auto forum = (peer && context.st->topicsHeight)

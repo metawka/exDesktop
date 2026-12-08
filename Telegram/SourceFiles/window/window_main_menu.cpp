@@ -7,14 +7,14 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_main_menu.h"
 #include "ui/wrap/padding_wrap.h"
-#include "extera/exd_md3.h"
+#include "exd/exd_md3.h"
 
-#include "extera/extera_changelog.h"
-#include "extera/extera_config.h"
-#include "extera/extera_feed.h"
-#include "extera/extera_navigation.h"
-#include "extera/extera_streamer.h"
-#include "extera/extera_plugins_ui.h"
+#include "exd/exd_changelog.h"
+#include "exd/exd_config.h"
+#include "exd/exd_feed.h"
+#include "exd/exd_navigation.h"
+#include "exd/exd_streamer.h"
+#include "exd/exd_plugins_ui.h"
 #include "core/version.h"
 
 #include "api/api_news_feed.h"
@@ -361,7 +361,7 @@ MainMenu::MainMenu(
 	&controller->session(),
 	rpl::combine(
 		Info::Profile::BadgeContentForPeer(controller->session().user()),
-		Extera::Config::Instance().boolChanges(u"hide_status"_q)
+		Exd::Config::Instance().boolChanges(u"hide_status"_q)
 	) | rpl::map([](Info::Profile::Badge::Content content, bool hide) {
 		return hide ? Info::Profile::Badge::Content() : content;
 	}),
@@ -396,7 +396,7 @@ MainMenu::MainMenu(
 , _telegram(
 	Ui::CreateChild<Ui::FlatLabel>(_footer.get(), st::mainMenuTelegramLabel))
 , _version(AddVersionLabel(_footer)) {
-	if (st::mainMenuRadius <= 0 || !Extera::Md3::DrawerCorners()) {
+	if (st::mainMenuRadius <= 0 || !Exd::Md3::DrawerCorners()) {
 		setAttribute(Qt::WA_OpaquePaintEvent);
 	}
 
@@ -465,7 +465,7 @@ MainMenu::MainMenu(
 	_version->setLink(
 		1,
 		std::make_shared<LambdaClickHandler>([=] {
-			Extera::Changelog::Show(controller);
+			Exd::Changelog::Show(controller);
 		}));
 	_version->setLink(
 		2,
@@ -746,7 +746,7 @@ void MainMenu::setupMenu() {
 	const auto tag = [&](const char *id) {
 		if (const auto count = _menu->count()) {
 			_menu->widgetAt(count - 1)->setProperty(
-				"extera_menu_id",
+				"exd_menu_id",
 				QString::fromLatin1(id));
 		}
 	};
@@ -835,15 +835,15 @@ void MainMenu::setupMenu() {
 			controller->showPeerHistory(controller->session().user());
 		});
 		tag("saved");
-		if (Extera::Bool(u"feed_in_menu"_q)) {
+		if (Exd::Bool(u"feed_in_menu"_q)) {
 			const auto feed = addAction(
-				tr::lng_extera_feed(),
+				tr::lng_exd_feed(),
 				{ &st::exdMenuIconFeed });
 			feed->setClickedCallback([=] {
-				Extera::ShowChannelFeed(controller);
+				Exd::ShowChannelFeed(controller);
 			});
 			tag("feed");
-			if (const auto unread = Extera::FeedUnreadCount(
+			if (const auto unread = Exd::FeedUnreadCount(
 					&controller->session())) {
 				const auto text = QString::number(unread);
 				const auto &font = st::dialogsUnreadFont;
@@ -876,10 +876,10 @@ void MainMenu::setupMenu() {
 			}
 		}
 		addAction(
-			tr::lng_extera_plugins(),
-			{ &st::exteraIconPlugins }
+			tr::lng_exd_plugins(),
+			{ &st::exdIconPlugins }
 		)->setClickedCallback([=] {
-			Extera::Plugins::ShowPluginsWindow(controller);
+			Exd::Plugins::ShowPluginsWindow(controller);
 		});
 		tag("plugins");
 		const auto session = &controller->session();
@@ -941,40 +941,40 @@ void MainMenu::setupMenu() {
 	tag("settings");
 
 	const auto streamer = addAction(
-		tr::lng_extera_streamer_mode(),
+		tr::lng_exd_streamer_mode(),
 		{ &st::menuIconUserHide });
 	streamer->toggleOn(
-		Extera::Config::Instance().boolChanges(u"streamer_mode"_q)
+		Exd::Config::Instance().boolChanges(u"streamer_mode"_q)
 	)->toggledChanges(
 	) | rpl::filter([](bool enabled) {
-		return enabled != Extera::Streamer::Active();
+		return enabled != Exd::Streamer::Active();
 	}) | rpl::on_next([](bool enabled) {
-		Extera::Config::Instance().setBool(u"streamer_mode"_q, enabled);
+		Exd::Config::Instance().setBool(u"streamer_mode"_q, enabled);
 	}, lifetime());
 	streamer->events(
 	) | rpl::filter([](not_null<QEvent*> e) {
 		return e->type() == QEvent::ContextMenu;
 	}) | rpl::on_next([=] {
-		Extera::Streamer::ShowMenu(controller);
+		Exd::Streamer::ShowMenu(controller);
 	}, streamer->lifetime());
 	tag("streamer");
 
-	if (Extera::Bool(u"ayu_features"_q)) {
+	if (Exd::Bool(u"ayu_features"_q)) {
 		addAction(
 			tr::lng_exd_ayu_ghost_mode(),
 			{ &st::menuIconStealth }
 		)->toggleOn(
-			Extera::GhostActiveValue()
+			Exd::GhostActiveValue()
 		)->toggledChanges(
 		) | rpl::filter([](bool enabled) {
-			return enabled != Extera::GhostActive();
+			return enabled != Exd::GhostActive();
 		}) | rpl::on_next([](bool enabled) {
-			Extera::SetGhostAll(enabled);
+			Exd::SetGhostAll(enabled);
 		}, lifetime());
 		tag("ghost");
 	}
 
-	Extera::Plugins::AddDrawerMenuItems([&](QString text, Fn<void()> handler) {
+	Exd::Plugins::AddDrawerMenuItems([&](QString text, Fn<void()> handler) {
 		const auto button = addAction(
 			rpl::single(std::move(text)),
 			{ &st::menuIconBotCommands });
@@ -1023,7 +1023,7 @@ void MainMenu::setupMenu() {
 	}, _nightThemeToggle->lifetime());
 	const auto holder = Ui::CreateChild<Ui::RpWidget>(this);
 	holder->hide();
-	Extera::Navigation::ApplyMenuLayout(_menu, holder);
+	Exd::Navigation::ApplyMenuLayout(_menu, holder);
 }
 
 void MainMenu::resizeEvent(QResizeEvent *e) {
@@ -1115,7 +1115,7 @@ void MainMenu::paintEvent(QPaintEvent *e) {
 	const auto clip = e->rect();
 	const auto cover = QRect(0, 0, width(), st::mainMenuCoverHeight);
 
-	if (const auto radius = Extera::Md3::DrawerCorners()
+	if (const auto radius = Exd::Md3::DrawerCorners()
 				? st::mainMenuRadius
 				: 0;
 			radius > 0) {

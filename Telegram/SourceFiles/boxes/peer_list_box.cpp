@@ -914,7 +914,7 @@ int PeerListRow::paintNameIconGetWidth(
 		int outerWidth,
 		bool selected) {
 	_statusIconRect = QRect();
-	_exteraIconRect = QRect();
+	_exdIconRect = QRect();
 	if (_skipPeerBadge
 		|| special()
 		|| !_savedMessagesStatus.isEmpty()
@@ -949,7 +949,7 @@ int PeerListRow::paintNameIconGetWidth(
 		.paused = false,
 	});
 	_statusIconRect = _badge.emojiStatusRect();
-	_exteraIconRect = _badge.exteraStatusRect();
+	_exdIconRect = _badge.exdStatusRect();
 	return width;
 }
 
@@ -2173,7 +2173,7 @@ crl::time PeerListContent::paintRow(
 				paintRowContent(q, now, index, false, 0);
 				for (const auto &rect : {
 						row->emojiIconRect(),
-						row->exteraIconRect() }) {
+						row->exdIconRect() }) {
 					if (!rect.isEmpty()) {
 						q.fillRect(rect, st.button.textBg);
 					}

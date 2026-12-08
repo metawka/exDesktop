@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/sandbox.h"
-#include "extera/exd_crash_log.h"
+#include "exd/exd_crash_log.h"
 
 #include "base/platform/base_platform_info.h"
 #include "base/platform/base_platform_process.h"

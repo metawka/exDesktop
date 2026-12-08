@@ -6,7 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_filters_menu.h"
-#include "extera/extera_config.h"
+#include "exd/exd_config.h"
 
 #include "api/api_chat_filters.h"
 #include "apiwrap.h"
@@ -165,7 +165,7 @@ void FiltersMenu::setup() {
 		refresh();
 	}, _outer.lifetime());
 
-	Extera::Config::Instance().boolChanges(
+	Exd::Config::Instance().boolChanges(
 		u"hide_all_chats"_q
 	) | rpl::on_next([=] {
 		refresh();
@@ -391,7 +391,7 @@ void FiltersMenu::refresh() {
 
 	auto now = base::flat_map<int, base::unique_qptr<Ui::SideBarButton>>();
 	const auto &currentFilter = _session->activeChatsFilterCurrent();
-	if (!currentFilter && Extera::Bool(u"hide_all_chats"_q)) {
+	if (!currentFilter && Exd::Bool(u"hide_all_chats"_q)) {
 		for (const auto &filter : filters->list()) {
 			if (filter.id()) {
 				_session->setActiveChatsFilter(filter.id());
@@ -403,7 +403,7 @@ void FiltersMenu::refresh() {
 	const auto withIcons = (tabsMode() != Mode::TextOnly);
 	_titleIconsLifetime.destroy();
 	for (const auto &filter : filters->list()) {
-		if (!filter.id() && Extera::Bool(u"hide_all_chats"_q)) {
+		if (!filter.id() && Exd::Bool(u"hide_all_chats"_q)) {
 			continue;
 		}
 		const auto nextIsLocked = (now.size() >= premiumFrom);

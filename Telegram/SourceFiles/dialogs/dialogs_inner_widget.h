@@ -324,7 +324,7 @@ private:
 	struct CachedRow {
 		QRect preview;
 		QRect badge;
-		QRect extera;
+		QRect exd;
 		QImage band;
 		std::pair<uint64, uint64> userpic;
 		bool bandDirty = true;
