@@ -151,10 +151,41 @@
 | Linux (alternative) | `exDesktop-linux-x64.*.tar.gz`, run the `exDesktop` file from the archive |
 | macOS (alternative) | `exDesktop-macos-arm64.*.dmg` or `.zip` for Apple Silicon |
 
-## Install on Linux / macOS
+## Install with one command
+
+**Windows** (PowerShell)
+```powershell
+irm https://raw.githubusercontent.com/metawka/exDesktop/main/install.ps1 | iex
+```
+
+**Linux / macOS**
 ```bash
 curl -fsSL https://raw.githubusercontent.com/metawka/exDesktop/main/install.sh | sh
 ```
+
+The installation menu offers stable and pre-release versions, build statuses and a choice of components.
+
+<details>
+<summary><b>Install without the menu</b></summary>
+
+| Windows | Linux / macOS | Purpose |
+|:--|:--|:--|
+| `-Yes` | `--yes` | latest stable version |
+| `-Version 7.5.1.1` | `--version=7.5.1.1` | given version |
+| `-Pre` | `--pre` | include pre-releases |
+| `-List` | `--list` | versions and statuses |
+| `-Dir "D:\exDesktop"` | `--prefix=/opt/exDesktop` | installation folder |
+| `-Portable` | | portable version |
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/metawka/exDesktop/main/install.ps1))) -Yes
+```
+```bash
+curl -fsSL https://raw.githubusercontent.com/metawka/exDesktop/main/install.sh | sh -s -- --yes
+```
+
+</details>
+
 All files are available on the [releases page](https://github.com/metawka/exDesktop/releases/latest).
 
 
