@@ -60,6 +60,9 @@ jobs:
       - name: Patch tgcalls CryptoHelper.h for C++ linkage
         run: python3 tdesktop/.github/patches/fix_tgcalls_crypto.py
 
+      - name: Patch tgcalls scoped_refptr declarations
+        run: python3 tdesktop/.github/patches/fix_tgcalls_nullability.py
+
       - name: Install build dependencies
         run: brew install automake libtool cmake wget pkg-config gnu-tar ninja nasm meson
 
@@ -155,6 +158,9 @@ jobs:
 
       - name: Patch tgcalls CryptoHelper.h for C++ linkage
         run: python3 tdesktop/.github/patches/fix_tgcalls_crypto.py
+
+      - name: Patch tgcalls scoped_refptr declarations
+        run: python3 tdesktop/.github/patches/fix_tgcalls_nullability.py
 
       - name: Install build dependencies
         run: brew install automake libtool cmake wget pkg-config gnu-tar ninja nasm meson
