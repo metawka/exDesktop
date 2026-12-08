@@ -9,6 +9,11 @@ on:
       tag:
         description: Release tag to attach files to
         required: false
+      arch:
+        description: Architecture
+        type: choice
+        options: [all, arm64, x64]
+        default: all
 
 permissions:
   contents: write
@@ -20,15 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-            name: arm64
-            prepare: ''
-          - runner: macos-15-intel
-            arch: x86_64
-            name: x64
-            prepare: x64-only
+        include: ${{ fromJSON(inputs.arch == 'x64' && '[{"runner":"macos-15-intel","arch":"x86_64","name":"x64","prepare":"x64-only"}]' || inputs.arch == 'arm64' && '[{"runner":"macos-15","arch":"arm64","name":"arm64","prepare":""}]' || '[{"runner":"macos-15","arch":"arm64","name":"arm64","prepare":""},{"runner":"macos-15-intel","arch":"x86_64","name":"x64","prepare":"x64-only"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     steps:
@@ -117,15 +114,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-            name: arm64
-            prepare: ''
-          - runner: macos-15-intel
-            arch: x86_64
-            name: x64
-            prepare: x64-only
+        include: ${{ fromJSON(inputs.arch == 'x64' && '[{"runner":"macos-15-intel","arch":"x86_64","name":"x64","prepare":"x64-only"}]' || inputs.arch == 'arm64' && '[{"runner":"macos-15","arch":"arm64","name":"arm64","prepare":""}]' || '[{"runner":"macos-15","arch":"arm64","name":"arm64","prepare":""},{"runner":"macos-15-intel","arch":"x86_64","name":"x64","prepare":"x64-only"}]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     env:
