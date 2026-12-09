@@ -14,12 +14,17 @@ on:
         type: choice
         options: [all, arm64, x64]
         default: all
+      libs_run:
+        description: Run ID with ready libraries
+        required: false
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
   libs:
+    if: ${{ !inputs.libs_run }}
     env:
       CLEAR_QT_BUILD_TREE: "1"
     strategy:
@@ -171,6 +176,8 @@ jobs:
         with:
           name: mac-libs-${{ matrix.name }}
           path: ${{ runner.temp }}
+          run-id: ${{ inputs.libs_run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Unpack ThirdParty libraries
         run: |
@@ -188,6 +195,9 @@ jobs:
             sleep 60
           done
           exit 1
+
+      - name: Patch nullability annotations
+        run: python3 tdesktop/.github/patches/fix_owt_nullability.py
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1.2
@@ -223,7 +233,7 @@ jobs:
         working-directory: tdesktop/out
         env:
           CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
-        run: cmake --build . --config Release --target Telegram --parallel "$(sysctl -n hw.ncpu)"
+        run: cmake --build . --config Release --target Telegram --parallel "$(sysctl -n hw.ncpu)" -- -k 0
 
       - name: Package
         working-directory: tdesktop/out/Release
