@@ -17,6 +17,9 @@ on:
       libs_run:
         description: Run ID with ready libraries
         required: false
+      build_minutes:
+        description: Build time limit in minutes
+        required: false
 
 permissions:
   actions: read
@@ -224,12 +227,35 @@ jobs:
             -D CMAKE_OBJCXX_FLAGS="-Xclang -fno-pch-timestamp"
 
       - name: Build
+        id: build
         working-directory: tdesktop/out
         env:
           CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
-        run: cmake --build . --config Release --target Telegram --parallel "$(sysctl -n hw.ncpu)" -- -k 0
+        run: |
+          deadline=$(( $(date +%s) + ${{ inputs.build_minutes || 285 }} * 60 ))
+          cmake --build . --config Release --target Telegram --parallel "$(sysctl -n hw.ncpu)" -- -k 0 &
+          build=$!
+          while kill -0 "$build" 2>/dev/null; do
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              pkill -TERM -x ninja || true
+              sleep 20
+              pkill -KILL -x ninja || true
+              pkill -KILL -f ccache || true
+              pkill -KILL -x clang || true
+              pkill -KILL -x clang++ || true
+              wait "$build" || true
+              sleep 10
+              ccache -s || true
+              echo "partial=1" >> "$GITHUB_OUTPUT"
+              echo "::warning::Time limit reached, the compiler cache is saved, run the build again to continue"
+              exit 0
+            fi
+            sleep 30
+          done
+          wait "$build"
 
       - name: Package
+        if: steps.build.outputs.partial != '1'
         working-directory: tdesktop/out/Release
         env:
           TAG_INPUT: ${{ inputs.tag }}
@@ -317,6 +343,7 @@ jobs:
             "$GITHUB_WORKSPACE/exDesktop-macos-${{ matrix.name }}.$VERSION.dmg"
 
       - name: Upload build artifact
+        if: steps.build.outputs.partial != '1'
         uses: actions/upload-artifact@v4
         with:
           name: exDesktop-macos-${{ matrix.name }}
@@ -326,7 +353,7 @@ jobs:
           retention-days: 7
 
       - name: Attach to release
-        if: github.event_name == 'release' || inputs.tag != ''
+        if: steps.build.outputs.partial != '1' && (github.event_name == 'release' || inputs.tag != '')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event_name == 'release' && github.ref_name || inputs.tag }}
