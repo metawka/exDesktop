@@ -5,9 +5,15 @@ description: Write new exDesktop plugins or port exteraGram (Android) plugins to
 
 # exDesktop plugins
 
-exDesktop runs exteraGram plugins (Python, SDK 1.4.6.2) on Windows, Linux and macOS. The plugin API is the same as on Android. There is no Java and no Android UI: the most used Java and Android classes are emulated in Python, and a large set of Android method hooks is mapped to desktop events with real Xposed semantics. Hooks outside that set are accepted but never fire. Everything that depends on them must be rewritten with the plugin API.
+exDesktop runs exteraGram plugins (Python, SDK 1.4.6.5) on Windows, Linux and macOS. The plugin API is the same as on Android. There is no Java and no Android UI: the most used Java and Android classes are emulated in Python, and a large set of Android method hooks is mapped to desktop events with real Xposed semantics. Hooks outside that set are accepted but never fire. Everything that depends on them must be rewritten with the plugin API.
 
-Full documentation: https://exdesktop.xyz/docs/
+Full documentation: https://exdesktop.xyz/docs/ (beginner guide: `docs/sdk/plugin-basics.md` in the exDesktop repository). Base API reference: https://plugins.exteragram.app/docs. exDesktop follows it, and the sections below list only what differs on desktop.
+
+## Who you are helping
+
+- A user who asks for a new plugin may never have written one. Ask what the plugin should do in plain words, not which hooks to use. Pick the API yourself.
+- If the user wants to learn, explain each part of the code in short steps: metadata, `on_plugin_load`, the hook or menu item, settings. Link the matching page of https://plugins.exteragram.app/docs and say what is different on desktop.
+- Reply in the user's language. Strings in the plugin are in the language the user asked for.
 
 ## Task
 
@@ -16,6 +22,28 @@ Full documentation: https://exdesktop.xyz/docs/
 3. Write the plugin with the minimal number of changes. Keep the original strings, settings keys and network hosts.
 4. Check the result against the hard rules and the self check.
 5. After the code, write a short REPORT with three sections: kept, changed, dropped.
+
+## Writing a new plugin
+
+Build from the portable API first, then add desktop hooks only when nothing else does the job:
+
+1. Hooks on Telegram traffic: `add_hook("TL_...")`, `add_on_send_message_hook()`. Same on Android and desktop.
+2. Menu items (`MenuItemData`), settings (`create_settings`), `BulletinHelper`, `AlertDialogBuilder`.
+3. `client_utils` for sending and requests, `run_on_queue` for network and slow work, `run_on_ui_thread` to return to the UI.
+4. Java method hooks only from the table in "Method hooks". Anything else never fires on desktop.
+
+Base rules from exteraGram that beginners miss:
+- Defining `on_send_message_hook` or `pre_request_hook` is not enough: register it in `on_plugin_load`.
+- Every hook gets `account`. Pass it on (`self.client(account).send_text(...)` or `account=account`), otherwise the action goes to the account selected in the window.
+- `params.message` can be `None` for media without text. Check the type first.
+- `get_setting(key, default)` returns the default until the user changes the value. `set_setting(..., reload_settings=True)` rebuilds the settings page.
+- Use `self.logger.info("x %s", value)` with separate arguments, `self.logger.exception(...)` inside `except`. On desktop the log goes to the client `log.txt` with the prefix `Plugins:`; with Developer Mode the plugin card shows the full traceback.
+- Hooks, menu items and method hooks are removed on unload automatically. Stop own threads with `self.stop_event` or `self.register_cleanup(fn)`.
+- Declare every permission the plugin needs in `__permissions__` (`messages.read`, `messages.send`, `network`, `files`, `intents`, `settings`, `hooks`, `native`), so the user is not asked at runtime.
+
+Testing on desktop needs no ADB or phone: Settings, exDesktop, Plugins, enable the engine, Developer Mode and Unknown Sources, then "Install from File" or click the `.plugin` file in any chat. Install the file again after each change.
+
+For a new plugin `__id__` has no `_exd` suffix and there is no `__ported_from__`. Set `__desktop__ = True` and `__desktop_os__` after testing.
 
 ## Plugin file
 
@@ -103,7 +131,7 @@ Working Telegram classes:
 - `ChatActivity.getChatActivityEnterView()`: `getFieldText()`, `setFieldText(text)`, `getEditField().getText()` read and change the message field of the open chat.
 - `PluginsController.getInstance()`: `plugins`, `getPlugin(id)`, `isPluginEnabled(id)`, `setPluginEnabled(id, enabled)`.
 - `presentFragment(DialogsActivity(args))` with `DialogsActivityDelegate` opens a chat picker, `GroupCreateActivity` with `GroupCreateActivityDelegate` picks several users or chats, `PluginSettingsActivity(plugin)` opens the plugin settings.
-- `FileLoader` paths point to the plugin cache: Telegram files are not downloaded for plugins.
+- `FileLoader.loadFile` downloads a Telegram document to the plugin cache at `getPathToAttach`, then `NotificationCenter.fileLoaded` (or `fileLoadFailed`) is posted. `cancelLoadFile` and `isLoadingFile` work.
 
 ## Method hooks
 
