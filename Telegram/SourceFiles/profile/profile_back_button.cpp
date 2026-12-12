@@ -87,7 +87,9 @@ void BackButton::paintEvent(QPaintEvent *e) {
 
 	auto p = QPainter(this);
 
-	p.fillRect(e->rect(), st::profileBg);
+	if (!style::Md3Enabled() || !style::Md3Floating()) {
+		p.fillRect(e->rect(), st::profileBg);
+	}
 	st::topBarBack.paint(
 		p,
 		st::historyAdminLogTopBarLeft,

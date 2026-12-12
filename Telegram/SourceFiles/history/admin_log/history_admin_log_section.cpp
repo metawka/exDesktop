@@ -34,8 +34,20 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
 #include "styles/style_info.h"
+#include "ui/painter.h"
 
 namespace AdminLog {
+namespace {
+
+[[nodiscard]] bool ExdFloatingBar() {
+	return style::Md3Enabled() && style::Md3Floating();
+}
+
+[[nodiscard]] style::margins ExdBarMargins() {
+	return ExdFloatingBar() ? st::exdTopBarPlaqueMargins : style::margins();
+}
+
+} // namespace
 
 class FixedBar final : public Ui::RpWidget {
 public:
@@ -216,8 +228,12 @@ void FixedBar::applySearch() {
 }
 
 int FixedBar::resizeGetHeight(int newWidth) {
-	const auto offset = st::historySendRight + st::lineWidth;
-	const auto searchShownLeft = st::topBarArrowPadding.left();
+	const auto margins = ExdBarMargins();
+	const auto offset = st::historySendRight
+		+ st::lineWidth
+		+ margins.right();
+	const auto searchShownLeft = st::topBarArrowPadding.left()
+		+ margins.left();
 	const auto searchHiddenLeft = newWidth - _search->width() - offset;
 	const auto searchShown = _searchShownAnimation.value(_searchShown
 		? 1.
@@ -228,8 +244,8 @@ int FixedBar::resizeGetHeight(int newWidth) {
 		searchShown);
 	_search->moveToLeft(searchCurrentLeft, 0);
 	_backButton->setOpacity(1. - searchShown);
-	_backButton->resizeToWidth(searchCurrentLeft);
-	_backButton->moveToLeft(0, 0);
+	_backButton->resizeToWidth(searchCurrentLeft - margins.left());
+	_backButton->moveToLeft(margins.left(), 0);
 
 	const auto cancelLeft = newWidth - _cancel->width() - offset;
 	_cancel->moveToLeft(cancelLeft, 0);
@@ -261,7 +277,7 @@ void FixedBar::setAnimatingMode(bool enabled) {
 			setAttribute(Qt::WA_OpaquePaintEvent, false);
 			hideChildren();
 		} else {
-			setAttribute(Qt::WA_OpaquePaintEvent);
+			setAttribute(Qt::WA_OpaquePaintEvent, !ExdFloatingBar());
 			showChildren();
 			_field->hide();
 			_cancel->setVisible(false);
@@ -271,8 +287,20 @@ void FixedBar::setAnimatingMode(bool enabled) {
 }
 
 void FixedBar::paintEvent(QPaintEvent *e) {
-	if (!_animatingMode) {
-		auto p = QPainter(this);
+	if (_animatingMode) {
+		return;
+	}
+	auto p = QPainter(this);
+	if (ExdFloatingBar()) {
+		const auto plaque = QRectF(rect().marginsRemoved(ExdBarMargins()));
+		const auto radius = std::min(
+			float64(st::exdTopBarPlaqueRadius),
+			plaque.height() / 2.);
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(Ui::Md3PlaqueBg(st::topBarBg->c));
+		p.drawRoundedRect(plaque, radius, radius);
+	} else {
 		p.fillRect(e->rect(), st::topBarBg);
 	}
 }
@@ -618,7 +646,9 @@ void Widget::resizeEvent(QResizeEvent *e) {
 	const auto delta = takeTopDelta();
 	const auto newScrollTop = _scroll->scrollTop() + delta;
 	_fixedBar->resizeToWidth(contentWidth);
-	_fixedBarShadow->resize(contentWidth, st::lineWidth);
+	_fixedBarShadow->resize(
+		contentWidth,
+		ExdFloatingBar() ? 0 : st::lineWidth);
 
 	const auto bottom = height();
 	const auto scrollHeight = bottom
@@ -646,7 +676,9 @@ void Widget::resizeEvent(QResizeEvent *e) {
 	_settingsFilter->setGeometry(fullWidthButtonRect);
 	_whatIsThis->moveToRight(
 		st::historySendRight,
-		bottom - _whatIsThis->height());
+		(bottom
+			- _settingsFilter->height()
+			+ (_settingsFilter->height() - _whatIsThis->height()) / 2));
 
 	updateScrollDownPosition();
 }

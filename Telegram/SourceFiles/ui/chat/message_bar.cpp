@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/ui_utility.h"
+#include "ui/widgets/buttons.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -529,7 +530,11 @@ void MessageBar::ensureGradientsCreated(int size) {
 		bits += perLine;
 	}
 	memset(bits, 255, perLine * 2);
-	auto bottom = style::colorizeImage(bottomMask, st::historyPinnedBg);
+	auto bottom = style::colorizeImage(
+		bottomMask,
+		((style::Md3Enabled() && style::Md3Floating())
+			? Md3PlaqueBg(st::topBarBg->c)
+			: st::historyPinnedBg->c));
 	bottom.setDevicePixelRatio(style::DevicePixelRatio());
 	auto top = bottom.mirrored();
 	_bottomBarGradient = Images::PixmapFast(std::move(bottom));

@@ -103,6 +103,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/call_delayed.h"
 #include "window/main_window.h"
 #include "history/view/history_view_element.h"
+#include "history/view/history_view_pinned_section.h"
+#include "history/view/history_view_scheduled_section.h"
 #include "menu/menu_mark_as_read.h"
 #include "data/data_folder.h"
 #include "dialogs/dialogs_main_list.h"
@@ -110,6 +112,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_row.h"
 #include "window/window_columns.h"
 #include "exd/exd_md3.h"
+#include "ui/widgets/buttons.h"
 #include <QtWidgets/QApplication>
 #include <QtGui/QClipboard>
 #include <QtCore/QPointer>
@@ -2159,11 +2162,64 @@ bool ShowExdTestBox(
 			});
 		}
 		return true;
+	} else if (match->captured(1) == u"pinned"_q) {
+		const auto history = controller->activeChatCurrent().history();
+		if (!history) {
+			return false;
+		}
+		controller->showSection(
+			std::make_shared<HistoryView::PinnedMemento>(history));
+		return true;
+	} else if (match->captured(1) == u"scheduled"_q) {
+		const auto history = controller->activeChatCurrent().history();
+		if (!history) {
+			return false;
+		}
+		controller->showSection(
+			std::make_shared<HistoryView::ScheduledMemento>(history));
+		return true;
 	} else if (match->captured(1) == u"ai"_q) {
 		Exd::ShowAiChatSection(controller);
 		return true;
 	} else if (match->captured(1) == u"feed"_q) {
 		Exd::ShowChannelFeed(controller);
+		return true;
+	} else if (match->captured(1) == u"groups"_q) {
+		auto f = QFile(u"exd_groups.txt"_q);
+		if (f.open(QIODevice::WriteOnly)) {
+			const auto window = controller->widget();
+			auto lines = QStringList();
+			for (const auto w : QApplication::allWidgets()) {
+				if (w->window() != window
+					|| !w->isVisible()
+					|| !Ui::GroupedItemDebug(w)) {
+					continue;
+				}
+				const auto g = QRect(w->mapTo(window, QPoint()), w->size());
+				auto chain = QString();
+				auto parent = w->parentWidget();
+				for (auto i = 0; parent && i != 4; ++i) {
+					chain += u" < "_q
+						+ QString::fromLatin1(parent->metaObject()->className())
+						+ u"("_q + QString::number(parent->y())
+						+ u","_q + QString::number(parent->height()) + u")"_q;
+					parent = parent->parentWidget();
+				}
+				lines.push_back(QString::number(g.y()).rightJustified(6, '0') + u" "_q + u"%1 %2 y=%3..%4 x=%5 w=%6 local=%7 above=%8 below=%9 %10"_q
+					.arg(QString::fromLatin1(w->metaObject()->className()))
+					.arg(quintptr(w), 0, 16)
+					.arg(g.y())
+					.arg(g.y() + g.height())
+					.arg(g.x())
+					.arg(g.width())
+					.arg(w->y())
+					.arg(Ui::GroupedNeighbourDebug(w, true))
+					.arg(Ui::GroupedNeighbourDebug(w, false))
+					.arg(chain));
+			}
+			lines.sort();
+			f.write(lines.join('\n').toUtf8());
+		}
 		return true;
 	} else if (match->captured(1) == u"probe"_q) {
 		class Probe final : public QObject {
@@ -2465,7 +2521,7 @@ const std::vector<LocalUrlHandler> &LocalUrlHandlers() {
 			ShowExdBadge
 		},
 		{
-			u"^exd_test_box/?\\?kind=(install|port|profile|crash|rmb|forward|archive|archiveread|close|self|state|third|menu|esc|plugins|md3|lmb|fuzz|paste|ai|feed|probe|pwresize|kpm|shot)(&x=(\\d+)&y=(\\d+))?(&|$)"_q,
+			u"^exd_test_box/?\\?kind=(install|port|profile|crash|rmb|forward|archive|archiveread|close|self|state|third|menu|esc|plugins|md3|lmb|fuzz|paste|ai|feed|probe|pwresize|kpm|shot|pinned|scheduled|groups)(&x=(\\d+)&y=(\\d+))?(&|$)"_q,
 			ShowExdTestBox
 		},
 		{

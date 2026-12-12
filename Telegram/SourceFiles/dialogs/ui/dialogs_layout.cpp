@@ -513,7 +513,9 @@ void PaintStreamerRow(
 		int height,
 		const PaintContext &context) {
 	const auto geometry = QRect(0, 0, context.width, height);
-	if (Exd::Md3::RoundedSelection()) {
+	if (context.exdGrouped && ExdGroupedList()) {
+		PaintExdGroupBackground(p, geometry, context);
+	} else if (Exd::Md3::RoundedSelection()) {
 		p.fillRect(geometry, context.currentBg);
 		const auto opacity = context.active
 			? 1.
@@ -628,12 +630,16 @@ void PaintRow(
 	if (swipeTranslation) {
 		p.translate(swipeMirrored ? swipeTranslation : -swipeTranslation, 0);
 	}
+	const auto grouped = context.exdGrouped && ExdGroupedList();
 	const auto activeRadius = Exd::Md3::RoundedSelection()
 		? st::dialogsRowActiveRadius
 		: 0;
 	const auto highlight = QRectF(
 		geometry.marginsRemoved(st::dialogsRowActiveMargins));
-	if (activeRadius > 0) {
+	auto groupShape = QPainterPath();
+	if (grouped) {
+		groupShape = PaintExdGroupBackground(p, geometry, context);
+	} else if (activeRadius > 0) {
 		p.fillRect(geometry, context.currentBg);
 		const auto exdOpacity = context.active
 			? 1.
@@ -657,9 +663,11 @@ void PaintRow(
 		auto ripple = context.active
 			? st::dialogsRippleBgActive
 			: st::dialogsRippleBg;
-		if (activeRadius > 0) {
-			auto clip = QPainterPath();
-			clip.addRoundedRect(highlight, activeRadius, activeRadius);
+		if (grouped || activeRadius > 0) {
+			auto clip = groupShape;
+			if (!grouped) {
+				clip.addRoundedRect(highlight, activeRadius, activeRadius);
+			}
 			p.save();
 			p.setClipPath(clip, Qt::IntersectClip);
 			row->paintRipple(p, 0, 0, context.width, &ripple->c);
@@ -1345,10 +1353,16 @@ void RowPainter::Paint(
 	}
 	const auto badgesState = entry->chatListBadgesState();
 	entry->chatListPreloadData(); // Allow chat list message resolve.
-	const auto canonicalItem = entry->chatListMessage();
+	const auto lastItem = entry->chatListMessage();
 	const auto item = history
 		? history->chatListPreviewMessage()
-		: canonicalItem;
+		: lastItem;
+	const auto lastTopic = (history && lastItem)
+		? lastItem->topic()
+		: nullptr;
+	const auto canonicalItem = (lastTopic && lastTopic->exdHidden())
+		? item
+		: lastItem;
 	const auto cloudDraft = [&]() -> const Data::Draft*{
 		if (!thread) {
 			return nullptr;
@@ -1652,20 +1666,44 @@ void PaintCollapsedRow(
 		int unread,
 		const PaintContext &context) {
 	const auto bar = QRect{ 0, 0, context.width, st::dialogsImportantBarHeight };
-	p.fillRect(
-		bar,
-		context.selected ? st::dialogsBgOver : context.currentBg);
-	row.paintRipple(p, 0, 0, context.width);
+	if (context.exdGrouped && ExdGroupedList()) {
+		const auto shape = PaintExdGroupBackground(p, bar, context);
+		p.save();
+		p.setClipPath(shape, Qt::IntersectClip);
+		row.paintRipple(p, 0, 0, context.width);
+		p.restore();
+	} else {
+		p.fillRect(
+			bar,
+			context.selected ? st::dialogsBgOver : context.currentBg);
+		row.paintRipple(p, 0, 0, context.width);
+	}
 
 	const auto unreadTop = (st::dialogsImportantBarHeight - st::dialogsUnreadHeight) / 2;
+	const auto tonalIcon = context.exdGrouped
+		&& ExdGroupedList()
+		&& folder
+		&& !context.narrow;
+	auto textShift = 0;
+	if (tonalIcon) {
+		const auto size = st::exdCollapsedIconSize;
+		const auto x = st::exdDialogsGroupInset + st::exdCollapsedIconLeft;
+		folder->paintUserpic(
+			p,
+			x,
+			(st::dialogsImportantBarHeight - size) / 2,
+			size);
+		textShift = x + size + st::exdCollapsedIconSkip
+			- st::dialogsTopBarLeftPadding;
+	}
 	if (!context.narrow || !folder) {
-		p.setFont(st::semiboldFont);
+		p.setFont(tonalIcon ? st::normalFont : st::semiboldFont);
 		p.setPen(st::dialogsNameFg);
 
 		const auto textBaseline = CollapsedRowTextBaseline();
 		const auto left = context.narrow
 			? ((context.width - st::semiboldFont->width(text)) / 2)
-			: st::dialogsTopBarLeftPadding;
+			: (st::dialogsTopBarLeftPadding + textShift);
 			// : context.st->padding.left();
 		p.drawText(left, textBaseline, text);
 	} else {
@@ -1690,6 +1728,98 @@ void PaintCollapsedRow(
 
 int PaintRightButton(QPainter &p, const PaintContext &context) {
 	return PaintRightButtonImpl(p, context);
+}
+
+bool ExdGroupedList() {
+	return style::Md3Grouped() && Exd::Md3::RoundedSelection();
+}
+
+QColor ExdGroupCardBg(float64 over) {
+	// Same tone as the grouped cards of menus and settings.
+	const auto base = st::dialogsBg->c;
+	const auto fg = st::windowFg->c;
+	const auto amount = 0.055 + 0.045 * std::clamp(over, 0., 1.);
+	return QColor(
+		int(base.red() + (fg.red() - base.red()) * amount),
+		int(base.green() + (fg.green() - base.green()) * amount),
+		int(base.blue() + (fg.blue() - base.blue()) * amount));
+}
+
+QColor ExdTonalBg() {
+	const auto base = st::dialogsBg->c;
+	const auto accent = st::windowBgActive->c;
+	const auto amount = 0.24;
+	return QColor(
+		int(base.red() + (accent.red() - base.red()) * amount),
+		int(base.green() + (accent.green() - base.green()) * amount),
+		int(base.blue() + (accent.blue() - base.blue()) * amount));
+}
+
+QPainterPath ExdGroupPath(QRect geometry, bool first, bool last) {
+	const auto inset = st::exdDialogsGroupInset;
+	const auto top = first
+		? st::exdDialogsGroupOuterSkip
+		: st::exdDialogsGroupGap;
+	const auto bottom = last ? st::exdDialogsGroupOuterSkip : 0;
+	const auto rect = QRectF(geometry.marginsRemoved(
+		{ inset, top, inset, bottom }));
+	auto path = QPainterPath();
+	if (rect.isEmpty()) {
+		return path;
+	}
+	const auto limit = std::min(rect.width(), rect.height()) / 2.;
+	const auto big = std::min(float64(st::exdDialogsGroupRadius), limit);
+	const auto small = std::min(
+		float64(st::exdDialogsGroupRadiusSmall),
+		limit);
+	const auto rt = first ? big : small;
+	const auto rb = last ? big : small;
+	path.moveTo(rect.left() + rt, rect.top());
+	path.lineTo(rect.right() - rt, rect.top());
+	path.arcTo(
+		QRectF(rect.right() - 2 * rt, rect.top(), 2 * rt, 2 * rt),
+		90.,
+		-90.);
+	path.lineTo(rect.right(), rect.bottom() - rb);
+	path.arcTo(
+		QRectF(rect.right() - 2 * rb, rect.bottom() - 2 * rb, 2 * rb, 2 * rb),
+		0.,
+		-90.);
+	path.lineTo(rect.left() + rb, rect.bottom());
+	path.arcTo(
+		QRectF(rect.left(), rect.bottom() - 2 * rb, 2 * rb, 2 * rb),
+		270.,
+		-90.);
+	path.lineTo(rect.left(), rect.top() + rt);
+	path.arcTo(
+		QRectF(rect.left(), rect.top(), 2 * rt, 2 * rt),
+		180.,
+		-90.);
+	path.closeSubpath();
+	return path;
+}
+
+QPainterPath PaintExdGroupBackground(
+		QPainter &p,
+		QRect geometry,
+		const PaintContext &context) {
+	p.fillRect(geometry, context.currentBg);
+	const auto shape = ExdGroupPath(
+		geometry,
+		context.exdGroupFirst,
+		context.exdGroupLast);
+	const auto hover = context.active
+		? 0.
+		: (context.exdHover >= 0.)
+		? context.exdHover
+		: context.selected
+		? 1.
+		: 0.;
+	auto hq = PainterHighQualityEnabler(p);
+	p.fillPath(
+		shape,
+		context.active ? st::dialogsBgActive->c : ExdGroupCardBg(hover));
+	return shape;
 }
 
 } // namespace Dialogs::Ui

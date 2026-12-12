@@ -9,7 +9,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "exd/exd_plugins.h"
+#include "exd/exd_glass.h"
 #include "exd/exd_md3.h"
+#include "exd/exd_home.h"
+#include "mainwidget.h"
 #include "exd/exd_safety.h"
 #include "ui/wrap/fade_wrap.h"
 
@@ -413,24 +416,33 @@ HistoryWidget::HistoryWidget(
 	_topBar->setVisualTabOrder(true);
 	_topBar->setExdFloating(true);
 	_topBars->setVisualTabOrder(true);
-	_exdFieldBack = std::make_unique<Ui::RpWidget>(this);
-	_exdFieldBack->setAttribute(Qt::WA_TransparentForMouseEvents);
-	_exdFieldBack->paintRequest() | rpl::on_next([=](QRect clip) {
-		if (!_list || !Exd::Md3::FloatingField()) {
-			return;
-		}
-		auto p = Painter(_exdFieldBack.get());
-		const auto restrictionHidden = fieldOrDisabledShown()
-			|| isRecording();
-		if ((restrictionHidden
-				|| replyTo()
-				|| readyToForward()
-				|| _kbShown
-				|| _suggestOptions)
-			&& !isSearching()) {
-			drawField(p, clip);
-		}
-	}, _exdFieldBack->lifetime());
+	_exdFieldBack = std::make_unique<Exd::Glass>(this, Exd::GlassDescriptor{
+		.layout = [=] { return exdGlassLayout(); },
+		.paintWallpaper = [=](QPainter &p, QRect clip) {
+			const auto content = this->controller()->content();
+			const auto fromy = content->backgroundFromY();
+			p.translate(0, fromy);
+			Window::SectionWidget::PaintBackground(
+				p,
+				this->controller()->currentChatTheme(),
+				QSize(width(), content->height()),
+				clip.translated(0, -fromy),
+				this->controller()->isGifPausedAtLeastFor(
+					Window::GifPauseReason::Any));
+			p.translate(0, -fromy);
+		},
+		.paintOver = [=](Painter &p, QRect clip) {
+			if (exdFieldBackShown()) {
+				drawField(p, clip);
+			}
+		},
+		.skipPaint = [=](not_null<QPaintEvent*> e) {
+			return _showAnimation
+				|| this->controller()->contentOverlapped(
+					_exdFieldBack.get(),
+					e);
+		},
+	});
 	_muteUnmute->setVisualTabOrder(true);
 
 	session().downloaderTaskFinished() | rpl::on_next([=] {
@@ -662,6 +674,7 @@ HistoryWidget::HistoryWidget(
 		return false;
 	});
 	InitMessageFieldFade(_field, st::historyComposeField.textBg);
+	_field->setExdCentered(Exd::Md3::FloatingField());
 
 	setupFastButtonMode();
 	initAiButton();
@@ -3250,7 +3263,10 @@ void HistoryWidget::setupGiftToChannelButton() {
 		st::historyGiftToChannel);
 	_giftToChannel->setAccessibleName(tr::lng_gift_channel_title(tr::now));
 	widthValue() | rpl::on_next([=](int width) {
-		_giftToChannel->moveToRight(0, 0, width);
+		_giftToChannel->moveToRight(
+			exdExtraPadding(),
+			exdExtraPadding(),
+			width);
 	}, _giftToChannel->lifetime());
 	_giftToChannel->setClickedCallback([=] {
 		Ui::ShowStarGiftBox(controller(), _peer);
@@ -3266,7 +3282,7 @@ void HistoryWidget::setupGiftToChannelButton() {
 			: nullptr;
 		if (newParent) {
 			_giftToChannel->setParent(newParent);
-			_giftToChannel->moveToRight(0, 0);
+			_giftToChannel->moveToRight(exdExtraPadding(), exdExtraPadding());
 			refreshGiftToChannelShown();
 		}
 	}, _giftToChannel->lifetime());
@@ -3278,7 +3294,10 @@ void HistoryWidget::setupDirectMessageButton() {
 		st::historyDirectMessage);
 		_directMessage->setAccessibleName(tr::lng_profile_direct_messages(tr::now));
 	widthValue() | rpl::on_next([=](int width) {
-		_directMessage->moveToLeft(0, 0, width);
+		_directMessage->moveToLeft(
+			exdExtraPadding(),
+			exdExtraPadding(),
+			width);
 	}, _directMessage->lifetime());
 	_directMessage->setClickedCallback([=] {
 		if (const auto channel = _peer ? _peer->asChannel() : nullptr) {
@@ -3303,7 +3322,7 @@ void HistoryWidget::setupDirectMessageButton() {
 			: nullptr;
 		if (newParent) {
 			_directMessage->setParent(newParent);
-			_directMessage->moveToLeft(0, 0);
+			_directMessage->moveToLeft(exdExtraPadding(), exdExtraPadding());
 			refreshDirectMessageShown();
 		}
 	}, _directMessage->lifetime());
@@ -3872,8 +3891,8 @@ void HistoryWidget::showHistory(
 
 		_list = _scroll->setOwnedWidget(
 			object_ptr<HistoryInner>(this, _scroll, controller(), _history));
-		_list->setExdTopInset(_exdTopInset);
-		_list->setExdBottomInset(_exdBottomInset);
+		_list->setExdTopInset(exdTopSkip());
+		_list->setExdBottomInset(exdBottomSkip());
 		_pullToNext->reset(anim::type::instant);
 		_list->sendIntroSticker(
 		) | rpl::on_next([=](not_null<DocumentData*> sticker) {
@@ -4573,6 +4592,7 @@ bool HistoryWidget::canWriteMessage() const {
 }
 
 void HistoryWidget::updateControlsVisibility() {
+	exdUpdateHome();
 	auto fieldDisabledRemoved = (_fieldDisabled != nullptr);
 	auto fieldVisibilityChanged = false;
 	const auto hideExtra = hideExtraButtons();
@@ -4673,6 +4693,8 @@ void HistoryWidget::updateControlsVisibility() {
 		if (isChoosingTheme()) {
 			_chooseTheme->show();
 			setInnerFocus();
+			toggle(nullptr);
+		} else if (isSearching() && Exd::Md3::FloatingField()) {
 			toggle(nullptr);
 		} else if (isReportMessages()) {
 			toggle(_reportMessages);
@@ -6124,6 +6146,9 @@ void HistoryWidget::hideChildWidgets() {
 		_businessBotStatus->hide();
 	}
 	hideChildren();
+	if (_exdHome) {
+		crl::on_main(this, [=] { exdUpdateHome(); });
+	}
 }
 
 void HistoryWidget::hideSelectorControlsAnimated() {
@@ -7862,6 +7887,141 @@ void HistoryWidget::recountChatWidth() {
 	controller()->adaptive().setChatLayout(layout);
 }
 
+int HistoryWidget::exdExtraPadding() const {
+	return (Exd::Md3::FloatingField() && st::historyComposePillRadius > 0)
+		? st::exdComposeExtraPadding
+		: 0;
+}
+
+int HistoryWidget::exdTopSkip() const {
+	return _exdTopInset ? (_exdTopInset + st::exdGlassInset) : 0;
+}
+
+void HistoryWidget::exdUpdateHome() {
+	// A chat opened in the modern view leaves this widget without a peer.
+	const auto chatShown = bool(controller()->activeChatCurrent());
+	if (!_peer && !chatShown && Exd::HomeScreen::Enabled()) {
+		if (!_exdHome) {
+			_exdHome.create(this, controller());
+			controller()->activeChatChanges(
+			) | rpl::on_next([=] {
+				crl::on_main(this, [=] { exdUpdateHome(); });
+			}, _exdHome->lifetime());
+		}
+		_exdHome->setGeometry(rect());
+		_exdHome->show();
+		_exdHome->raise();
+	} else if (_exdHome) {
+		_exdHome->hide();
+		_exdHome->resetPrivacy();
+	}
+}
+
+int HistoryWidget::exdBottomSkip() const {
+	return _exdBottomInset ? (_exdBottomInset + st::exdGlassInsetBottom) : 0;
+}
+
+bool HistoryWidget::exdFieldBackShown() const {
+	return _list
+		&& !isSearching()
+		&& !isChoosingTheme()
+		&& (fieldOrDisabledShown()
+			|| isRecording()
+			|| replyTo()
+			|| readyToForward()
+			|| _kbShown
+			|| _suggestOptions);
+}
+
+QRect HistoryWidget::exdFieldPill() const {
+	const auto extra = exdExtraPadding();
+	const auto header = _editMsgId
+		|| _replyTo
+		|| readyToForward()
+		|| _kbReplyTo
+		|| _previewDrawPreview
+		|| _suggestOptions;
+	const auto &margins = st::historyComposePillMargins;
+	const auto type = _send->type();
+	const auto sendInside = (type == Ui::SendButton::Type::Record)
+		|| (type == Ui::SendButton::Type::Round);
+	const auto right = (!_send->isHidden() && !sendInside)
+		? _send->x()
+		: width();
+	const auto top = _field->y()
+		- st::historySendPadding
+		- extra
+		- (header ? st::historyReplyHeight : 0);
+	const auto bottom = _field->y()
+		+ fieldHeight()
+		+ st::historySendPadding
+		+ extra;
+	return QRect(0, top, right, bottom - top).marginsRemoved(margins);
+}
+
+Exd::GlassLayout HistoryWidget::exdGlassLayout() const {
+	auto result = Exd::GlassLayout();
+	if (!_list || !_topBar->exdFloating()) {
+		return result;
+	}
+	result.active = true;
+	result.topEdge = _exdTopInset
+		? (_exdTopInset - st::exdPinnedPlaqueMargins.bottom())
+		: 0;
+	result.bottomEdge = _exdBottomInset
+		? (height() - _exdBottomInset + st::historyComposePillMargins.top())
+		: 0;
+	const auto addTop = [&](int left, int top, int bottom) {
+		const auto &margins = st::exdTopBarPlaqueMargins;
+		const auto rect = QRect(
+			left + margins.left(),
+			top,
+			width() - left - margins.left() - margins.right(),
+			bottom - top);
+		if (!rect.isEmpty()) {
+			result.shapes.push_back({
+				.rect = rect,
+				.radius = st::exdTopBarPlaqueRadius,
+				.base = st::topBarBg->c,
+			});
+		}
+	};
+	const auto first = st::exdTopBarPlaqueMargins.top();
+	const auto left = _subsectionTabs ? _subsectionTabs->leftSkip() : 0;
+	const auto bar = _topBar->bottomNoMargins();
+	if (left > 0) {
+		addTop(0, first, bar - st::exdTopBarPlaqueMargins.bottom());
+		if (_exdTopInset > bar) {
+			addTop(
+				left,
+				bar + st::exdPinnedPlaqueMargins.top(),
+				result.topEdge);
+		}
+	} else {
+		addTop(0, first, result.topEdge);
+	}
+	if (exdFieldBackShown()) {
+		result.shapes.push_back({
+			.rect = exdFieldPill(),
+			.radius = st::historyComposePillRadius,
+			.base = st::historyComposePillBg->c,
+		});
+	}
+	if (!_kbScroll->isHidden()) {
+		const auto &margins = st::historyComposePillMargins;
+		const auto keyboard = _kbScroll->geometry().marginsRemoved(
+			{ margins.left(), 0, margins.right(), margins.bottom() });
+		if (!keyboard.isEmpty()) {
+			result.shapes.push_back({
+				.rect = keyboard,
+				.radius = st::exdPinnedPlaqueRadius,
+				.base = st::historyComposePillBg->c,
+			});
+		}
+	}
+	return result;
+}
+
 int HistoryWidget::fieldHeight() const {
 	if (!_richDraftPreview->isHidden()) {
 		return _richDraftPreview->height();
@@ -8048,6 +8208,7 @@ void HistoryWidget::updateSendAsFileGeometry() {
 }
 
 void HistoryWidget::moveFieldControls() {
+	const auto exdExtra = exdExtraPadding();
 	auto keyboardHeight = 0;
 	auto bottom = height();
 	auto maxKeyboardHeight = computeMaxFieldHeight() - fieldHeight();
@@ -8062,6 +8223,8 @@ void HistoryWidget::moveFieldControls() {
 // (_attachDocument|_attachPhoto) _field (_ttlInfo) (_scheduled) (_giftToUser) (_silent|_cmdStart|_kbShow) (_toggleSuggestPost) (_kbHide|_tabbedSelectorToggle) _send
 // (_botStart|_unblock|_joinChannel|_muteUnmute|_reportMessages)
 
+	const auto exdFullBottom = bottom;
+	bottom -= exdExtra;
 	auto buttonsBottom = bottom - _attachToggle->height();
 	auto left = st::historySendRight;
 	if (_botMenu) {
@@ -8133,6 +8296,7 @@ void HistoryWidget::moveFieldControls() {
 		_field->y()
 			- st::historySendPadding
 			- _fieldBarCancel->height()
+			- exdExtra
 			+ (exdFloating ? st::historyComposePillMargins.top() : 0));
 	if (_exdCharsCounter) {
 		const auto barTop = _fieldBarCancel->isHidden()
@@ -8150,20 +8314,21 @@ void HistoryWidget::moveFieldControls() {
 		_exdCharsCounter->raise();
 	}
 	if (_inlineResults) {
-		_inlineResults->moveBottom(_field->y() - st::historySendPadding);
+		_inlineResults->moveBottom(
+			_field->y() - st::historySendPadding - exdExtra);
 	}
 	if (_tabbedPanel) {
-		_tabbedPanel->moveBottomRight(buttonsBottom, width());
+		_tabbedPanel->moveBottomRight(buttonsBottom - exdExtra, width());
 	}
 	if (_attachBotsMenu) {
 		_attachBotsMenu->moveToLeft(
 			0,
-			buttonsBottom - _attachBotsMenu->height());
+			buttonsBottom - exdExtra - _attachBotsMenu->height());
 	}
 
 	const auto fullWidthButtonRect = myrtlrect(
 		0,
-		bottom - _botStart->height(),
+		exdFullBottom - _botStart->height(),
 		width(),
 		_botStart->height());
 	_botStart->setGeometry(fullWidthButtonRect);
@@ -8778,6 +8943,7 @@ void HistoryWidget::resizeEvent(QResizeEvent *e) {
 
 void HistoryWidget::updateControlsGeometry() {
 	Ui::MarkMd3StackHost(this);
+	exdUpdateHome();
 	const auto width = this->width();
 
 	_topBar->resizeToWidth(width);
@@ -8851,13 +9017,14 @@ void HistoryWidget::updateControlsGeometry() {
 	if (_exdTopInset != inset) {
 		_exdTopInset = inset;
 		if (_list) {
-			_list->setExdTopInset(inset);
+			_list->setExdTopInset(exdTopSkip());
 		}
 	}
 	if (overlay) {
 		_topBars->raise();
 		_topBar->raise();
 	}
+	Ui::MarkMd3StackGlass(this, overlay);
 	_exdFieldBack->setGeometry(rect());
 	if (Exd::Md3::FloatingField()) {
 		_exdFieldBack->show();
@@ -9169,7 +9336,7 @@ void HistoryWidget::updateHistoryGeometry(
 	if (_businessBotStatus) {
 		newScrollHeight -= _businessBotStatus->bar().height();
 	}
-	auto exdFieldPart = 0;
+	const auto exdBefore = newScrollHeight;
 	if (isChoosingTheme()) {
 		newScrollHeight -= _chooseTheme->height();
 	} else if (!editingMessage()
@@ -9181,9 +9348,10 @@ void HistoryWidget::updateHistoryGeometry(
 			|| isReportMessages())) {
 		newScrollHeight -= _unblock->height();
 	} else {
-		const auto exdBefore = newScrollHeight;
 		if (editingMessage() || _canSendMessages) {
-			newScrollHeight -= (fieldHeight() + 2 * st::historySendPadding);
+			newScrollHeight -= fieldHeight()
+				+ 2 * st::historySendPadding
+				+ 2 * exdExtraPadding();
 		} else if (_sendRestriction) {
 			newScrollHeight -= _sendRestriction->height();
 		}
@@ -9194,22 +9362,27 @@ void HistoryWidget::updateHistoryGeometry(
 			|| _suggestOptions) {
 			newScrollHeight -= st::historyReplyHeight;
 		}
-		exdFieldPart = (Exd::Md3::FloatingField() && !_kbShown)
-			? (exdBefore - newScrollHeight)
-			: 0;
 		if (_kbShown) {
 			newScrollHeight -= _kbScroll->height();
 		}
 	}
+	const auto exdFieldPart = !Exd::Md3::FloatingField()
+		? 0
+		: (exdBefore
+			- newScrollHeight
+			+ (_subsectionTabs ? _subsectionTabs->bottomSkip() : 0));
 	newScrollHeight += exdFieldPart;
 	if (_exdBottomInset != exdFieldPart) {
 		_exdBottomInset = exdFieldPart;
 		if (_list) {
-			_list->setExdBottomInset(exdFieldPart);
+			_list->setExdBottomInset(exdBottomSkip());
 		}
-		_cornerButtons.setExdBottomSkip(exdFieldPart);
+		_cornerButtons.setExdBottomSkip(exdBottomSkip());
 	}
 	newScrollHeight += _exdTopInset;
+	_scroll->setBarTopInset(exdTopSkip());
+	_scroll->setBarBottomInset(exdBottomSkip());
+	_exdFieldBack->update();
 	if (newScrollHeight <= 0) {
 		return;
 	}
@@ -9238,7 +9411,9 @@ void HistoryWidget::updateHistoryGeometry(
 	}
 	if (_subsectionTabs) {
 		const auto tabsBottomSkip = _subsectionTabs->bottomSkip();
-		const auto scrollBottom = _scroll->y() + newScrollHeight;
+		const auto scrollBottom = _scroll->y()
+			+ newScrollHeight
+			- exdFieldPart;
 		const auto areaHeight = scrollBottom
 			+ tabsBottomSkip
 			- subsectionTabsTop;
@@ -9764,6 +9939,7 @@ int HistoryWidget::computeMaxFieldHeight() const {
 			? st::historyReplyHeight
 			: 0)
 		- (2 * st::historySendPadding)
+		- (2 * exdExtraPadding())
 		- st::historyReplyHeight; // at least this height for history.
 	return std::min(st::historyComposeFieldMaxHeight, available);
 }
@@ -12056,31 +12232,7 @@ void HistoryWidget::drawField(Painter &p, const QRect &rect) {
 	}
 	p.setInactive(
 		controller()->isGifPausedAtLeastFor(Window::GifPauseReason::Any));
-	if (const auto pillRadius = Exd::Md3::FloatingField()
-				? st::historyComposePillRadius
-				: 0;
-			pillRadius > 0) {
-		const auto &margins = st::historyComposePillMargins;
-		const auto sendType = _send
-			? _send->type()
-			: Ui::SendButton::Type::Send;
-		const auto sendInside = (sendType == Ui::SendButton::Type::Record)
-			|| (sendType == Ui::SendButton::Type::Round);
-		const auto right = (_send && !_send->isHidden() && !sendInside)
-			? _send->x()
-			: width();
-		const auto pill = QRect(
-			margins.left(),
-			backy + margins.top(),
-			right - margins.right() - margins.left(),
-			backh - margins.top() - margins.bottom());
-		const auto radius = std::min(pillRadius, pill.height() / 2);
-		auto hq = PainterHighQualityEnabler(p);
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::historyComposePillBg);
-		p.drawRoundedRect(myrtlrect(pill), radius, radius);
-		backy += margins.top();
-	} else {
+	if (!exdExtraPadding()) {
 		p.fillRect(myrtlrect(0, backy, width(), backh), st::historyReplyBg);
 	}
 
@@ -12378,7 +12530,7 @@ void HistoryWidget::paintEvent(QPaintEvent *e) {
 				drawField(p, clip);
 			}
 		}
-	} else {
+	} else if (!_exdHome || _exdHome->isHidden()) {
 		const auto w = 0
 			+ st::msgServiceFont->width(tr::lng_willbe_history(tr::now))
 			+ st::msgPadding.left()

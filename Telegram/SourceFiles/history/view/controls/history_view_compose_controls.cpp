@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_compose_controls.h"
 #include "exd/exd_md3.h"
+#include "exd/exd_utils.h"
+#include "base/invoke_queued.h"
+#include "ui/widgets/buttons.h"
 
 #include "api/api_chat_participants.h"
 #include "api/api_compose_with_ai.h"
@@ -1758,12 +1761,12 @@ rpl::producer<int> ComposeControls::height() const {
 			_writeRestriction.value(),
 			_hidden.value()) | rpl::map(!_1 && !_2),
 		_wrap->heightValue(),
-		rpl::single(_st.attach.height));
+		rpl::single(_st.attach.height + 2 * exdExtraPadding()));
 }
 
 int ComposeControls::heightCurrent() const {
 	return (_writeRestriction.current() || _hidden.current())
-		? _st.attach.height
+		? (_st.attach.height + 2 * exdExtraPadding())
 		: _wrap->height();
 }
 
@@ -3366,6 +3369,7 @@ void ComposeControls::initField() {
 		return false;
 	});
 	InitMessageFieldFade(_field, _st.field.textBg);
+	_field->setExdCentered(exdFloating());
 	_field->setEditLinkCallback(
 		DefaultEditLinkCallback(_show, _field, &_st.boxField));
 	_field->setEditLanguageCallback(DefaultEditLanguageCallback(_show));
@@ -3559,7 +3563,62 @@ bool ComposeControls::suppressSendAction() const {
 			_field->getLastText());
 }
 
+void ComposeControls::updateExdMathGhost() {
+	const auto value = Exd::InlineMathValue(_field->getLastText());
+	if (!value) {
+		if (_exdMathGhost) {
+			_exdMathGhost->hide();
+		}
+		return;
+	}
+	if (!_exdMathGhost) {
+		_exdMathGhost = base::make_unique_q<Ui::RpWidget>(_field.get());
+		_exdMathGhost->setAttribute(Qt::WA_TransparentForMouseEvents);
+		const auto raw = _exdMathGhost.get();
+		raw->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(raw);
+			const auto font = _field->rawTextEdit()->font();
+			const auto metrics = QFontMetrics(font);
+			p.setFont(font);
+			p.setPen(st::windowSubTextFg);
+			const auto baseline = (raw->height() - metrics.height()) / 2
+				+ metrics.ascent();
+			p.drawText(0, baseline, raw->property("exd_text").toString());
+		}, raw->lifetime());
+	}
+	const auto raw = _exdMathGhost.get();
+	raw->setProperty("exd_text", *value);
+	const auto edit = _field->rawTextEdit();
+	const auto metrics = QFontMetrics(edit->font());
+	const auto cursor = edit->cursorRect();
+	const auto point = edit->viewport()->mapTo(
+		_field.get(),
+		cursor.topRight());
+	raw->setGeometry(
+		point.x() + style::ConvertScale(2),
+		point.y(),
+		metrics.horizontalAdvance(*value) + style::ConvertScale(2),
+		cursor.height());
+	raw->update();
+	raw->raise();
+	raw->show();
+}
+
 void ComposeControls::fieldChanged() {
+	updateExdMathGhost();
+	const auto original = _field->getLastText();
+	if (const auto math = Exd::InlineMathResult(original)) {
+		const auto result = *math;
+		InvokeQueued(_field, [=] {
+			if (_field->getLastText() != original) {
+				return;
+			}
+			_field->setTextWithTags(
+				TextWithTags{ result },
+				Ui::InputField::HistoryAction::MergeEntry);
+			_field->setCursorPosition(int(result.size()));
+		});
+	}
 	if (_history) {
 		[[maybe_unused]] const auto ignored
 			= Exd::Plugins::InterceptClientEvent(
@@ -4413,6 +4472,7 @@ void SetupRestrictionView(
 		} else if (!state->label) {
 			return;
 		} else if (state->button) {
+			const auto skip = (widget->height() - st->send.inner.height) / 2;
 			const auto available = widget->width()
 				- st->like.width
 				- st::historySendRight
@@ -4422,19 +4482,19 @@ void SetupRestrictionView(
 			state->label->resizeToWidth(available);
 			state->label->moveToLeft(
 				st->premiumRequired.position.x(),
-				st->premiumRequired.position.y(),
+				st->premiumRequired.position.y() + skip,
 				widget->width());
 			const auto left = st->premiumRequired.position.x()
 				+ std::min(available, state->label->textMaxWidth())
 				+ st->premiumRequired.buttonSkip;
 			state->unlock->moveToLeft(
 				left,
-				st->premiumRequired.buttonTop,
+				st->premiumRequired.buttonTop + skip,
 				widget->width());
 			state->button->setGeometry(QRect(
 				QPoint(),
 				QSize(left + state->unlock->width(), widget->height())));
-			state->icon->moveToLeft(0, 0, widget->width());
+			state->icon->moveToLeft(0, skip, widget->width());
 		} else {
 			const auto left = st::historySendRight;
 			state->label->resizeToWidth(widget->width() - 2 * left);
@@ -4562,7 +4622,7 @@ void ComposeControls::initWriteRestriction() {
 	}, _writeRestricted->lifetime());
 	_writeRestricted->resize(
 		_writeRestricted->width(),
-		_st.send.inner.height);
+		_st.send.inner.height + 2 * exdExtraPadding());
 	const auto background = [=](QPainter &p, QRect clip) {
 		paintBackground(p, _writeRestricted->rect(), clip);
 	};
@@ -5251,7 +5311,8 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		}
 	}
 
-	const auto buttonsTop = size.height() - _st.attach.height;
+	const auto exdExtra = exdExtraPadding();
+	const auto buttonsTop = size.height() - _st.attach.height - exdExtra;
 
 	auto left = 0;
 	if (commentsShown) {
@@ -5276,7 +5337,10 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		left += _sendAs->width();
 	}
 	const auto fieldHeight = composeFieldHeight();
-	const auto fieldTop = size.height() - _st.padding.bottom() - fieldHeight;
+	const auto fieldTop = size.height()
+		- _st.padding.bottom()
+		- fieldHeight
+		- exdExtra;
 	_field->moveToLeft(left, fieldTop);
 	if (_richDraftPreview) {
 		_richDraftPreview->moveToLeft(left, fieldTop);
@@ -5310,7 +5374,7 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 	if (_like) {
 		using Type = Controls::WriteRestrictionType;
 		if (_writeRestriction.current().type == Type::PremiumRequired) {
-			_like->moveToRight(st::historySendRight, 0);
+			_like->moveToRight(st::historySendRight, exdExtra);
 		} else {
 			_like->moveToRight(right, buttonsTop);
 			if (_likeShown) {
@@ -5365,7 +5429,7 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 	_voiceRecordBar->resizeToWidth(size.width());
 	_voiceRecordBar->moveToLeft(
 		0,
-		size.height() - _voiceRecordBar->height());
+		size.height() - _voiceRecordBar->height() - exdExtra);
 }
 
 void ComposeControls::updateControlsVisibility() {
@@ -5768,7 +5832,10 @@ void ComposeControls::updateOuterGeometry(QRect rect) {
 	if (_inlineResults) {
 		_inlineResults->moveBottom(rect.y());
 	}
-	const auto bottom = rect.y() + rect.height() - _st.attach.height;
+	const auto bottom = rect.y()
+		+ rect.height()
+		- _st.attach.height
+		- 2 * exdExtraPadding();
 	if (_tabbedPanel) {
 		_tabbedPanel->moveBottomRight(bottom, rect.x() + rect.width());
 	}
@@ -5912,25 +5979,20 @@ void ComposeControls::updateAttachBotsMenu() {
 }
 
 void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {
-	if (_backgroundRect
-		&& &_st == &st::defaultComposeControls
-		&& st::historyComposePillRadius > 0) {
-		full = full.marginsRemoved(st::historyComposePillMargins);
-		const auto sendType = _send
-			? _send->type()
-			: Ui::SendButton::Type::Send;
-		const auto sendInside = (sendType == Ui::SendButton::Type::Record)
-			|| (sendType == Ui::SendButton::Type::Round);
-		if (_send
-			&& !_send->isHidden()
-			&& !sendInside
-			&& _st.send.sendIconFillPadding > 0) {
-			full.setRight(_send->x() - st::historyComposePillMargins.right() - 1);
+	const auto floating = exdFloating();
+	if (floating) {
+		if (_exdGlass) {
+			return;
 		}
+		full = exdPillRect(full);
 	}
 	if (_backgroundRect) {
 		auto hq = PainterHighQualityEnabler(p);
-		p.setBrush(_st.bg);
+		if (floating) {
+			p.setBrush(Ui::Md3PlaqueBg(_st.bg->c));
+		} else {
+			p.setBrush(_st.bg);
+		}
 		p.setPen(Qt::NoPen);
 		const auto r = _st.radius;
 		if (_commentsShown && !_commentsShown->isHidden()) {
@@ -5945,9 +6007,68 @@ void ComposeControls::paintBackground(QPainter &p, QRect full, QRect clip) {
 				- _st.starsSkip);
 		}
 		p.drawRoundedRect(full, _st.radius, _st.radius);
+		if (floating) {
+			const auto half = st::lineWidth / 2.;
+			p.setPen(QPen(Ui::Md3PlaqueOutline(_st.bg->c), st::lineWidth));
+			p.setBrush(Qt::NoBrush);
+			p.drawRoundedRect(
+				QRectF(full).marginsRemoved({ half, half, half, half }),
+				_st.radius - half,
+				_st.radius - half);
+		}
 	} else {
 		p.fillRect(clip, _st.bg);
 	}
+}
+
+bool ComposeControls::exdFloating() const {
+	return _backgroundRect
+		&& (&_st == &st::defaultComposeControls)
+		&& (st::historyComposePillRadius > 0);
+}
+
+int ComposeControls::exdExtraPadding() const {
+	return exdFloating() ? st::exdComposeExtraPadding : 0;
+}
+
+QRect ComposeControls::exdPillRect(QRect full) const {
+	full = full.marginsRemoved(st::historyComposePillMargins);
+	const auto sendType = _send->type();
+	const auto sendInside = (sendType == Ui::SendButton::Type::Record)
+		|| (sendType == Ui::SendButton::Type::Round);
+	if (!_wrap->isHidden()
+		&& !_send->isHidden()
+		&& !sendInside
+		&& _st.send.sendIconFillPadding > 0) {
+		full.setRight(
+			_send->x() - st::historyComposePillMargins.right() - 1);
+	}
+	return full;
+}
+
+void ComposeControls::setExdGlass(bool glass) {
+	if (_exdGlass == glass) {
+		return;
+	}
+	_exdGlass = glass;
+	_wrap->update();
+	if (_writeRestricted) {
+		_writeRestricted->update();
+	}
+}
+
+QRect ComposeControls::exdPill() const {
+	if (!exdFloating()) {
+		return QRect();
+	}
+	const auto widget = (_writeRestricted && !_writeRestricted->isHidden())
+		? _writeRestricted.get()
+		: !_wrap->isHidden()
+		? _wrap.get()
+		: nullptr;
+	return widget
+		? exdPillRect(widget->rect()).translated(widget->pos())
+		: QRect();
 }
 
 void ComposeControls::escape() {
@@ -6055,7 +6176,8 @@ void ComposeControls::updateHeight() {
 	const auto height = (_header->isDisplayed() ? _header->height() : 0)
 		+ _st.padding.top()
 		+ composeFieldHeight()
-		+ _st.padding.bottom();
+		+ _st.padding.bottom()
+		+ 2 * exdExtraPadding();
 	if (height != _wrap->height()) {
 		_wrap->resize(_wrap->width(), height);
 	}

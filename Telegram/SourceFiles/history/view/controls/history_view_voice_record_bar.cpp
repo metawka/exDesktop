@@ -28,6 +28,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_components.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "exd/exd_md3.h"
 #include "mainwidget.h" // MainWidget::stopAndClosePlayer
 #include "mainwindow.h"
 #include "media/audio/media_audio.h"
@@ -3612,6 +3613,19 @@ void VoiceRecordBar::paintEvent(QPaintEvent *e) {
 	}
 	if (_backgroundRect) {
 		_backgroundRect->paint(p, rect());
+	} else if ((&_st == &st::defaultComposeControls.record
+			|| &_st == &st::defaultRecordBar)
+		&& Exd::Md3::FloatingField()) {
+		const auto &margins = st::historyComposePillMargins;
+		const auto pill = rect().marginsRemoved(
+			{ margins.left(), 0, margins.right(), 0 });
+		const auto radius = std::min(
+			st::historyComposePillRadius,
+			pill.height() / 2);
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(Ui::Md3PlaqueBg(_st.bg->c));
+		p.drawRoundedRect(pill, radius, radius);
 	} else {
 		p.fillRect(e->rect(), _st.bg);
 	}

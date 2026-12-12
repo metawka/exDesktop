@@ -3,3 +3,4 @@ bubbleRadiusSmall: 6px;
 previewMarkRead: FlatButton(previewMarkRead) {
 	exdRadius: 0px;
 }
+msgMarginTopAttached: 2px;

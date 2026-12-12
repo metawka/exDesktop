@@ -29,6 +29,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/power_saving.h"
 #include "ui/rect.h"
+#include "ayu/features/message_shot/message_shot.h"
 
 #include "styles/style_chat.h"
 #include "styles/style_chat_helpers.h"
@@ -596,10 +597,14 @@ void InlineList::paint(
 		resolveUserpicsImage(button);
 		const auto left = inner.x() + (flipped ? 0 : bubbleSkip);
 		if (button.userpics) {
-			p.drawImage(
+			const auto picsTopLeft = QPoint(
 				left + size + st::reactionInlineUserpicsPadding.left(),
-				geometry.y() + st::reactionInlineUserpicsPadding.top(),
-				button.userpics->image);
+				geometry.y() + st::reactionInlineUserpicsPadding.top());
+			p.drawImage(picsTopLeft, button.userpics->image);
+			AyuFeatures::MessageShot::exdMarkUserpic(p, QRect(
+				picsTopLeft,
+				button.userpics->image.size()
+					/ button.userpics->image.devicePixelRatio()));
 		} else {
 			p.setPen(textFg);
 			const auto textLeft = tags

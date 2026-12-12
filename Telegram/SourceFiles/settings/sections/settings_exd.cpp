@@ -42,6 +42,7 @@
 #include "exd/exd_welcome.h"
 #include "exd/exd_changelog.h"
 #include "exd/exd_plugins_ui.h"
+#include "window/window_controller.h"
 #include "boxes/reactions_settings_box.h"
 #include "exd/exd_plugins.h"
 #include "exd/exd_update.h"
@@ -104,6 +105,18 @@ not_null<Ui::RpWidget*> AddInnerToggle(
 
 namespace Settings {
 namespace {
+
+// Plugin settings live in the plugins window: open its page and highlight.
+void OpenPluginsEntry(
+		not_null<Window::SessionController*> controller,
+		Type section,
+		const QString &id) {
+	if (section == ExdPluginsEngineId()) {
+		qApp->setProperty("exd_open_engine", true);
+		controller->window().setHighlightControlId(id);
+	}
+	Exd::Plugins::ShowPluginsWindow(controller);
+}
 
 using namespace Builder;
 
@@ -348,9 +361,21 @@ public:
 	void show(int value) {
 		_value = value;
 		ensureWidget();
+		const auto target = outerFor(_size(value));
 		if (!_shown) {
-			reposition();
+			_from = _to = target;
+			_resize.stop();
+		} else if (target != _to) {
+			_from = currentOuter();
+			_to = target;
+			_resize.start(
+				[=] { reposition(); _widget->update(); },
+				0.,
+				1.,
+				st::slideWrapDuration,
+				anim::easeOutCubic);
 		}
+		reposition();
 		_widget->show();
 		_widget->raise();
 		_widget->update();
@@ -389,12 +414,24 @@ private:
 		}, _widget->lifetime());
 	}
 
-	void reposition() {
+	[[nodiscard]] QSize outerFor(QSize content) const {
 		const auto shadow = st::boxRoundShadow.extend;
 		const auto pad = style::ConvertScale(12);
-		const auto outer = QSize(
-			_maxSize.width() + 2 * pad + shadow.left() + shadow.right(),
-			_maxSize.height() + 2 * pad + shadow.top() + shadow.bottom());
+		return QSize(
+			content.width() + 2 * pad + shadow.left() + shadow.right(),
+			content.height() + 2 * pad + shadow.top() + shadow.bottom());
+	}
+
+	[[nodiscard]] QSize currentOuter() const {
+		const auto progress = _resize.value(1.);
+		return QSize(
+			anim::interpolate(_from.width(), _to.width(), progress),
+			anim::interpolate(_from.height(), _to.height(), progress));
+	}
+
+	// Grows upward from just above the slider, so it never covers it.
+	void reposition() {
+		const auto outer = currentOuter();
 		const auto window = _widget->parentWidget();
 		const auto anchor = _slider->mapTo(
 			window,
@@ -425,14 +462,15 @@ private:
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::boxBg);
 		p.drawRoundedRect(inner, st::boxRadius, st::boxRadius);
-		const auto pad = style::ConvertScale(12);
-		const auto area = inner.marginsRemoved({ pad, pad, pad, pad });
 		const auto size = _size(_value);
 		const auto content = QRect(
-			area.x() + (area.width() - size.width()) / 2,
-			area.y() + area.height() - size.height(),
+			inner.x() + (inner.width() - size.width()) / 2,
+			inner.y() + (inner.height() - size.height()) / 2,
 			size.width(),
 			size.height());
+		auto clip = QPainterPath();
+		clip.addRoundedRect(QRectF(inner), st::boxRadius, st::boxRadius);
+		p.setClipPath(clip);
 		_paint(p, content, _value);
 	}
 
@@ -441,6 +479,9 @@ private:
 	Fn<void(QPainter&, QRect, int)> _paint;
 	std::unique_ptr<Ui::RpWidget> _widget;
 	Ui::Animations::Simple _animation;
+	Ui::Animations::Simple _resize;
+	QSize _from;
+	QSize _to;
 	QSize _maxSize;
 	int _value = 0;
 	bool _shown = false;
@@ -793,7 +834,7 @@ void PaintBubbleRadiusPreview(QPainter &p, QRect frame, int value) {
 		: double(std::max(1, style::ConvertScale(std::max(value, 0))));
 	const auto small = std::min(double(st::bubbleRadiusSmall), large);
 	const auto skip = st::exdPreviewSkip;
-	const auto gap = st::msgMargin.bottom() / 2.;
+	const auto gap = double(st::msgMargin.bottom() + st::msgMarginTopAttached);
 	const auto height = (frame.height() - skip * 2 - gap) / 2.;
 	const auto paint = [&](
 			QRectF rect,
@@ -803,16 +844,29 @@ void PaintBubbleRadiusPreview(QPainter &p, QRect frame, int value) {
 			double bl,
 			const style::color &color,
 			double opacity) {
+		// Circular arcs, the same corners the bubbles in chat get.
 		auto path = QPainterPath();
 		path.moveTo(rect.left() + tl, rect.top());
 		path.lineTo(rect.right() - tr, rect.top());
-		path.quadTo(rect.topRight(), { rect.right(), rect.top() + tr });
+		path.arcTo(
+			QRectF(rect.right() - 2 * tr, rect.top(), 2 * tr, 2 * tr),
+			90.,
+			-90.);
 		path.lineTo(rect.right(), rect.bottom() - br);
-		path.quadTo(rect.bottomRight(), { rect.right() - br, rect.bottom() });
+		path.arcTo(
+			QRectF(rect.right() - 2 * br, rect.bottom() - 2 * br, 2 * br, 2 * br),
+			0.,
+			-90.);
 		path.lineTo(rect.left() + bl, rect.bottom());
-		path.quadTo(rect.bottomLeft(), { rect.left(), rect.bottom() - bl });
+		path.arcTo(
+			QRectF(rect.left(), rect.bottom() - 2 * bl, 2 * bl, 2 * bl),
+			270.,
+			-90.);
 		path.lineTo(rect.left(), rect.top() + tl);
-		path.quadTo(rect.topLeft(), { rect.left() + tl, rect.top() });
+		path.arcTo(
+			QRectF(rect.left(), rect.top(), 2 * tl, 2 * tl),
+			180.,
+			-90.);
 		path.closeSubpath();
 		p.setPen(Qt::NoPen);
 		p.setBrush(color);
@@ -1856,6 +1910,13 @@ void PartGeneral0(SectionBuilder &builder) {
 		AddStreamerRow(builder);
 	});
 	builder.addDivider();
+	if (controller
+		&& controller->highlightControlId().startsWith(
+			u"exd/streamer/"_q)) {
+		crl::on_main(controller, [=] {
+			Exd::Streamer::ShowSettings(controller);
+		});
+	}
 }
 
 void ShowWsProxySettings(not_null<Window::SessionController*> controller) {
@@ -2172,8 +2233,18 @@ void PartGeneral6(SectionBuilder &builder) {
 				&tr::lng_exd_id_telegram,
 				&tr::lng_exd_id_bot,
 			});
+		AddToggle(
+			builder,
+			u"hide_spam_emoji_status"_q,
+			tr::lng_exd_hide_spam_emoji_status(),
+			{ u"emoji"_q, u"status"_q, u"spam"_q });
 	});
-	AddAbout(builder, tr::lng_exd_show_id_about());
+	AddAbout(builder, rpl::combine(
+		tr::lng_exd_show_id_about(),
+		tr::lng_exd_hide_spam_emoji_status_about()
+	) | rpl::map([](const QString &a, const QString &b) {
+		return a + u"\n\n"_q + b;
+	}));
 }
 
 void PartGeneral7(SectionBuilder &builder) {
@@ -2226,6 +2297,11 @@ void PartAppearance0(SectionBuilder &builder) {
 			.onClick = [=] { Exd::Md3::ShowSettingsBox(controller); },
 			.keywords = { u"material"_q, u"md3"_q, u"design"_q },
 		});
+		AddToggle(
+			builder,
+			u"md3_home"_q,
+			tr::lng_exd_md3_home(),
+			{ u"home"_q, u"welcome"_q, u"start"_q });
 		builder.addButton({
 			.id = u"exd/app_icon"_q,
 			.title = tr::lng_exd_app_icon(),
@@ -3699,7 +3775,7 @@ void FillSearchResults(
 				crl::on_main(controller, [=] {
 					if (entry.section == ExdPluginsId()
 						|| entry.section == ExdPluginsEngineId()) {
-						Exd::Plugins::ShowPluginsWindow(controller);
+						OpenPluginsEntry(controller, entry.section, entry.id);
 						return;
 					}
 					controller->setHighlightControlId(entry.id);
@@ -3720,7 +3796,7 @@ void FillSearchResults(
 				crl::on_main(controller, [=] {
 					if (entry.section == ExdPluginsId()
 						|| entry.section == ExdPluginsEngineId()) {
-						Exd::Plugins::ShowPluginsWindow(controller);
+						OpenPluginsEntry(controller, entry.section, entry.id);
 						return;
 					}
 					controller->setHighlightControlId(entry.id);
@@ -5327,6 +5403,9 @@ ExdSection<Index>::ExdSection(
 	if constexpr (Index == 4 || Index == 6) {
 		crl::on_main(controller, [=] {
 			controller->showBackFromStack();
+			if constexpr (Index == 6) {
+				qApp->setProperty("exd_open_engine", true);
+			}
 			Exd::Plugins::ShowPluginsWindow(controller);
 		});
 	}
@@ -5808,12 +5887,14 @@ void FillExdPluginsEngine(
 	const auto isPaused = Window::PausedIn(
 		controller,
 		Window::GifPauseReason::Layer);
+	const auto highlights = row->lifetime().make_state<HighlightRegistry>();
 	const auto make = [&](not_null<Ui::VerticalLayout*> column) {
 		return SectionBuilder(WidgetContext{
 			.container = column,
 			.controller = controller,
 			.showOther = [=](Type type) { controller->showSettings(type); },
 			.isPaused = isPaused,
+			.highlights = highlights,
 		});
 	};
 	{
@@ -5853,6 +5934,23 @@ void FillExdPluginsEngine(
 		left->heightValue() | rpl::skip(1) | rpl::to_empty,
 		right->heightValue() | rpl::skip(1) | rpl::to_empty
 	) | rpl::on_next(relayout, row->lifetime());
+
+	const auto wanted = controller->window().highlightControlId();
+	if (!wanted.isEmpty()) {
+		for (auto &[id, entry] : *highlights) {
+			if (id == wanted && entry.widget) {
+				const auto widget = entry.widget;
+				auto args = entry.args;
+				crl::on_main(row, [=]() mutable {
+					controller->window().checkHighlightControl(
+						wanted,
+						widget.data(),
+						std::move(args));
+				});
+				break;
+			}
+		}
+	}
 }
 
 Type ExdPluginsEngineId() {

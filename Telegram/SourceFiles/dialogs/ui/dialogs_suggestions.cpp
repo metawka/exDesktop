@@ -3591,6 +3591,7 @@ auto Suggestions::setupObjectList(
 
 	auto content = object_ptr<PeerListContent>(parent, controller);
 	const auto list = content.data();
+	list->setProperty("exdDialogsCard", true);
 
 	auto result = std::make_unique<ObjectList>(ObjectList{
 		.wrap = parent->add(object_ptr<Ui::SlideWrap<PeerListContent>>(

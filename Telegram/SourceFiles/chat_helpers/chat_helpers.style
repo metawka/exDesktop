@@ -2057,3 +2057,13 @@ exdAutocompleteIslandMargins: margins(4px, 0px, 4px, 6px);
 exdAutocompleteIslandPadding: 6px;
 exdAutocompleteIslandRadius: 18px;
 exdPinnedPlaqueRadius: 18px;
+exdGlassShadow: BoxShadow {
+	blurRadius: 10px;
+	offset: point(0px, 3px);
+	opacity: 0.22;
+}
+exdGlassFade: 24px;
+exdGlassFadeBottom: 8px;
+exdGlassInset: 8px;
+exdGlassInsetBottom: 0px;
+exdComposeExtraPadding: 4px;

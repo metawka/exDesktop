@@ -68,6 +68,7 @@ public:
 	void applyPeerUpdate(Data::PeerUpdate::Flags flags);
 	void updateControlsVisibility();
 	void setInReportMode(bool value);
+	void setExdSearchShown(bool shown);
 	void updateReportMessagesText(int selectedCount);
 
 	[[nodiscard]] bool isButtonActive() const;
@@ -138,6 +139,7 @@ private:
 
 	rpl::variable<bool> _isButtonActive = false;
 	rpl::variable<int> _contentHeight = 0;
+	bool _exdSearchShown = false;
 
 	bool _canSendMessages = false;
 	bool _canSendTexts = false;

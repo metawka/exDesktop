@@ -109,7 +109,7 @@ void GroupCallScheduledLeft::update() {
 namespace {
 
 [[nodiscard]] style::margins ExdMargins() {
-	return style::Md3Enabled()
+	return (style::Md3Enabled() && style::Md3Floating())
 		? st::exdPinnedPlaqueMargins
 		: style::margins();
 }
@@ -135,7 +135,7 @@ GroupCallBar::GroupCallBar(
 	_wrap.hide(anim::type::instant);
 	_shadow->hide();
 
-	if (!style::Md3Enabled()) {
+	if (!(style::Md3Enabled() && style::Md3Floating())) {
 		_wrap.entity()->paintRequest(
 		) | rpl::on_next([=](QRect clip) {
 			QPainter(_wrap.entity()).fillRect(clip, st::historyPinnedBg);
@@ -298,14 +298,14 @@ void GroupCallBar::setupRightButton(not_null<RoundButton*> button) {
 
 void GroupCallBar::paint(Painter &p) {
 	const auto margins = ExdMargins();
-	if (style::Md3Enabled()) {
+	if ((style::Md3Enabled() && style::Md3Floating())) {
 		auto hq = PainterHighQualityEnabler(p);
-		p.fillPath(
-			Ui::Md3StackPlaque(
-				_inner,
-				QRectF(_inner->rect()).marginsRemoved(QMarginsF(margins)),
-				float64(st::exdPinnedPlaqueRadius)),
-			st::topBarBg);
+		Ui::PaintMd3StackPlaque(
+			p,
+			_inner,
+			QRectF(_inner->rect()).marginsRemoved(QMarginsF(margins)),
+			float64(st::exdPinnedPlaqueRadius),
+			st::topBarBg->c);
 		p.translate(margins.left(), margins.top());
 	} else {
 		p.fillRect(_inner->rect(), st::historyComposeAreaBg);
@@ -407,7 +407,7 @@ void GroupCallBar::paintUserpics(Painter &p) {
 }
 
 void GroupCallBar::updateControlsGeometry(QRect wrapGeometry) {
-	const auto hidden = style::Md3Enabled()
+	const auto hidden = (style::Md3Enabled() && style::Md3Floating())
 		|| _wrap.isHidden()
 		|| !wrapGeometry.height();
 	if (_shadow->isHidden() != hidden) {
@@ -449,7 +449,7 @@ void GroupCallBar::show() {
 	_forceHidden = false;
 	if (_shouldBeShown) {
 		_wrap.show(anim::type::instant);
-		_shadow->setVisible(!style::Md3Enabled());
+		_shadow->setVisible(!(style::Md3Enabled() && style::Md3Floating()));
 	}
 }
 

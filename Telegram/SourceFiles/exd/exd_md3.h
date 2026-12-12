@@ -15,10 +15,18 @@ void ApplyBeforeStyles();
 [[nodiscard]] bool Enabled();
 [[nodiscard]] bool RoundedSelection();
 [[nodiscard]] bool FloatingField();
+[[nodiscard]] bool PanelsGlass();
 [[nodiscard]] bool DrawerCorners();
 [[nodiscard]] bool Expressive();
 
 void ShowSettingsBox(not_null<Window::SessionController*> controller);
+
+// Right click menu that copies a deep link to each keyed box row.
+void SetupBoxLinks(
+	not_null<QWidget*> content,
+	not_null<Window::SessionController*> controller,
+	const char *property,
+	Fn<QString(QString key)> link);
 [[nodiscard]] bool ShowIntroIfNeeded(
 	not_null<Window::SessionController*> controller);
 

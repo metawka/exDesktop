@@ -44,6 +44,7 @@ bool takingShot = false;
 bool choosingTheme = false;
 
 std::vector<QRect> exdNames;
+std::vector<QRect> exdPics;
 
 void setShotConfig(ShotConfig &config) {
 	MessageShot::config = &config;
@@ -79,6 +80,14 @@ void exdMarkName(const QPainter &p, QRect rect) {
 		&& !rect.isEmpty()
 		&& AyuSettings::getInstance().messageShotSettings().blurNames()) {
 		exdNames.push_back(p.worldTransform().mapRect(rect));
+	}
+}
+
+void exdMarkUserpic(const QPainter &p, QRect rect) {
+	if (takingShot
+		&& !rect.isEmpty()
+		&& AyuSettings::getInstance().messageShotSettings().blurUserpics()) {
+		exdPics.push_back(p.worldTransform().mapRect(rect));
 	}
 }
 
@@ -364,6 +373,7 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 	{
 		takingShot = true;
 		exdNames.clear();
+		exdPics.clear();
 		auto exdUserpics = std::vector<QRect>();
 
 		// calculate the size of the image
@@ -461,6 +471,9 @@ void Make(not_null<QWidget*> box, const ShotConfig &config, const Fn<void(QImage
 			for (const auto &rect : exdUserpics) {
 				exdObscure(image, rect, 4);
 			}
+		}
+		for (const auto &rect : base::take(exdPics)) {
+			exdObscure(image, rect, 2);
 		}
 
 		auto result = addPadding(removeEmptySpaceAround(image));

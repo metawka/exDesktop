@@ -194,6 +194,7 @@ PinnedWidget::PinnedWidget(
 		nullptr);
 
 	_topBar->move(0, 0);
+	_topBar->setExdFloating(true);
 	_topBar->resizeToWidth(width());
 	_topBar->show();
 	_topBar->setCustomTitle(tr::lng_contacts_loading(tr::now));
@@ -626,13 +627,15 @@ void PinnedWidget::refreshClearButtonText() {
 }
 
 void PinnedWidget::updateControlsGeometry() {
+	Ui::MarkMd3StackHost(this);
 	const auto contentWidth = width();
 
 	const auto newScrollTop = _scroll->isHidden()
 		? std::nullopt
 		: base::make_optional(_scroll->scrollTop() + takeTopDelta());
 	_topBar->resizeToWidth(contentWidth);
-	_topBarShadow->resize(contentWidth, st::lineWidth);
+	const auto exdOverlay = _topBar->exdFloating();
+	_topBarShadow->resize(contentWidth, exdOverlay ? 0 : st::lineWidth);
 
 	const auto bottom = height() - _clearButton->height();
 	_clearButton->resizeToWidth(width());
@@ -642,15 +645,31 @@ void PinnedWidget::updateControlsGeometry() {
 	_translateBar->move(0, top);
 	_translateBar->resizeToWidth(contentWidth);
 	top += _translateBarHeight;
-	const auto scrollHeight = bottom - top - controlsHeight;
+	const auto scrollTop = exdOverlay ? 0 : top;
+	const auto scrollBottom = exdOverlay ? height() : bottom;
+	const auto scrollHeight = scrollBottom - scrollTop - controlsHeight;
 	const auto scrollSize = QSize(contentWidth, scrollHeight);
+	const auto exdSkip = st::exdGlassInset;
+	const auto exdTopSkip = exdOverlay ? (top + exdSkip) : 0;
+	const auto exdBottomSkip = exdOverlay
+		? (height() - bottom + st::exdGlassInsetBottom)
+		: 0;
+	_cornerButtons.setExdBottomSkip(exdBottomSkip);
+	_inner->setExdInsets(exdTopSkip, exdBottomSkip);
+	_skipScrollEvent = true;
+	_scroll->setBarTopInset(exdTopSkip);
+	_scroll->setBarBottomInset(exdBottomSkip);
+	_skipScrollEvent = false;
 	if (_scroll->size() != scrollSize) {
 		_skipScrollEvent = true;
 		_scroll->resize(scrollSize);
 		_inner->resizeToWidth(scrollSize.width(), _scroll->height());
 		_skipScrollEvent = false;
 	}
-	_scroll->move(0, top);
+	_scroll->move(0, scrollTop);
+	if (exdOverlay) {
+		_scroll->lower();
+	}
 	if (!_scroll->isHidden()) {
 		if (newScrollTop) {
 			_scroll->scrollToY(*newScrollTop);
@@ -669,7 +688,9 @@ void PinnedWidget::paintEvent(QPaintEvent *e) {
 		return;
 	}
 
-	const auto aboveHeight = _topBar->height();
+	const auto aboveHeight = _topBar->exdFloating()
+		? 0
+		: _topBar->height();
 	const auto bg = e->rect().intersected(
 		QRect(0, aboveHeight, width(), height() - aboveHeight));
 	SectionWidget::PaintBackground(controller(), _theme.get(), this, bg);

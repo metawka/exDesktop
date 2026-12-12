@@ -44,6 +44,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
+#include "styles/style_chat_helpers.h"
 #include "styles/style_media_player.h" // mediaPlayerMenuCheck
 #include "styles/style_menu_icons.h"
 
@@ -159,7 +160,29 @@ void SubsectionTabs::setupHorizontal(
 	toggle->setClickedCallback([=] {
 		toggleModes();
 	});
-	toggle->move(0, 0);
+	const auto floating = style::Md3Enabled() && style::Md3Floating();
+	const auto side = !floating
+		? 0
+		: bottom
+		? st::historyComposePillMargins.left()
+		: st::exdPinnedPlaqueMargins.left();
+	const auto above = (floating && bottom)
+		? st::historyComposePillMargins.top()
+		: 0;
+	const auto extra = !floating
+		? 0
+		: bottom
+		? above
+		: st::exdPinnedPlaqueMargins.bottom();
+	if (floating && bottom) {
+		Ui::SetMd3Panel(widget, {
+			{ side, above, side, 0 },
+			st::exdPinnedPlaqueRadius,
+		});
+	} else if (floating) {
+		Ui::MarkMd3StackBar(widget);
+	}
+	toggle->move(side, above);
 	const auto scroll = Ui::CreateChild<Ui::ScrollArea>(
 		widget,
 		st::chatTabsScroll,
@@ -180,7 +203,7 @@ void SubsectionTabs::setupHorizontal(
 
 	widget->resize(
 		widget->width(),
-		std::max(toggle->height(), slider->height()));
+		std::max(toggle->height(), slider->height()) + extra);
 
 	scroll->setCustomWheelProcess([=](not_null<QWheelEvent*> e) {
 		const auto pixelDelta = e->pixelDelta();
@@ -196,13 +219,30 @@ void SubsectionTabs::setupHorizontal(
 	widget->sizeValue(
 	) | rpl::on_next([=](QSize size) {
 		const auto togglew = toggle->width();
-		const auto height = size.height();
-		scroll->setGeometry(togglew, 0, size.width() - togglew, height);
-		shadow->setGeometry(togglew, 0, st::lineWidth, height);
+		const auto height = size.height() - extra;
+		const auto left = side + togglew;
+		scroll->setGeometry(
+			left,
+			above,
+			size.width() - left - side,
+			height);
+		shadow->setGeometry(left, above, st::lineWidth, height);
 	}, scroll->lifetime());
 
 	widget->paintRequest() | rpl::on_next([=](QRect clip) {
 		auto p = QPainter(widget);
+		if (floating && Ui::InMd3Glass(widget)) {
+			if (!bottom) {
+				Ui::PaintMd3StackPlaque(
+					p,
+					widget,
+					QRectF(widget->rect()).marginsRemoved(
+						QMarginsF(st::exdPinnedPlaqueMargins)),
+					float64(st::exdPinnedPlaqueRadius),
+					st::topBarBg->c);
+			}
+			return;
+		}
 
 		const auto line = st::lineWidth;
 		p.fillRect(
@@ -248,7 +288,15 @@ void SubsectionTabs::setupVertical(not_null<QWidget*> parent) {
 	toggle->setClickedCallback([=] {
 		toggleModes();
 	});
-	toggle->move(0, 0);
+	const auto floating = style::Md3Enabled() && style::Md3Floating();
+	const auto side = floating ? st::historyComposePillMargins.left() : 0;
+	if (floating) {
+		Ui::SetMd3Panel(_vertical, {
+			{ side, side, 0, side },
+			st::exdPinnedPlaqueRadius,
+		});
+	}
+	toggle->move(side, side);
 	const auto scroll = Ui::CreateChild<Ui::ScrollArea>(
 		_vertical,
 		st::chatTabsScroll);
@@ -267,19 +315,22 @@ void SubsectionTabs::setupVertical(not_null<QWidget*> parent) {
 	shadow->setAttribute(Qt::WA_TransparentForMouseEvents);
 
 	_vertical->resize(
-		std::max(toggle->width(), slider->width()),
+		std::max(toggle->width(), slider->width()) + side,
 		_vertical->height());
 
 	_vertical->sizeValue(
 	) | rpl::on_next([=](QSize size) {
-		const auto toggleh = toggle->height();
-		const auto width = size.width();
-		scroll->setGeometry(0, toggleh, width, size.height() - toggleh);
-		shadow->setGeometry(0, toggleh, width, st::lineWidth);
+		const auto toggleh = side + toggle->height();
+		const auto width = size.width() - side;
+		const auto height = size.height() - toggleh - side;
+		scroll->setGeometry(side, toggleh, width, height);
+		shadow->setGeometry(side, toggleh, width, st::lineWidth);
 	}, scroll->lifetime());
 
 	_vertical->paintRequest() | rpl::on_next([=](QRect clip) {
-		QPainter(_vertical).fillRect(clip, st::windowBg);
+		if (!floating || !Ui::InMd3Glass(_vertical)) {
+			QPainter(_vertical).fillRect(clip, st::windowBg);
+		}
 	}, _vertical->lifetime());
 
 	_layoutRequests.fire({});
@@ -774,6 +825,11 @@ void SubsectionTabs::extractToParent(not_null<Ui::RpWidget*> parent) {
 void SubsectionTabs::setBoundingRect(QRect boundingRect) {
 	Expects((_horizontal || _vertical || _bottom) && _shadow);
 
+	const auto guard = gsl::finally([&] {
+		if (Ui::InMd3Glass(activeWidget())) {
+			_shadow->setGeometry(0, 0, 0, 0);
+		}
+	});
 	if (_horizontal) {
 		_horizontal->setGeometry(
 			boundingRect.x(),

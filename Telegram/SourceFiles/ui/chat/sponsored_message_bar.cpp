@@ -276,8 +276,23 @@ void FillSponsoredMessageBar(
 
 	const auto draw = [=](QPainter &p) {
 		const auto r = widget->rect();
-		p.fillRect(r, st::historyPinnedBg);
-		widget->paintRipple(p, 0, 0);
+		if ((style::Md3Enabled() && style::Md3Floating())) {
+			const auto plaque = QRectF(r).marginsRemoved(
+				QMarginsF(st::exdPinnedPlaqueMargins));
+			const auto path = PaintMd3StackPlaque(
+				p,
+				widget,
+				plaque,
+				float64(st::exdPinnedPlaqueRadius),
+				st::topBarBg->c);
+			p.save();
+			p.setClipPath(path, Qt::IntersectClip);
+			widget->paintRipple(p, 0, 0);
+			p.restore();
+		} else {
+			p.fillRect(r, st::historyPinnedBg);
+			widget->paintRipple(p, 0, 0);
+		}
 		const auto leftPadding = st::msgReplyBarSkip + st::msgReplyBarSkip;
 		const auto rightPadding = st::msgReplyBarSkip;
 		const auto topPadding = st::msgReplyPadding.top();
@@ -409,7 +424,7 @@ void FillSponsoredMessageBar(
 		draw(p);
 	}
 
-	{
+	if (!(style::Md3Enabled() && style::Md3Floating())) {
 		const auto top = Ui::CreateChild<PlainShadow>(widget);
 		const auto bottom = Ui::CreateChild<PlainShadow>(widget);
 		widget->sizeValue() | rpl::on_next([=] (const QSize &s) {

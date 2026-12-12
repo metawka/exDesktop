@@ -648,9 +648,18 @@ void FeedWidget::setupTopBar() {
 				st::exdTopBarPlaqueMargins));
 			const auto radius = float64(st::exdTopBarPlaqueRadius);
 			auto hq = PainterHighQualityEnabler(p);
-			auto path = QPainterPath();
-			path.addRoundedRect(plaque, radius, radius);
-			p.fillPath(path, st::topBarBg);
+			if (style::Md3Floating()) {
+				Ui::PaintMd3StackPlaque(
+					p,
+					_topBar.data(),
+					plaque,
+					radius,
+					st::topBarBg->c);
+			} else {
+				auto path = QPainterPath();
+				path.addRoundedRect(plaque, radius, radius);
+				p.fillPath(path, st::topBarBg);
+			}
 		} else {
 			p.fillRect(clip, st::topBarBg);
 		}
@@ -1067,14 +1076,25 @@ void FeedWidget::updateControlsGeometry() {
 	_topBarShadow->moveToLeft(0, _topBar->height() + tabs);
 	_topBarShadow->raise();
 	const auto top = _topBar->height() + tabs;
-	const auto size = QSize(contentWidth, height() - top);
+	const auto floating = style::Md3Enabled() && style::Md3Floating();
+	const auto scrollTop = floating ? 0 : top;
+	const auto size = QSize(contentWidth, height() - scrollTop);
+	const auto exdTopSkip = floating ? (top + st::exdGlassInset) : 0;
+	const auto exdBottomSkip = floating ? st::exdGlassInset : 0;
+	_inner->setExdInsets(exdTopSkip, exdBottomSkip);
+	_skipScrollEvent = true;
+	_scroll->setBarTopInset(exdTopSkip);
+	_skipScrollEvent = false;
 	if (_scroll->size() != size) {
 		_skipScrollEvent = true;
 		_scroll->resize(size);
 		_inner->resizeToWidth(size.width(), _scroll->height());
 		_skipScrollEvent = false;
 	}
-	_scroll->move(0, top);
+	_scroll->move(0, scrollTop);
+	if (floating) {
+		_scroll->lower();
+	}
 	if (_exdMarkRead) {
 		_exdMarkRead->moveToRight(
 			st::exdFeedFabSkip,

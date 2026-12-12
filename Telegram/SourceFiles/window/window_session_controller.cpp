@@ -100,6 +100,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user.h"
 #include "data/data_web_page.h"
 #include "dialogs/dialogs_news_section.h"
+#include "exd/exd_md3.h"
+#include "exd/exd_feed.h"
 #include "dialogs/ui/chat_search_in.h"
 #include "history/view/history_view_chat_section.h"
 #include "history/view/history_view_scheduled_section.h"
@@ -1859,6 +1861,7 @@ SessionController::SessionController(
 		}
 		const auto report = *found;
 		show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->setWidth(st::boxWideWidth);
 			box->setTitle(tr::lng_exd_crash_title());
 			box->addRow(object_ptr<Ui::FlatLabel>(
 				box,
@@ -2547,12 +2550,23 @@ SessionController::openedCommunity() const {
 }
 
 void SessionController::openNews() {
+	if (!session().user()->isPremiumReal()) {
+		Exd::ShowChannelFeed(this);
+		return;
+	}
 	if (!_hasDialogs || !Api::NewsAvailable(&session())) {
 		return;
 	}
 	const auto shown = Dialogs::FindNewsSection(&session());
 	if (shown && shown->controller() != this) {
 		shown->controller()->window().activate();
+		return;
+	}
+	if (Exd::Md3::Enabled()) {
+		// MD3: News takes the whole chat area instead of the chats column.
+		showSection(
+			std::make_shared<Dialogs::NewsMemento>(),
+			SectionShow(SectionShow::Way::ClearStack));
 		return;
 	}
 	content()->showFirstSection(
@@ -2562,6 +2576,10 @@ void SessionController::openNews() {
 
 void SessionController::closeNews() {
 	if (const auto main = widget()->sessionContent()) {
+		if (dynamic_cast<Dialogs::NewsSection*>(main->mainSection())) {
+			clearSectionStack();
+			return;
+		}
 		main->closeFirstSection(anim::type::normal);
 	}
 }

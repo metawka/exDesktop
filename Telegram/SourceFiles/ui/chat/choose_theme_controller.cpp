@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/themes/window_theme.h"
 #include "window/window_session_controller.h"
 
+#include "styles/style_chat_helpers.h"
 #include "styles/style_layers.h" // boxTitle.
 #include "styles/style_settings.h"
 #include "styles/style_widgets.h"
@@ -246,8 +247,14 @@ void ChooseThemeController::init(rpl::producer<QSize> outer) {
 		st::boxTitle);
 	_wrap->paintRequest(
 	) | rpl::on_next([=](QRect clip) {
-		QPainter(_wrap.get()).fillRect(clip, st::windowBg);
+		if (!InMd3Glass(_wrap.get())) {
+			QPainter(_wrap.get()).fillRect(clip, st::windowBg);
+		}
 	}, lifetime());
+	if (style::Md3Enabled()) {
+		const auto radius = st::exdPinnedPlaqueRadius;
+		SetMd3Panel(_wrap.get(), { { 0, 0, 0, -radius }, radius });
+	}
 
 	const auto close = Ui::CreateChild<Ui::IconButton>(
 		_wrap.get(),
@@ -283,7 +290,7 @@ void ChooseThemeController::init(rpl::producer<QSize> outer) {
 		_1 && !_2
 	) | rpl::on_next([=](bool shown) {
 		_wrap->setVisible(shown);
-		_topShadow->setVisible(shown);
+		_topShadow->setVisible(shown && !InMd3Glass(_wrap.get()));
 	}, lifetime());
 }
 

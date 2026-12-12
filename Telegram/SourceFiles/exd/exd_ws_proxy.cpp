@@ -31,6 +31,7 @@ struct State {
 	crl::time readySince = 0;
 	int restarts = 0;
 	bool stopping = false;
+	bool slowCheck = false;
 };
 
 State &Instance() {
@@ -120,9 +121,10 @@ void CheckReady() {
 	if (!state.process) {
 		return;
 	}
-	if (crl::now() - state.readySince > crl::time(60000)) {
-		state.readyTimer->cancel();
-		return;
+	if (!state.slowCheck
+		&& crl::now() - state.readySince > crl::time(60000)) {
+		state.slowCheck = true;
+		state.readyTimer->callEach(5000);
 	}
 	const auto socket = new QTcpSocket(qApp);
 	const auto process = state.process;
@@ -250,6 +252,7 @@ void Launch() {
 			});
 		}
 		state.readySince = crl::now();
+		state.slowCheck = false;
 		state.readyTimer->callEach(500);
 	});
 	QObject::connect(

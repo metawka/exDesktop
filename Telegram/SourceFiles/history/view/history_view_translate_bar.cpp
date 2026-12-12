@@ -234,7 +234,7 @@ TranslateBar::TranslateBar(
 	_wrap.hide(anim::type::instant);
 	_shadow->hide();
 
-	const auto md3 = style::Md3Enabled();
+	const auto md3 = (style::Md3Enabled() && style::Md3Floating());
 	_shadow->showOn(rpl::combine(
 		_wrap.shownValue(),
 		_wrap.heightValue(),
@@ -281,7 +281,7 @@ void TranslateBar::setup(not_null<History*> history) {
 	};
 	const auto button = static_cast<Ui::AbstractButton*>(_wrap.entity());
 	button->resize(0, st::historyTranslateBarHeight);
-	const auto md3 = style::Md3Enabled();
+	const auto md3 = (style::Md3Enabled() && style::Md3Floating());
 	if (!md3) {
 		button->setAttribute(Qt::WA_OpaquePaintEvent);
 	}
@@ -296,12 +296,12 @@ void TranslateBar::setup(not_null<History*> history) {
 		const auto plaque = QRectF(button->rect()).marginsRemoved(
 			QMarginsF(st::exdPinnedPlaqueMargins));
 		auto hq = PainterHighQualityEnabler(p);
-		p.fillPath(
-			Ui::Md3StackPlaque(
-				button,
-				plaque,
-				float64(st::exdPinnedPlaqueRadius)),
-			st::topBarBg);
+		Ui::PaintMd3StackPlaque(
+			p,
+			button,
+			plaque,
+			float64(st::exdPinnedPlaqueRadius),
+			st::topBarBg->c);
 	}, button->lifetime());
 	if (md3) {
 		Ui::MarkMd3StackBar(button);

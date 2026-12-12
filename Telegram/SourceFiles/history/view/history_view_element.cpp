@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_element.h"
+
+#include <QtCore/QRegularExpression>
 #include "ayu/features/message_shot/message_shot.h"
 #include "exd/exd_safety.h"
 #include "exd/exd_plugins.h"
@@ -3506,6 +3508,21 @@ SelectedQuote Element::FindSelectedQuote(
 			if (index >= 0) {
 				modified.from = uint16(index);
 				modified.to = uint16(index + shown.size());
+			} else {
+				// Rich layouts change line breaks: match ignoring whitespace.
+				auto parts = shown.simplified().split(' ', Qt::SkipEmptyParts);
+				for (auto &part : parts) {
+					part = QRegularExpression::escape(part);
+				}
+				const auto pattern = QRegularExpression(
+					parts.join(u"\\s+"_q));
+				const auto match = parts.isEmpty()
+					? QRegularExpressionMatch()
+					: pattern.match(full);
+				if (match.hasMatch()) {
+					modified.from = uint16(match.capturedStart());
+					modified.to = uint16(match.capturedEnd());
+				}
 			}
 		}
 	}

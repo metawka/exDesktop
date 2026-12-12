@@ -165,7 +165,7 @@ void Transcribes::toggle(not_null<HistoryItem*> item) {
 	const auto id = item->fullId();
 	auto i = _map.find(id);
 	if (i == _map.end()) {
-		if (onDevice(item)) {
+		if (onDevice(item) && !Exd::CanTranscribe()) {
 			transcribeLocally(item);
 		} else {
 			load(item);

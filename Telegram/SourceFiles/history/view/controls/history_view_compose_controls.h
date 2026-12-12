@@ -349,6 +349,8 @@ public:
 	[[nodiscard]] not_null<Ui::InputField*> exdField() const {
 		return _field;
 	}
+	void setExdGlass(bool glass);
+	[[nodiscard]] QRect exdPill() const;
 	[[nodiscard]] auto fieldTabbed() const
 	-> rpl::producer<not_null<Ui::InputField::TabbedRequest*>>;
 	void insertTextToField(const QString &text);
@@ -428,6 +430,9 @@ private:
 	void startMediaReplace();
 	void updateOuterGeometry(QRect rect);
 	void paintBackground(QPainter &p, QRect full, QRect clip);
+	[[nodiscard]] bool exdFloating() const;
+	[[nodiscard]] int exdExtraPadding() const;
+	[[nodiscard]] QRect exdPillRect(QRect full) const;
 
 	[[nodiscard]] auto baseSendButtonType() const;
 	[[nodiscard]] auto computeSendButtonType() const;
@@ -453,6 +458,7 @@ private:
 
 	void escape();
 	void fieldChanged();
+	void updateExdMathGhost();
 	[[nodiscard]] bool suppressSendAction() const;
 	void toggleTabbedSelectorMode();
 	void createTabbedPanel();
@@ -574,6 +580,7 @@ private:
 	rpl::event_stream<FullReplyTo> _jumpToItemRequests;
 
 	std::optional<Ui::RoundRect> _backgroundRect;
+	bool _exdGlass = false;
 
 	const std::shared_ptr<Ui::SendButton> _send;
 	rpl::event_stream<bool> _sendLockBadge;
@@ -601,6 +608,7 @@ private:
 	ChatHelpers::RichPasteOfferThrottle _richPasteOfferThrottle;
 	std::shared_ptr<QMimeData> _pendingRichPaste;
 	const not_null<Ui::InputField*> _field;
+	base::unique_qptr<Ui::RpWidget> _exdMathGhost;
 	std::unique_ptr<Controls::RichDraftPreview> _richDraftPreview;
 	base::unique_qptr<Ui::RpWidget> _fieldDisabled;
 	Ui::IconButton * const _botCommandStart = nullptr;

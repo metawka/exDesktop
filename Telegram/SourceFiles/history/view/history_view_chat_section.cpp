@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ayu/features/message_shot/message_shot.h"
 #include "styles/style_menu_icons.h"
 #include "exd/exd_config.h"
+#include "exd/exd_glass.h"
+#include "exd/exd_md3.h"
 #include "exd/exd_safety.h"
 
 #include "api/api_bot.h"
@@ -123,6 +125,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/buttons.h"
+#include "mainwidget.h"
 #include "ui/widgets/elastic_scroll.h"
 #include "ui/widgets/inner_dropdown.h"
 #include "ui/widgets/labels.h"
@@ -4793,12 +4796,34 @@ void ChatWidget::updateControlsGeometry() {
 	}
 	bottom -= tabsBottomSkip;
 
-	const auto scrollHeight = bottom - top;
+	const auto exdOverlay = _topBar->exdFloating();
+	const auto exdTop = exdOverlay ? top : 0;
+	const auto exdBottom = (exdOverlay && Exd::Md3::FloatingField())
+		? std::max(height() - bottom, 0)
+		: 0;
+	_exdContentBottom = bottom;
+	const auto scrollTop = top - exdTop;
+	const auto scrollHeight = bottom + exdBottom - scrollTop;
 	const auto scrollSize = QSize(innerWidth, scrollHeight);
 	// A resize may show a top bar and nest a relayout that must win.
 	_composeControls->move(0, composeTop);
 	_composeControlsTop = composeTop;
-	_scroll->move(tabsLeftSkip, top);
+	_scroll->move(tabsLeftSkip, scrollTop);
+	if (exdOverlay) {
+		_scroll->lower();
+	}
+	const auto exdSkip = st::exdGlassInset;
+	const auto exdTopSkip = exdTop ? (exdTop + exdSkip) : 0;
+	const auto exdBottomSkip = exdBottom
+		? (exdBottom + st::exdGlassInsetBottom)
+		: 0;
+	_cornerButtons.setExdBottomSkip(exdBottomSkip);
+	_inner->setExdInsets(exdTopSkip, exdBottomSkip);
+	_skipScrollEvent = true;
+	_scroll->setBarTopInset(exdTopSkip);
+	_scroll->setBarBottomInset(exdBottomSkip);
+	_skipScrollEvent = false;
+	exdUpdateGlass(exdOverlay, exdTop, exdBottom);
 	if (_scroll->size() != scrollSize) {
 		_skipScrollEvent = true;
 		_scroll->resize(scrollSize);
@@ -4823,9 +4848,11 @@ void ChatWidget::updateControlsGeometry() {
 		}
 		updateInnerVisibleArea();
 	}
-	_composeControls->setAutocompleteBoundingRect(_scroll->geometry());
+	const auto exdVisible = _scroll->geometry().marginsRemoved(
+		{ 0, exdTop, 0, exdBottom });
+	_composeControls->setAutocompleteBoundingRect(exdVisible);
 	if (_supportAutocomplete) {
-		_supportAutocomplete->setBoundings(_scroll->geometry());
+		_supportAutocomplete->setBoundings(exdVisible);
 	}
 
 	if (!animatingShow()) {
@@ -4841,13 +4868,140 @@ void ChatWidget::updateControlsGeometry() {
 	Ui::Md3StackRefresh(this);
 }
 
+void ChatWidget::exdUpdateGlass(bool active, int top, int bottom) {
+	if (active && !_exdGlass) {
+		_exdGlass = Ui::CreateChild<Exd::Glass>(this, Exd::GlassDescriptor{
+			.layout = [=] { return exdGlassLayout(); },
+			.paintWallpaper = [=](QPainter &p, QRect clip) {
+				const auto content = controller()->content();
+				const auto fromy = content->backgroundFromY();
+				p.translate(0, fromy);
+				SectionWidget::PaintBackground(
+					p,
+					_theme.get(),
+					QSize(width(), content->height()),
+					clip.translated(0, -fromy),
+					controller()->isGifPausedAtLeastFor(
+						Window::GifPauseReason::Any));
+				p.translate(0, -fromy);
+			},
+			.paintOver = [=](Painter &p, QRect clip) {
+				if (exdSuggestShown()) {
+					exdPaintSuggest(p);
+				}
+			},
+			.skipPaint = [=](not_null<QPaintEvent*> e) {
+				return animatingShow()
+					|| controller()->contentOverlapped(_exdGlass, e);
+			},
+		});
+		_exdGlass->lower();
+		_scroll->lower();
+		if (!animatingShow()) {
+			_exdGlass->show();
+		}
+	}
+	_exdGlassActive = active;
+	_exdTopEdge = top
+		? (top - st::exdPinnedPlaqueMargins.bottom())
+		: 0;
+	_exdBottomEdge = bottom
+		? (height() - bottom + st::historyComposePillMargins.top())
+		: 0;
+	_composeControls->setExdGlass(active);
+	_bottom->setExdSearchShown(active && _composeSearch);
+	Ui::MarkMd3StackGlass(this, active);
+	if (_exdGlass) {
+		_exdGlass->setGeometry(rect());
+		_exdGlass->update();
+	}
+}
+
+bool ChatWidget::exdSuggestShown() const {
+	return _suggestOptions
+		&& !_bottom->isButtonActive()
+		&& !_composeSearch
+		&& !isChoosingTheme();
+}
+
+Exd::GlassLayout ChatWidget::exdGlassLayout() const {
+	auto result = Exd::GlassLayout();
+	if (!_exdGlassActive) {
+		return result;
+	}
+	result.active = true;
+	result.topEdge = _exdTopEdge;
+	result.bottomEdge = _exdBottomEdge;
+	const auto addTop = [&](int left, int top, int bottom) {
+		const auto &margins = st::exdTopBarPlaqueMargins;
+		const auto rect = QRect(
+			left + margins.left(),
+			top,
+			width() - left - margins.left() - margins.right(),
+			bottom - top);
+		if (!rect.isEmpty()) {
+			result.shapes.push_back({
+				.rect = rect,
+				.radius = st::exdTopBarPlaqueRadius,
+				.base = st::topBarBg->c,
+			});
+		}
+	};
+	const auto first = st::exdTopBarPlaqueMargins.top();
+	const auto left = _subsectionTabs ? _subsectionTabs->leftSkip() : 0;
+	if (left > 0) {
+		const auto bar = _topBar->bottomNoMargins();
+		addTop(0, first, bar - st::exdTopBarPlaqueMargins.bottom());
+		if (_topControls->height() > 0) {
+			addTop(
+				left,
+				bar + st::exdPinnedPlaqueMargins.top(),
+				_exdTopEdge);
+		}
+	} else {
+		addTop(0, first, _exdTopEdge);
+	}
+	auto pill = _composeControls->exdPill();
+	if (!pill.isEmpty()) {
+		if (exdSuggestShown()) {
+			pill.setTop(pill.top() - st::historyReplyHeight);
+		}
+		result.shapes.push_back({
+			.rect = pill,
+			.radius = st::historyComposePillRadius,
+			.base = st::historyComposePillBg->c,
+		});
+	}
+	if (_kbScroll && !_kbScroll->isHidden()) {
+		const auto &margins = st::historyComposePillMargins;
+		const auto keyboard = _kbScroll->geometry().marginsRemoved(
+			{ margins.left(), 0, margins.right(), margins.bottom() });
+		if (!keyboard.isEmpty()) {
+			result.shapes.push_back({
+				.rect = keyboard,
+				.radius = st::exdPinnedPlaqueRadius,
+				.base = st::historyComposePillBg->c,
+			});
+		}
+	}
+	return result;
+}
+
+void ChatWidget::exdPaintSuggest(Painter &p) {
+	const auto top = _composeControlsTop
+		- st::historyReplyHeight
+		+ (_exdGlassActive ? st::historyComposePillMargins.top() : 0);
+	_suggestOptions->paintIcon(p, 0, top, width());
+	_suggestOptions->paintLines(p, st::historyReplySkip, top, width());
+	_suggestOptions->paintBar(p, 0, top, width());
+}
+
 void ChatWidget::updateSubsectionTabsGeometry() {
 	if (!_subsectionTabs) {
 		return;
 	}
 	const auto subsectionTabsTop = _topBar->bottomNoMargins();
-	const auto scrollBottom = _scroll->y() + _scroll->height();
-	const auto areaHeight = scrollBottom
+	const auto areaHeight = _exdContentBottom
 		+ _subsectionTabs->bottomSkip()
 		- subsectionTabsTop;
 	_subsectionTabs->setBoundingRect(
@@ -4873,21 +5027,18 @@ void ChatWidget::paintEvent(QPaintEvent *e) {
 		QRect(0, aboveHeight, width(), height() - aboveHeight));
 	SectionWidget::PaintBackground(controller(), _theme.get(), this, bg);
 
-	if (_suggestOptions && !_bottom->isButtonActive()) {
+	if (_suggestOptions
+		&& !_bottom->isButtonActive()
+		&& !_exdGlassActive) {
 		auto p = Painter(this);
-		const auto backy = _composeControlsTop
-			- st::historyReplyHeight;
-		const auto backh = st::historyReplyHeight;
 		p.fillRect(
-			myrtlrect(0, backy, width(), backh),
+			myrtlrect(
+				0,
+				_composeControlsTop - st::historyReplyHeight,
+				width(),
+				st::historyReplyHeight),
 			st::historyReplyBg);
-		_suggestOptions->paintIcon(p, 0, backy, width());
-		_suggestOptions->paintLines(
-			p,
-			st::historyReplySkip,
-			backy,
-			width());
-		_suggestOptions->paintBar(p, 0, backy, width());
+		exdPaintSuggest(p);
 	}
 }
 

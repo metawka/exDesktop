@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/rect.h"
 #include "window/window_session_controller.h"
 #include "exd/exd_plugins.h"
+#include "exd/exd_ai_chat.h"
 
 #include "styles/style_chat.h"
 
@@ -333,7 +334,7 @@ void TranscribeButton::paint(
 
 bool TranscribeButton::hasLock() const {
 	const auto session = &_item->history()->session();
-	if (session->premium()) {
+	if (session->premium() || (!_summarize && Exd::CanTranscribe())) {
 		return false;
 	}
 	const auto transcribes = &session->api().transcribes();
@@ -387,7 +388,8 @@ ClickHandlerPtr TranscribeButton::link() {
 		}
 		auto &transcribes = session->api().transcribes();
 		if (session->premium()
-			|| (!summarize && transcribes.onDevice(item))) {
+			|| (!summarize
+				&& (transcribes.onDevice(item) || Exd::CanTranscribe()))) {
 			return summarize
 				? transcribes.toggleSummary(item)
 				: transcribes.toggle(item);

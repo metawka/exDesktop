@@ -1363,8 +1363,16 @@ std::unique_ptr<Ui::RpWidget> TextErrorSendRestriction(
 		st::historySendPremiumRequired);
 	label->setAttribute(Qt::WA_TransparentForMouseEvents);
 	raw->paintRequest() | rpl::on_next([=](QRect clip) {
-		QPainter(raw).fillRect(clip, st::windowBg);
+		if (!Ui::InMd3Glass(raw)) {
+			QPainter(raw).fillRect(clip, st::windowBg);
+		}
 	}, raw->lifetime());
+	if (style::Md3Enabled()) {
+		Ui::SetMd3Panel(raw, {
+			st::historyComposeButton.exdMargins,
+			st::historyComposeButton.exdRadius,
+		});
+	}
 	raw->sizeValue(
 	) | rpl::on_next([=](QSize size) {
 		const auto &st = st::historyComposeField;
@@ -1398,8 +1406,16 @@ std::unique_ptr<Ui::RpWidget> PremiumRequiredSendRestriction(
 		result.get(),
 		tr::lng_restricted_send_non_premium_more(tr::now));
 	raw->paintRequest() | rpl::on_next([=](QRect clip) {
-		QPainter(raw).fillRect(clip, st::windowBg);
+		if (!Ui::InMd3Glass(raw)) {
+			QPainter(raw).fillRect(clip, st::windowBg);
+		}
 	}, raw->lifetime());
+	if (style::Md3Enabled()) {
+		Ui::SetMd3Panel(raw, {
+			st::historyComposeButton.exdMargins,
+			st::historyComposeButton.exdRadius,
+		});
+	}
 	raw->widthValue(
 	) | rpl::on_next([=](int width) {
 		const auto &st = st::historyComposeField;

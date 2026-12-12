@@ -85,6 +85,13 @@ void BottomControls::setInReportMode(bool value) {
 	updateControlsVisibility();
 }
 
+void BottomControls::setExdSearchShown(bool shown) {
+	if (_exdSearchShown != shown) {
+		_exdSearchShown = shown;
+		recomputeContentHeight();
+	}
+}
+
 void BottomControls::updateReportMessagesText(int selectedCount) {
 	if (!_reportMessages) {
 		return;
@@ -337,11 +344,13 @@ void BottomControls::setupOverlayIconButton(
 		not_null<Ui::IconButton*> button,
 		bool alignRight,
 		Fn<void()> refresh) {
+	const auto skip = (Ui::Md3PillHeight(st::historyComposeButton)
+		- st::historyComposeButton.height) / 2;
 	widthValue() | rpl::on_next([=](int width) {
 		if (alignRight) {
-			button->moveToRight(0, 0, width);
+			button->moveToRight(skip, skip, width);
 		} else {
-			button->moveToLeft(0, 0, width);
+			button->moveToLeft(skip, skip, width);
 		}
 	}, button->lifetime());
 	rpl::combine(
@@ -356,9 +365,9 @@ void BottomControls::setupOverlayIconButton(
 		if (newParent) {
 			button->setParent(newParent);
 			if (alignRight) {
-				button->moveToRight(0, 0);
+				button->moveToRight(skip, skip);
 			} else {
-				button->moveToLeft(0, 0);
+				button->moveToLeft(skip, skip);
 			}
 			refresh();
 		}
@@ -402,11 +411,19 @@ void BottomControls::setupAboutHiddenAuthor() {
 		return;
 	}
 	_aboutHiddenAuthor = std::make_unique<Ui::RpWidget>(this);
+	if (style::Md3Enabled()) {
+		Ui::SetMd3Panel(_aboutHiddenAuthor.get(), {
+			st::historyUnblock.exdMargins,
+			st::historyUnblock.exdRadius,
+		});
+	}
 	_aboutHiddenAuthor->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(_aboutHiddenAuthor.get());
 		auto rect = _aboutHiddenAuthor->rect();
 
-		p.fillRect(rect, st::historyReplyBg);
+		if (!Ui::InMd3Glass(_aboutHiddenAuthor.get())) {
+			p.fillRect(rect, st::historyReplyBg);
+		}
 
 		p.setFont(st::normalFont);
 		p.setPen(st::windowSubTextFg);
@@ -520,12 +537,12 @@ void BottomControls::recomputeContentHeight() {
 	const auto h = _openChatButton
 		? _openChatButton->height()
 		: _aboutHiddenAuthor
-		? st::historyUnblock.height
+		? Ui::Md3PillHeight(st::historyUnblock)
 		: isButtonActive()
-		? st::historyComposeButton.height
+		? Ui::Md3PillHeight(st::historyComposeButton)
 		: 0;
 	resize(width(), h);
-	setVisible(h > 0);
+	setVisible(h > 0 && !_exdSearchShown);
 	_contentHeight = h;
 }
 
@@ -601,10 +618,18 @@ void BottomControls::resizeEvent(QResizeEvent *e) {
 		return;
 	}
 	if (_aboutHiddenAuthor) {
-		_aboutHiddenAuthor->setGeometry(0, 0, w, st::historyUnblock.height);
+		_aboutHiddenAuthor->setGeometry(
+			0,
+			0,
+			w,
+			Ui::Md3PillHeight(st::historyUnblock));
 		return;
 	}
-	const auto fullRect = QRect(0, 0, w, st::historyComposeButton.height);
+	const auto fullRect = QRect(
+		0,
+		0,
+		w,
+		Ui::Md3PillHeight(st::historyComposeButton));
 	if (_botStart) {
 		_botStart->setGeometry(fullRect);
 	}

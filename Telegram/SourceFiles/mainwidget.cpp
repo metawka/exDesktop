@@ -1981,6 +1981,10 @@ Window::SectionWidget *MainWidget::firstSection() const {
 	return _firstSection.data();
 }
 
+Window::SectionWidget *MainWidget::mainSection() const {
+	return _mainSection.data();
+}
+
 PeerData *MainWidget::peer() const {
 	return _history->peer();
 }

@@ -1321,6 +1321,8 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 			&& !exdHoverAnimating
 			&& !context.quickActionContext
 			&& !context.rightButton
+			&& !context.exdGroupFirst
+			&& !context.exdGroupLast
 			&& !expanding
 			&& !childListShown.shown
 			&& (fullWidth > 0);
@@ -1455,11 +1457,14 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 						? history->peer->userpicUniqueKey(
 							row->userpicView())
 						: std::pair<uint64, uint64>();
+					const auto cachedBg = context.exdGrouped
+						? Ui::ExdGroupCardBg()
+						: st::dialogsBg->c;
 					if (!cached.badge.isEmpty()) {
-						q.fillRect(cached.badge, st::dialogsBg);
+						q.fillRect(cached.badge, cachedBg);
 					}
 					if (!cached.exd.isEmpty()) {
-						q.fillRect(cached.exd, st::dialogsBg);
+						q.fillRect(cached.exd, cachedBg);
 					}
 					_cachedRows[cacheKey] = std::move(cached);
 				});
@@ -1515,6 +1520,19 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 				});
 			}
 			const auto skippedTop = skipTopHeight();
+			const auto exdGrouped = Ui::ExdGroupedList();
+			const auto exdFirstRow = [&]() -> Row* {
+				auto i = list.cbegin();
+				if (_skipTopDialog && i != list.cend()) {
+					++i;
+				}
+				return (i != list.cend() && _collapsedRows.empty())
+					? i->get()
+					: nullptr;
+			}();
+			const auto exdLastRow = list.empty()
+				? nullptr
+				: (list.cend() - 1)->get();
 			const auto paintDialog = [&](not_null<Row*> row) {
 				const auto pinned = row->index() - promoted;
 				const auto count = _pinnedRows.size();
@@ -1525,7 +1543,13 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 				if (xadd || yadd) {
 					p.translate(xadd, yadd);
 				}
+				context.exdGrouped = exdGrouped;
+				context.exdGroupFirst = exdGrouped && (row.get() == exdFirstRow);
+				context.exdGroupLast = exdGrouped && (row.get() == exdLastRow);
 				paintRow(row, (row->key() == selected), true);
+				context.exdGrouped = false;
+				context.exdGroupFirst = false;
+				context.exdGroupLast = false;
 				if (xadd || yadd) {
 					p.translate(-xadd, -yadd);
 				}
@@ -2080,6 +2104,7 @@ Ui::VideoUserpic *InnerWidget::validateVideoUserpic(
 void InnerWidget::paintCollapsedRows(Painter &p, QRect clip) const {
 	auto index = 0;
 	const auto rowHeight = st::dialogsImportantBarHeight;
+	const auto count = int(_collapsedRows.size());
 	for (const auto &row : _collapsedRows) {
 		const auto increment = gsl::finally([&] {
 			p.translate(0, rowHeight);
@@ -2092,14 +2117,21 @@ void InnerWidget::paintCollapsedRows(Painter &p, QRect clip) const {
 		}
 		const auto selected = (index == _collapsedSelected)
 			|| (index == _collapsedPressed);
-		paintCollapsedRow(p, row.get(), selected);
+		paintCollapsedRow(
+			p,
+			row.get(),
+			selected,
+			(index == 0),
+			(index + 1 == count) && _shownList->empty());
 	}
 }
 
 void InnerWidget::paintCollapsedRow(
 		Painter &p,
 		not_null<const CollapsedRow*> row,
-		bool selected) const {
+		bool selected,
+		bool groupFirst,
+		bool groupLast) const {
 	Expects(row->folder != nullptr);
 
 	const auto text = row->folder->chatListName();
@@ -2110,6 +2142,9 @@ void InnerWidget::paintCollapsedRow(
 		.currentBg = currentBg(),
 		.width = fullWidth,
 		.selected = selected,
+		.exdGrouped = Ui::ExdGroupedList(),
+		.exdGroupFirst = groupFirst,
+		.exdGroupLast = groupLast,
 		.narrow = (fullWidth < st::columnMinimalWidthLeft / 2),
 	});
 }
@@ -4100,7 +4135,9 @@ void InnerWidget::paintAnimatedPreview(
 	}
 	if (cached.bandDirty) {
 		cached.bandDirty = false;
-		cached.band.fill(st::dialogsBg->c);
+		cached.band.fill(context.exdGrouped
+			? Ui::ExdGroupCardBg()
+			: st::dialogsBg->c);
 		auto q = Painter(&cached.band);
 		q.setInactive(p.inactive());
 		q.translate(-geometry.topLeft());
