@@ -398,10 +398,13 @@ TopBar::TopBar(
 	sizeValue(
 	) | rpl::on_next([=](const QSize &s) {
 		const auto height = st::topBarHeight;
-		_cancel->moveToLeft(0, (height - _cancel->height()) / 2);
+		const auto skip = Ui::InMd3Glass(this)
+			? st::exdTopBarPlaqueMargins.left()
+			: 0;
+		_cancel->moveToLeft(skip, (height - _cancel->height()) / 2);
 
 		const auto selectLeft = _cancel->x() + _cancel->width();
-		_select->resizeToWidth(s.width() - selectLeft);
+		_select->resizeToWidth(s.width() - selectLeft - skip);
 		_select->moveToLeft(selectLeft, (height - _select->height()) / 2);
 
 	}, lifetime());
@@ -409,7 +412,18 @@ TopBar::TopBar(
 	paintRequest(
 	) | rpl::on_next([=](const QRect &r) {
 		auto p = QPainter(this);
-		p.fillRect(r, st::dialogsBg);
+		if (Ui::InMd3Glass(this)) {
+			Ui::PaintMd3StackPlaque(
+				p,
+				this,
+				QRectF(rect()).marginsRemoved(
+					QMarginsF(st::exdTopBarPlaqueMargins)),
+				float64(st::exdTopBarPlaqueRadius),
+				st::topBarBg->c,
+				true);
+		} else {
+			p.fillRect(r, st::dialogsBg);
+		}
 	}, lifetime());
 
 	_select->setQueryChangedCallback([=](const QString &) {
@@ -555,7 +569,9 @@ void TopBar::refreshTags() {
 
 	parent->paintRequest() | rpl::on_next([=](const QRect &r) {
 		auto p = Painter(parent);
-		p.fillRect(r, st::dialogsBg);
+		if (!Ui::InMd3Glass(this)) {
+			p.fillRect(r, st::dialogsBg);
+		}
 		_searchTags->paint(p, position, crl::now(), false);
 	}, parent->lifetime());
 
@@ -720,7 +736,7 @@ BottomBar::BottomBar(not_null<Ui::RpWidget*> parent, bool fastShowChooseFrom)
 
 	parent->geometryValue(
 	) | rpl::on_next([=](const QRect &r) {
-		const auto height = st::historyComposeButton.height;
+		const auto height = Ui::Md3PillHeight(st::historyComposeButton);
 		resize(r.width(), height);
 		moveToLeft(0, r.height() - height);
 	}, lifetime());
@@ -733,9 +749,12 @@ BottomBar::BottomBar(not_null<Ui::RpWidget*> parent, bool fastShowChooseFrom)
 		sizeValue()
 	) | rpl::on_next([=](const QSize &s) {
 		_showList->setGeometry(QRect(QPoint(), s));
-		_previous->moveToRight(0, (s.height() - _previous->height()) / 2);
+		const auto skip = style::Md3Floating()
+			? st::exdPinnedPlaqueMargins.right()
+			: 0;
+		_previous->moveToRight(skip, (s.height() - _previous->height()) / 2);
 		_next->moveToRight(
-			_previous->width(),
+			skip + _previous->width(),
 			(s.height() - _next->height()) / 2);
 
 		auto left = st::topBarActionSkip;
@@ -754,8 +773,9 @@ BottomBar::BottomBar(not_null<Ui::RpWidget*> parent, bool fastShowChooseFrom)
 
 	paintRequest(
 	) | rpl::on_next([=](const QRect &r) {
-		auto p = QPainter(this);
-		p.fillRect(r, st::dialogsBg);
+		if (!Ui::InMd3Glass(this)) {
+			QPainter(this).fillRect(r, st::dialogsBg);
+		}
 	}, lifetime());
 
 	_current.value(

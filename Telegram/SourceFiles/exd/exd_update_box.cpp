@@ -67,6 +67,140 @@ struct BoxState {
 	return Lang::LanguageIdOrDefault(Lang::Id()).left(2).toLower();
 }
 
+// Segmented choice with animated selection and hover, MD3 style.
+class ModeSelector final : public Ui::RpWidget {
+public:
+	ModeSelector(
+		QWidget *parent,
+		std::vector<QString> labels,
+		int selected,
+		Fn<void(int)> changed)
+	: RpWidget(parent)
+	, _labels(std::move(labels))
+	, _selected(selected)
+	, _changed(std::move(changed))
+	, _hovers(_labels.size()) {
+		setMouseTracking(true);
+		setCursor(style::cur_pointer);
+		resize(width(), st::exdUpdateModeHeight);
+	}
+
+protected:
+	void paintEvent(QPaintEvent *e) override {
+		auto p = QPainter(this);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto count = int(_labels.size());
+		if (!count) {
+			return;
+		}
+		const auto full = QRectF(rect());
+		const auto radius = full.height() / 2.;
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::windowBgOver);
+		p.drawRoundedRect(full, radius, radius);
+
+		const auto inner = full.marginsRemoved({ 3., 3., 3., 3. });
+		const auto each = inner.width() / count;
+		const auto position = _move.value(_selected);
+		const auto pill = QRectF(
+			inner.x() + each * position,
+			inner.y(),
+			each,
+			inner.height());
+		for (auto i = 0; i != count; ++i) {
+			const auto hover = _hovers[i].value((i == _over) ? 1. : 0.);
+			if (hover > 0. && i != _selected) {
+				auto color = st::windowFg->c;
+				color.setAlphaF(0.06 * hover);
+				p.setBrush(color);
+				p.drawRoundedRect(
+					QRectF(inner.x() + each * i, inner.y(), each, inner.height()),
+					inner.height() / 2.,
+					inner.height() / 2.);
+			}
+		}
+		p.setBrush(st::activeButtonBg);
+		p.drawRoundedRect(pill, inner.height() / 2., inner.height() / 2.);
+		p.setFont(st::normalFont);
+		for (auto i = 0; i != count; ++i) {
+			const auto segment = QRectF(
+				inner.x() + each * i,
+				inner.y(),
+				each,
+				inner.height());
+			const auto active = 1. - std::min(std::abs(position - i), 1.);
+			p.setPen(anim::color(
+				st::windowFg,
+				st::activeButtonFg,
+				active));
+			p.drawText(
+				segment,
+				st::normalFont->elided(_labels[i], int(each) - 8),
+				style::al_center);
+		}
+	}
+
+	void mouseMoveEvent(QMouseEvent *e) override {
+		setOver(indexAt(e->pos()));
+	}
+
+	void leaveEventHook(QEvent *e) override {
+		setOver(-1);
+	}
+
+	void mousePressEvent(QMouseEvent *e) override {
+		const auto index = indexAt(e->pos());
+		if (index < 0 || index == _selected) {
+			return;
+		}
+		_move.start(
+			[=] { update(); },
+			_selected,
+			index,
+			st::exdUpdateModeDuration,
+			anim::easeOutCubic);
+		_selected = index;
+		update();
+		if (_changed) {
+			_changed(index);
+		}
+	}
+
+private:
+	[[nodiscard]] int indexAt(QPoint point) const {
+		const auto count = int(_labels.size());
+		if (!count || !rect().contains(point)) {
+			return -1;
+		}
+		return std::clamp(point.x() * count / std::max(width(), 1), 0, count - 1);
+	}
+
+	void setOver(int index) {
+		if (_over == index) {
+			return;
+		}
+		const auto was = _over;
+		_over = index;
+		for (const auto i : { was, index }) {
+			if (i >= 0) {
+				_hovers[i].start(
+					[=] { update(); },
+					(i == index) ? 0. : 1.,
+					(i == index) ? 1. : 0.,
+					st::exdUpdateModeDuration);
+			}
+		}
+	}
+
+	std::vector<QString> _labels;
+	int _selected = 0;
+	int _over = -1;
+	Fn<void(int)> _changed;
+	Ui::Animations::Simple _move;
+	std::vector<Ui::Animations::Simple> _hovers;
+
+};
+
 void PaintCard(not_null<Ui::RpWidget*> card) {
 	card->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(card);
@@ -386,6 +520,26 @@ void ShowUpdateBox(
 					st::exdUpdateCardText),
 				st::exdUpdateBetaAboutPadding);
 
+			body->add(
+				object_ptr<Ui::FlatLabel>(
+					body,
+					tr::lng_exd_auto_update(),
+					st::exdUpdateCardTitle),
+				st::exdUpdateModeTitlePadding);
+			body->add(
+				object_ptr<ModeSelector>(
+					body,
+					std::vector<QString>{
+						tr::lng_exd_auto_update_install(tr::now),
+						tr::lng_exd_auto_update_download(tr::now),
+						tr::lng_exd_auto_update_off(tr::now),
+					},
+					std::clamp(Exd::Int(u"auto_update"_q), 0, 2),
+					[](int mode) {
+						Exd::Config::Instance().setInt(u"auto_update"_q, mode);
+					}),
+				st::exdUpdateModePadding);
+
 			auto list = std::vector<not_null<Ui::RoundButton*>>();
 			const auto add = [&](
 					rpl::producer<QString> text,
@@ -447,16 +601,23 @@ void ShowUpdateBox(
 					});
 			}
 			const auto gap = st::exdInstallCancelMargin.top();
+			for (const auto button : list) {
+				button->setFullWidth(-st::exdInstallButtonPadding);
+			}
 			const auto layout = [=](int width) {
-				const auto count = int(list.size());
-				const auto each = (width - gap * (count - 1)) / count;
-				auto left = 0;
-				for (const auto button : list) {
-					button->setFullWidth(each);
-					button->moveToLeft(left, 0);
-					left += each + gap;
+				auto right = width;
+				for (auto i = int(list.size()); i != 0;) {
+					const auto button = list[--i];
+					right -= button->width();
+					button->moveToLeft(right, 0);
+					right -= gap;
 				}
 			};
+			for (const auto button : list) {
+				button->widthValue() | rpl::on_next([=] {
+					layout(buttons->width());
+				}, button->lifetime());
+			}
 			layout(buttons->width());
 			buttons->widthValue() | rpl::on_next(layout, list.back()->lifetime());
 			body->resizeToWidth(body->width());

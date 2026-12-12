@@ -46,6 +46,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <sys/un.h>
 #include <cstdlib>
 #include <unistd.h>
+#include <dlfcn.h>
 #include <dirent.h>
 #include <pwd.h>
 
@@ -759,6 +760,13 @@ int psFixPrevious() {
 namespace Platform {
 
 void start() {
+	if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORMTHEME")) {
+		if (const auto gtk = dlopen("libgtk-3.so.0", RTLD_LAZY | RTLD_LOCAL)) {
+			dlclose(gtk);
+		} else {
+			qputenv("QT_QPA_PLATFORMTHEME", "generic");
+		}
+	}
 	WidgetHelper::Hold();
 
 	QGuiApplication::setDesktopFileName([&] {

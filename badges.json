@@ -98,7 +98,7 @@
       "id": 7735618833,
       "type": "custom",
       "text": "я босс",
-      "emoji": "5379813315562210090"
+      "emoji": "5465262274031659421"
     },
     {
       "id": 5451483811,
@@ -230,6 +230,12 @@
       "type": "custom",
       "text": "home sweet home",
       "emoji": "5355202251012994083"
+    },
+    {
+      "id": 5109791920,
+      "type": "custom",
+      "text": "mipoh was here",
+      "emoji": "5363944940411856475"
     }
   ],
   "channels": [

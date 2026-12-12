@@ -1067,7 +1067,9 @@ bool PeerData::hideLinks() const {
 }
 
 bool PeerData::hideEmojiStatus() const {
-	if (const auto to = migrateTo()) {
+	if (!Exd::Bool(u"hide_spam_emoji_status"_q)) {
+		return false;
+	} else if (const auto to = migrateTo()) {
 		return to->hideEmojiStatus();
 	}
 	const auto settings = barSettings();

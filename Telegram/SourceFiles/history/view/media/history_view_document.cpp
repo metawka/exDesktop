@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_document.h"
 
 #include "api/api_transcribes.h"
+#include "exd/exd_ai_chat.h"
 #include "apiwrap.h"
 #include "base/random.h"
 #include "core/click_handler_types.h" // kDocumentFilenameTooltipProperty.
@@ -651,7 +652,8 @@ QSize Document::countOptimalSize() {
 		const auto transcribes = &session->api().transcribes();
 		const auto media = _parent->data()->media();
 		const auto restricted = !session->premium()
-			&& !transcribes->onDevice(_realParent);
+			&& !transcribes->onDevice(_realParent)
+			&& !Exd::CanTranscribe();
 		if ((media && media->ttlSeconds())
 			|| IsHostedInstantViewMedia(_parent)
 			|| _realParent->isScheduled()

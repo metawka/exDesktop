@@ -41,6 +41,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_boxes.h"
 #include "styles/style_dialogs.h"
+#include "dialogs/ui/dialogs_layout.h"
 #include "styles/style_layers.h"
 #include "styles/style_widgets.h"
 
@@ -2214,10 +2215,30 @@ void PeerListContent::paintRowContent(
 		}
 	});
 
-	const auto exdCard = (style::Md3Grouped()
+	// Search results and recent chats share the chat list card.
+	const auto exdDialogsCard = property("exdDialogsCard").toBool()
+		&& Dialogs::Ui::ExdGroupedList();
+	auto exdDialogsShape = QPainterPath();
+	if (exdDialogsCard) {
+		auto context = Dialogs::Ui::PaintContext{
+			.st = &st::defaultDialogRow,
+			.currentBg = st::dialogsBg,
+			.width = outerWidth,
+			.selected = selected,
+			.exdGrouped = true,
+			.exdGroupFirst = (index.value == 0),
+			.exdGroupLast = (index.value + 1 == shownRowsCount()),
+		};
+		exdDialogsShape = Dialogs::Ui::PaintExdGroupBackground(
+			p,
+			QRect(0, 0, outerWidth, _rowHeight),
+			context);
+	}
+	const auto exdCard = !exdDialogsCard
+		&& ((style::Md3Grouped()
 			&& property("md3GroupedRow").toBool()
 			&& !property("exdGroupedList").toBool())
-		|| property("exdCardList").toBool();
+		|| property("exdCardList").toBool());
 	const auto exdInset = style::ConvertScale(10);
 	const auto exdRow = QRect(
 		exdInset,
@@ -2232,6 +2253,7 @@ void PeerListContent::paintRowContent(
 			p.setBrush(st.button.textBgOver);
 			p.drawRoundedRect(exdRow, radius, radius);
 		}
+	} else if (exdDialogsCard) {
 	} else if (!(style::Md3Grouped()
 			&& property("exdGroupedList").toBool())) {
 		p.fillRect(0, 0, outerWidth, _rowHeight, bg);
@@ -2245,7 +2267,12 @@ void PeerListContent::paintRowContent(
 			radius,
 			radius);
 	}
-	if (exdCard) {
+	if (exdDialogsCard) {
+		p.save();
+		p.setClipPath(exdDialogsShape, Qt::IntersectClip);
+		row->paintRipple(p, st, 0, 0, outerWidth);
+		p.restore();
+	} else if (exdCard) {
 		auto path = QPainterPath();
 		const auto radius = style::ConvertScale(12);
 		path.addRoundedRect(QRectF(exdRow), radius, radius);

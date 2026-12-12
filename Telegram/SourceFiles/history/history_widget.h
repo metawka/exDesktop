@@ -30,6 +30,12 @@ class MessageLinksParser;
 struct InlineBotQuery;
 class SendFilesBox;
 
+namespace Exd {
+class Glass;
+class HomeScreen;
+struct GlassLayout;
+} // namespace Exd
+
 namespace MTP {
 class Error;
 } // namespace MTP
@@ -737,6 +743,13 @@ private:
 		TextUpdateEvents events = 0,
 		FieldHistoryAction fieldHistoryAction = FieldHistoryAction::Clear);
 	[[nodiscard]] int fieldHeight() const;
+	[[nodiscard]] int exdExtraPadding() const;
+	[[nodiscard]] int exdTopSkip() const;
+	[[nodiscard]] int exdBottomSkip() const;
+	void exdUpdateHome();
+	[[nodiscard]] bool exdFieldBackShown() const;
+	[[nodiscard]] QRect exdFieldPill() const;
+	[[nodiscard]] Exd::GlassLayout exdGlassLayout() const;
 	[[nodiscard]] bool fieldOrDisabledShown() const;
 	[[nodiscard]] bool fieldHasSendText() const;
 	[[nodiscard]] bool hasSendableContent() const;
@@ -855,7 +868,8 @@ private:
 	std::unique_ptr<Ui::RpWidget> _topBars;
 	int _exdTopInset = 0;
 	int _exdBottomInset = 0;
-	std::unique_ptr<Ui::RpWidget> _exdFieldBack;
+	std::unique_ptr<Exd::Glass> _exdFieldBack;
+	object_ptr<Exd::HomeScreen> _exdHome = { nullptr };
 
 	std::unique_ptr<HistoryView::TranslateBar> _translateBar;
 	int _translateBarHeight = 0;

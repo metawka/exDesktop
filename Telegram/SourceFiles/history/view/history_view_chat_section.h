@@ -23,6 +23,11 @@ class BotKeyboard;
 enum class SendMediaType;
 struct SendingAlbum;
 
+namespace Exd {
+class Glass;
+struct GlassLayout;
+} // namespace Exd
+
 namespace SendMenu {
 struct Details;
 } // namespace SendMenu
@@ -341,6 +346,10 @@ private:
 	void unreadCountUpdated();
 	void updateInnerVisibleArea();
 	void updateControlsGeometry();
+	void exdUpdateGlass(bool active, int top, int bottom);
+	[[nodiscard]] Exd::GlassLayout exdGlassLayout() const;
+	[[nodiscard]] bool exdSuggestShown() const;
+	void exdPaintSuggest(Painter &p);
 	void updateAdaptiveLayout();
 	void saveHistoryScrollState(const ListMemento &state);
 	void saveState(not_null<ChatMemento*> memento);
@@ -638,6 +647,11 @@ private:
 	int _lastScrollTop = 0;
 	int _scrollTopDelta = 0;
 	int _composeControlsTop = 0;
+	Exd::Glass *_exdGlass = nullptr;
+	bool _exdGlassActive = false;
+	int _exdTopEdge = 0;
+	int _exdBottomEdge = 0;
+	int _exdContentBottom = 0;
 	crl::time _lastUserScrolled = 0;
 
 	bool _choosingAttach = false;

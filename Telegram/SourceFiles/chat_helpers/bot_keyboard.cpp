@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/painter.h"
 #include "ui/round_rect.h"
 #include "ui/ui_utility.h"
+#include "ui/widgets/buttons.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_chat.h"
@@ -213,7 +214,9 @@ void BotKeyboard::paintEvent(QPaintEvent *e) {
 	Painter p(this);
 
 	auto clip = e->rect();
-	p.fillRect(clip, st::historyComposeAreaBg);
+	if (!Ui::InMd3Glass(this)) {
+		p.fillRect(clip, st::historyComposeAreaBg);
+	}
 
 	if (_impl) {
 		int x = rtl() ? st::botKbScroll.width : _st->margin;

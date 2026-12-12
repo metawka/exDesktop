@@ -519,7 +519,9 @@ private:
 	void paintCollapsedRow(
 		Painter &p,
 		not_null<const CollapsedRow*> row,
-		bool selected) const;
+		bool selected,
+		bool groupFirst,
+		bool groupLast) const;
 	void paintPeerSearchResult(
 		Painter &p,
 		not_null<const PeerSearchResult*> result,

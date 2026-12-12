@@ -36,7 +36,7 @@ RequestsBar::RequestsBar(
 	_wrap.hide(anim::type::instant);
 	_shadow->hide();
 
-	const auto md3 = style::Md3Enabled();
+	const auto md3 = (style::Md3Enabled() && style::Md3Floating());
 	_wrap.entity()->paintRequest(
 	) | rpl::on_next([=](QRect clip) {
 		auto p = QPainter(_wrap.entity());
@@ -47,12 +47,12 @@ RequestsBar::RequestsBar(
 		const auto plaque = QRectF(_wrap.entity()->rect()).marginsRemoved(
 			QMarginsF(st::exdPinnedPlaqueMargins));
 		auto hq = PainterHighQualityEnabler(p);
-		p.fillPath(
-			Ui::Md3StackPlaque(
-				_wrap.entity(),
-				plaque,
-				float64(st::exdPinnedPlaqueRadius)),
-			st::topBarBg);
+		Ui::PaintMd3StackPlaque(
+			p,
+			_wrap.entity(),
+			plaque,
+			float64(st::exdPinnedPlaqueRadius),
+			st::topBarBg->c);
 	}, lifetime());
 	if (md3) {
 		Ui::MarkMd3StackBar(_wrap.entity());
@@ -156,7 +156,7 @@ void RequestsBar::setupInner() {
 }
 
 void RequestsBar::paint(Painter &p) {
-	const auto md3 = style::Md3Enabled();
+	const auto md3 = (style::Md3Enabled() && style::Md3Floating());
 	const auto margins = md3 ? st::exdPinnedPlaqueMargins : style::margins();
 	if (!md3) {
 		p.fillRect(_inner->rect(), st::historyComposeAreaBg);
@@ -195,7 +195,7 @@ void RequestsBar::paint(Painter &p) {
 void RequestsBar::updateControlsGeometry(QRect wrapGeometry) {
 	const auto hidden = _wrap.isHidden()
 		|| !wrapGeometry.height()
-		|| style::Md3Enabled();
+		|| (style::Md3Enabled() && style::Md3Floating());
 	if (_shadow->isHidden() != hidden) {
 		_shadow->setVisible(!hidden);
 	}
@@ -224,7 +224,7 @@ void RequestsBar::show() {
 	_forceHidden = false;
 	if (_shouldBeShown) {
 		_wrap.show(anim::type::instant);
-		_shadow->setVisible(!style::Md3Enabled());
+		_shadow->setVisible(!(style::Md3Enabled() && style::Md3Floating()));
 	}
 }
 

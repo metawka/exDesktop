@@ -2125,6 +2125,8 @@ PRIVATE
     settings/sections/settings_active_sessions.h
     exd/exd_app_icon.cpp
     exd/exd_app_icon.h
+    exd/exd_home.cpp
+    exd/exd_home.h
     exd/exd_full_player.cpp
     exd/exd_full_player.h
     exd/exd_pdf_viewer.cpp
@@ -2156,6 +2158,8 @@ PRIVATE
     exd/exd_navigation.h
     exd/exd_streamer.cpp
     exd/exd_update.cpp
+    exd/exd_glass.cpp
+    exd/exd_glass.h
     exd/exd_md3.cpp
     exd/exd_md3.h
     exd/exd_crash_log.cpp

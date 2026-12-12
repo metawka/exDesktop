@@ -46,7 +46,17 @@ constexpr auto kMaxGap = TimeId(300);
 	if (text.isEmpty() || text.size() > kMaxTextLength) {
 		return false;
 	}
-	return (text.split(' ', Qt::SkipEmptyParts).size() <= 2);
+	return ranges::none_of(text, [](QChar ch) { return ch.isLetterOrNumber(); });
+}
+
+[[nodiscard]] QString RepeatKey(not_null<HistoryItem*> item) {
+	if (item->isService() || item->media() || item->replyToId()) {
+		return QString();
+	}
+	const auto text = item->originalText().text.trimmed().toLower();
+	return (text.isEmpty() || text.size() > kMaxTextLength)
+		? QString()
+		: text;
 }
 
 [[nodiscard]] bool Enabled(not_null<History*> history) {
@@ -102,9 +112,24 @@ void RefreshViews(
 		}
 		run.clear();
 	};
+	auto lastKey = QString();
+	auto previous = (HistoryView::Element*)nullptr;
 	for (const auto element : views) {
 		const auto item = element->data();
-		if (!enabled || !IsFlood(item)) {
+		const auto key = RepeatKey(item);
+		const auto beforeView = previous;
+		const auto before = previous ? previous->data().get() : nullptr;
+		const auto repeated = !key.isEmpty()
+			&& (key == lastKey)
+			&& before
+			&& (before->from() == item->from())
+			&& (item->date() - before->date()) <= kMaxGap;
+		lastKey = key;
+		previous = element;
+		if (enabled && repeated && run.empty()) {
+			run.push_back(not_null(beforeView));
+		}
+		if (!enabled || !(IsFlood(item) || repeated)) {
 			flush();
 			if (element->exdCollapsed()
 				|| element->hasExdFloodBar()

@@ -301,6 +301,7 @@ void FillBackgroundEmoji(
 		const Ui::BackgroundEmojiCache &cache,
 		const QImage &firstGiftFrame) {
 	p.setClipRect(rect);
+	const auto baseOpacity = p.opacity();
 
 	const auto &frames = cache.frames;
 	const auto right = rect.x() + rect.width();
@@ -313,7 +314,7 @@ void FillBackgroundEmoji(
 		if (y >= rect.height()) {
 			return;
 		}
-		p.setOpacity(opacity);
+		p.setOpacity(baseOpacity * opacity);
 		p.drawImage(
 			right - style::ConvertScale(x + (quote ? 12 : 0)),
 			rect.y() + y,
@@ -345,7 +346,7 @@ void FillBackgroundEmoji(
 	}
 
 	p.setClipping(false);
-	p.setOpacity(1.);
+	p.setOpacity(baseOpacity);
 }
 
 Reply::Reply()

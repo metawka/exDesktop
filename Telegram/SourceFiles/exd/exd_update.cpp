@@ -25,7 +25,7 @@ namespace {
 
 constexpr auto kExdBase = AppVersionStr;
 constexpr auto kExdBaseNumber = AppVersion;
-constexpr auto kExdBuild = 2;
+constexpr auto kExdBuild = 3;
 constexpr auto kExdSuffix = "";
 constexpr auto kCheckInterval = 6 * 60 * 60 * crl::time(1000);
 constexpr auto kFirstCheckDelay = 10 * crl::time(1000);

@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/ui/dialogs_quick_action_context.h"
 #include "ui/cached_round_corners.h"
 
+#include <QtGui/QPainterPath>
+
 namespace style {
 struct DialogRow;
 struct VerifiedBadge;
@@ -72,6 +74,9 @@ struct PaintContext {
 	bool active = false;
 	bool selected = false;
 	float64 exdHover = -1.;
+	bool exdGrouped = false;
+	bool exdGroupFirst = false;
+	bool exdGroupLast = false;
 	bool topicJumpSelected = false;
 	bool paused = false;
 	bool search = false;
@@ -120,5 +125,19 @@ void PaintCollapsedRow(
 	const PaintContext &context);
 
 int PaintRightButton(QPainter &p, const PaintContext &context);
+
+[[nodiscard]] bool ExdGroupedList();
+[[nodiscard]] QColor ExdGroupCardBg(float64 over = 0.);
+[[nodiscard]] QColor ExdTonalBg();
+[[nodiscard]] QPainterPath ExdGroupPath(
+	QRect geometry,
+	bool first,
+	bool last);
+
+// Paints a chat row card and returns its shape for clipping.
+QPainterPath PaintExdGroupBackground(
+	QPainter &p,
+	QRect geometry,
+	const PaintContext &context);
 
 } // namespace Dialogs::Ui

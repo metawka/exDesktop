@@ -415,6 +415,10 @@ private:
 	Ui::IconButton *_exdClear = nullptr;
 	Ui::IconButton *_exdBack = nullptr;
 	Ui::IconButton *_exdSettings = nullptr;
+	QPointer<Ui::RpWidget> _exdTopSpacer;
+	QPointer<Ui::RpWidget> _exdBottomSpacer;
+	int _exdTopSkip = 0;
+	int _exdBottomSkip = 0;
 	base::unique_qptr<Ui::PopupMenu> _menu;
 	Ui::Text::String _title;
 	Ui::Text::String _beta;
@@ -473,9 +477,18 @@ void AiChatWidget::setupTopBar() {
 			const auto plaque = QRectF(_topBar->rect().marginsRemoved(
 				st::exdTopBarPlaqueMargins));
 			const auto radius = float64(st::exdTopBarPlaqueRadius);
-			auto path = QPainterPath();
-			path.addRoundedRect(plaque, radius, radius);
-			p.fillPath(path, st::topBarBg);
+			if (style::Md3Floating()) {
+				Ui::PaintMd3StackPlaque(
+					p,
+					_topBar.data(),
+					plaque,
+					radius,
+					st::topBarBg->c);
+			} else {
+				auto path = QPainterPath();
+				path.addRoundedRect(plaque, radius, radius);
+				p.fillPath(path, st::topBarBg);
+			}
 			const auto textLeft = (_exdBack && !_exdBack->isHidden())
 				? (_exdBack->x() + _exdBack->width())
 				: (int(plaque.x()) + st::exdAiTitleLeft);
@@ -700,9 +713,9 @@ void AiChatWidget::refresh() {
 			p.drawText(rect, Qt::AlignCenter, text);
 		}, empty->lifetime());
 	}
-	_list->add(object_ptr<Ui::FixedHeightWidget>(
+	_exdTopSpacer = _list->add(object_ptr<Ui::FixedHeightWidget>(
 		_list,
-		st::msgMargin.top()));
+		st::msgMargin.top() + _exdTopSkip));
 	for (const auto &message : history) {
 		_list->add(object_ptr<Bubble>(_list, message, false));
 	}
@@ -736,6 +749,9 @@ void AiChatWidget::refresh() {
 			},
 			partial.isEmpty()));
 	}
+	_exdBottomSpacer = _list->add(object_ptr<Ui::FixedHeightWidget>(
+		_list,
+		_exdBottomSkip));
 	_list->resizeToWidth(_scroll->width());
 	_list->showChildren();
 	if (atBottom || Exd::AiChatWaiting()) {
@@ -837,10 +853,23 @@ void AiChatWidget::updateControlsGeometry() {
 		0,
 		height() - composerHeight - st::lineWidth,
 		w,
-		st::lineWidth);
-	const auto top = st::topBarHeight;
-	const auto scrollHeight = height() - top - composerHeight;
+		md3 ? 0 : st::lineWidth);
+	const auto floating = md3 && style::Md3Floating();
+	const auto top = floating ? 0 : st::topBarHeight;
+	const auto scrollHeight = height()
+		- top
+		- (floating ? 0 : composerHeight);
 	const auto atBottom = (_scroll->scrollTop() >= _scroll->scrollTopMax());
+	_exdTopSkip = floating ? st::topBarHeight : 0;
+	_exdBottomSkip = floating ? composerHeight : 0;
+	if (_exdTopSpacer) {
+		_exdTopSpacer->resize(
+			_exdTopSpacer->width(),
+			st::msgMargin.top() + _exdTopSkip);
+	}
+	if (_exdBottomSpacer) {
+		_exdBottomSpacer->resize(_exdBottomSpacer->width(), _exdBottomSkip);
+	}
 	_scroll->setGeometry(0, top, w, scrollHeight);
 	if (_list) {
 		_list->resizeToWidth(w);

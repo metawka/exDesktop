@@ -32,7 +32,7 @@ PinnedBar::PinnedBar(
 	_wrap.hide(anim::type::instant);
 	_shadow->hide();
 
-	const auto md3 = style::Md3Enabled();
+	const auto md3 = (style::Md3Enabled() && style::Md3Floating());
 	_shadow->showOn(rpl::combine(
 		_wrap.shownValue(),
 		_wrap.heightValue(),
@@ -53,12 +53,12 @@ PinnedBar::PinnedBar(
 		const auto plaque = QRectF(_wrap.entity()->rect()).marginsRemoved(
 			QMarginsF(st::exdPinnedPlaqueMargins));
 		auto hq = PainterHighQualityEnabler(p);
-		p.fillPath(
-			Ui::Md3StackPlaque(
-				_wrap.entity(),
-				plaque,
-				float64(st::exdPinnedPlaqueRadius)),
-			st::topBarBg);
+		Ui::PaintMd3StackPlaque(
+			p,
+			_wrap.entity(),
+			plaque,
+			float64(st::exdPinnedPlaqueRadius),
+			st::topBarBg->c);
 	}, lifetime());
 	if (md3) {
 		Ui::MarkMd3StackBar(_wrap.entity());
@@ -101,7 +101,7 @@ void PinnedBar::setContent(rpl::producer<Ui::MessageBarContent> content) {
 		// before we want to get its width.
 		const auto right = _right.button
 			? (_right.button->width()
-				+ (style::Md3Enabled()
+				+ ((style::Md3Enabled() && style::Md3Floating())
 					? st::exdPinnedPlaqueMargins.right()
 					: 0))
 			: 0;
@@ -162,14 +162,14 @@ void PinnedBar::setRightButton(object_ptr<Ui::RpWidget> button) {
 }
 
 void PinnedBar::updateControlsGeometry(QRect wrapGeometry) {
-	const auto exdShift = style::Md3Enabled()
+	const auto exdShift = (style::Md3Enabled() && style::Md3Floating())
 		? (st::exdPinnedPlaqueMargins.left() * 2)
 		: 0;
 	_bar->widget()->resizeToWidth(wrapGeometry.width() - exdShift);
 	_bar->widget()->move(exdShift, 0);
 	if (_right.button) {
 		_right.button->moveToRight(
-			style::Md3Enabled() ? st::exdPinnedPlaqueMargins.right() : 0,
+			(style::Md3Enabled() && style::Md3Floating()) ? st::exdPinnedPlaqueMargins.right() : 0,
 			0);
 	}
 }
@@ -228,7 +228,7 @@ void PinnedBar::createControls() {
 	fillClicks(Qt::RightButton, _barRightClicks);
 
 	_bar->widget()->move(
-		style::Md3Enabled() ? (st::exdPinnedPlaqueMargins.left() * 2) : 0,
+		(style::Md3Enabled() && style::Md3Floating()) ? (st::exdPinnedPlaqueMargins.left() * 2) : 0,
 		0);
 	_bar->widget()->show();
 	_wrap.entity()->resize(

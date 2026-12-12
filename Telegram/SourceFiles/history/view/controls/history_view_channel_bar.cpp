@@ -256,17 +256,17 @@ void ChannelBarButton::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
 	const auto over = isOver();
-	const auto inner = QRect(0, height() - _st.height, width(), _st.height);
 	const auto exdPill = (_st.exdRadius > 0) && style::Md3Floating();
+	const auto inner = exdPill
+		? rect()
+		: QRect(0, height() - _st.height, width(), _st.height);
+	const auto textTop = exdPill
+		? ((inner.height() - _st.font->height) / 2)
+		: _st.textTop;
 	if (exdPill) {
 		const auto pill = inner.marginsRemoved(_st.exdMargins);
 		const auto radius = std::min(_st.exdRadius, pill.height() / 2);
-		{
-			auto hq = PainterHighQualityEnabler(p);
-			p.setPen(Qt::NoPen);
-			p.setBrush(over ? _st.overBgColor : _st.bgColor);
-			p.drawRoundedRect(pill, radius, radius);
-		}
+		Ui::PaintMd3Pill(p, this, pill, radius, _st.bgColor->c, over);
 		paintRipple(p, pill.topLeft());
 	} else {
 		p.fillRect(inner, over ? _st.overBgColor : _st.bgColor);
@@ -325,7 +325,7 @@ void ChannelBarButton::paintEvent(QPaintEvent *e) {
 		leading->paint(
 			p,
 			left,
-			inner.y() + (_st.height - leading->height()) / 2,
+			inner.y() + (inner.height() - leading->height()) / 2,
 			outer);
 	}
 	p.setPen(add
@@ -336,9 +336,9 @@ void ChannelBarButton::paintEvent(QPaintEvent *e) {
 	p.drawText(
 		style::rtlrect(
 			textLeft,
-			inner.y() + _st.textTop,
+			inner.y() + textTop,
 			labelWidth,
-			_st.height - _st.textTop,
+			inner.height() - textTop,
 			outer),
 		label,
 		option);
@@ -346,7 +346,7 @@ void ChannelBarButton::paintEvent(QPaintEvent *e) {
 		trailing->paint(
 			p,
 			textLeft + labelWidth + trailingSkip,
-			inner.y() + (_st.height - trailing->height()) / 2,
+			inner.y() + (inner.height() - trailing->height()) / 2,
 			outer);
 	}
 }

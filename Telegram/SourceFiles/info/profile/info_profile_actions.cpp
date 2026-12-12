@@ -1196,9 +1196,12 @@ auto AddMainButton(
 		Ui::MultiSlideTracker *tracker = nullptr,
 		Ui::MultiSlideTracker *buttonTracker = nullptr,
 		const style::SettingsButton &st = st::infoMainButton) {
+	const auto grouped = style::Md3Grouped();
 	const auto button = AddActionButton(
 		parent,
-		std::move(text) | rpl::map(tr::upper),
+		std::move(text) | rpl::map([=](const QString &value) {
+			return grouped ? value : tr::upper(value);
+		}),
 		std::move(toggleOn),
 		std::move(callback),
 		nullptr,
@@ -3128,7 +3131,10 @@ void DetailsFiller::buildBlocks() {
 	if (const auto user = _sublist ? nullptr : _peer->asUser()) {
 		if (!user->isSelf() || !Exd::Streamer::HideProfile()) {
 			_blocks.add(makePersonalChannel(user));
-			_blocks.addSeparator();
+			// MD3: channel, info and contact button form one block.
+			if (!style::Md3Grouped()) {
+				_blocks.addSeparator();
+			}
 		}
 	}
 	if (Data::PeerLinkedCommunityId(_peer)) {
@@ -3137,9 +3143,6 @@ void DetailsFiller::buildBlocks() {
 	}
 	_blocks.add(makeInfo());
 	if (const auto user = _peer->asUser()) {
-		if (style::Md3Grouped()) {
-			_blocks.addSeparator();
-		}
 		_blocks.add(makeAddAsContact(user));
 		addBotVerify();
 		if (const auto info = user->botInfo.get()) {

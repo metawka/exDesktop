@@ -115,7 +115,7 @@ settingsUpdate: SettingsButton(infoMainButton, settingsButtonNoIcon) {
 settingsUpdateStatePosition: point(22px, 29px);
 
 settingsIconInterfaceScale: icon {{ "settings/interface_scale", menuIconColor }};
-exdIconLogo: icon {{ "exd/logo", menuIconColor }};
+exdIconLogo: icon {{ "mg/exd/logo", menuIconColor }};
 exdIconGeneral: icon {{ "exd/media", menuIconColor }};
 exdIconAppearance: icon {{ "exd/theme", menuIconColor }};
 exdIconChats: icon {{ "exd/discussion", menuIconColor }};
@@ -909,8 +909,34 @@ logoutIconContactSupport: icon {{ "logout/contact_support-24x24", menuIconColor 
 
 settingsToastStarIcon: icon {{ "toast/star", toastFg }};
 
-exdInstallWidth: 600px;
-exdInstallLeftWidth: 210px;
+exdInstallWidth: 760px;
+exdInstallLeftWidth: 248px;
+exdInstallInlineChipsMax: 240px;
+exdMd3BoxWidth: 880px;
+exdHomePadding: 48px;
+exdHomeMaxWidth: 760px;
+exdHomeClockFont: font(64px);
+exdHomeDateFont: font(17px);
+exdHomeValueFont: font(24px);
+exdHomeSkip: 24px;
+exdHomeGap: 8px;
+exdHomeTileHeight: 132px;
+exdHomeRecHeight: 128px;
+exdHomeTilePadding: margins(16px, 16px, 16px, 14px);
+exdHomeIconSize: 36px;
+exdHomeSmallSkip: 10px;
+exdHomeRadius: 24px;
+exdHomeRowHeight: 52px;
+exdHomeRowRadius: 14px;
+exdHomeBarHeight: 12px;
+exdHomeChipHeight: 36px;
+exdHomeChipPadding: 16px;
+exdHomeChipRadius: 10px;
+exdUpdateModeHeight: 40px;
+exdUpdateModeDuration: 180;
+exdUpdateModeTitlePadding: margins(22px, 14px, 22px, 8px);
+exdUpdateModePadding: margins(16px, 0px, 16px, 6px);
+exdInstallButtonPadding: 44px;
 exdInstallRightTop: 28px;
 exdInstallColumnsPadding: margins(0px, 0px, 8px, 0px);
 exdInstallColumnCardMargin: margins(0px, 0px, 8px, 10px);
@@ -1086,8 +1112,8 @@ exdThreatTile: 44px;
 exdThreatTileRadius: 12px;
 exdThreatRowPadding: margins(14px, 12px, 14px, 12px);
 exdThreatTextSkip: 14px;
-exdThreatChipHeight: 34px;
-exdThreatChipRadius: 10px;
+exdThreatChipHeight: 28px;
+exdThreatChipRadius: 8px;
 exdThreatChipPadding: margins(10px, 0px, 12px, 0px);
 exdThreatChipSkip: 6px;
 exdThreatChipsGap: 8px;
@@ -1102,6 +1128,12 @@ exdThreatTitle: FlatLabel(defaultFlatLabel) {
 	textFg: windowBoldFg;
 	style: TextStyle(defaultTextStyle) {
 		font: font(15px semibold);
+	}
+}
+exdThreatRowTitle: FlatLabel(exdThreatTitle) {
+	textFg: windowFg;
+	style: TextStyle(defaultTextStyle) {
+		font: font(15px);
 	}
 }
 exdThreatAbout: FlatLabel(defaultFlatLabel) {

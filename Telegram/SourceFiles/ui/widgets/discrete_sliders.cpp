@@ -405,6 +405,21 @@ QImage SettingsSlider::prepareRippleMask(
 		int sectionIndex,
 		const Section &section) {
 	const auto size = QSize(section.width, height() - _st.rippleBottomSkip);
+	if (_st.barSnapToLabel && style::Md3Enabled()) {
+		// MD3 tabs: the ripple fills the same pill as the active tab.
+		const auto padH = style::ConvertScale(12);
+		const auto padV = style::ConvertScale(5);
+		const auto pillHeight = _st.labelStyle.font->height + 2 * padV;
+		const auto labelLeft = (section.width - section.contentWidth) / 2;
+		const auto pill = QRect(
+			labelLeft - padH,
+			_st.labelTop - padV,
+			section.contentWidth + 2 * padH,
+			pillHeight);
+		return RippleAnimation::MaskByDrawer(size, false, [&](QPainter &p) {
+			p.drawRoundedRect(pill, pillHeight / 2., pillHeight / 2.);
+		});
+	}
 	if (!_rippleTopRoundRadius
 		|| (sectionIndex > 0 && sectionIndex + 1 < getSectionsCount())) {
 		return RippleAnimation::RectMask(size);

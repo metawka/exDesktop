@@ -7,6 +7,7 @@
 #include "boxes/sticker_set_box.h"
 #include "data/data_document.h"
 #include "data/data_document_media.h"
+#include "data/data_media_types.h"
 #include "data/data_file_origin.h"
 #include "data/data_session.h"
 #include "data/stickers/data_stickers.h"
@@ -1908,6 +1909,48 @@ void PaintCardBackground(not_null<Ui::RpWidget*> card) {
 	return card;
 }
 
+struct Chip {
+	const style::icon *icon = nullptr;
+	QString text;
+	QColor color;
+};
+
+[[nodiscard]] int ChipWidth(const Chip &chip) {
+	const auto &padding = st::exdThreatChipPadding;
+	return padding.left()
+		+ (chip.icon ? (chip.icon->width() + st::exdThreatChipSkip) : 0)
+		+ st::exdThreatChipFont->width(chip.text)
+		+ padding.right();
+}
+
+void PaintChip(QPainter &p, QRect rect, const Chip &chip, int outer) {
+	const auto &padding = st::exdThreatChipPadding;
+	const auto &font = st::exdThreatChipFont;
+	auto bg = chip.color;
+	bg.setAlphaF(0.18);
+	p.setPen(Qt::NoPen);
+	p.setBrush(bg);
+	p.drawRoundedRect(
+		rect,
+		st::exdThreatChipRadius,
+		st::exdThreatChipRadius);
+	auto x = rect.x() + padding.left();
+	if (const auto icon = chip.icon) {
+		icon->paint(
+			p,
+			QPoint(x, rect.y() + (rect.height() - icon->height()) / 2),
+			outer,
+			chip.color);
+		x += icon->width() + st::exdThreatChipSkip;
+	}
+	p.setPen(chip.color);
+	p.setFont(font);
+	p.drawText(
+		x,
+		rect.y() + (rect.height() - font->height) / 2 + font->ascent,
+		chip.text);
+}
+
 class ThreatRow final : public Ui::AbstractButton {
 public:
 	ThreatRow(
@@ -1921,7 +1964,7 @@ public:
 	, _color(color)
 	, _icon(icon)
 	, _chevron(chevron)
-	, _title(this, title, st::exdThreatTitle)
+	, _title(this, title, st::exdThreatRowTitle)
 	, _about(this, about, st::exdThreatAbout) {
 		_title->setAttribute(Qt::WA_TransparentForMouseEvents);
 		_about->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -1932,13 +1975,44 @@ public:
 		update();
 	}
 
+	// Chips sit inside the row, between the text and the chevron.
+	void setChips(std::vector<Chip> chips) {
+		_chips = std::move(chips);
+		resizeToWidth(width());
+		update();
+	}
+
 protected:
 	int resizeGetHeight(int newWidth) override {
 		const auto &padding = st::exdThreatRowPadding;
 		const auto tile = st::exdThreatTile;
 		const auto left = padding.left() + tile + st::exdThreatTextSkip;
-		const auto right = padding.right()
+		auto right = padding.right()
 			+ (_chevron == Chevron::None ? 0 : st::exdThreatTile / 2);
+		_chipRects.clear();
+		_chipsShown = 0;
+		if (!_chips.empty()) {
+			const auto gap = st::exdThreatChipsGap;
+			const auto limit = (newWidth - left - right) / 2;
+			auto used = 0;
+			for (const auto &chip : _chips) {
+				const auto w = ChipWidth(chip);
+				if (used + w + (used ? gap : 0) > limit) {
+					break;
+				}
+				used += w + (used ? gap : 0);
+				++_chipsShown;
+			}
+			if (used > 0) {
+				right += used + st::exdThreatTextSkip;
+			}
+			auto x = newWidth - right + st::exdThreatTextSkip;
+			for (auto i = 0; i != _chipsShown; ++i) {
+				const auto w = ChipWidth(_chips[i]);
+				_chipRects.push_back(QRect(x, 0, w, st::exdThreatChipHeight));
+				x += w + gap;
+			}
+		}
 		const auto available = std::max(newWidth - left - right, 1);
 		_title->resizeToWidth(available);
 		_about->resizeToWidth(available);
@@ -1948,7 +2022,11 @@ protected:
 		_title->moveToLeft(left, top, newWidth);
 		_about->moveToLeft(left, top + _title->height(), newWidth);
 		_tileTop = padding.top() + (inner - tile) / 2;
-		return padding.top() + inner + padding.bottom();
+		const auto full = padding.top() + inner + padding.bottom();
+		for (auto &rect : _chipRects) {
+			rect.moveTop((full - rect.height()) / 2);
+		}
+		return full;
 	}
 
 	void paintEvent(QPaintEvent *e) override {
@@ -1969,6 +2047,12 @@ protected:
 			QRect(padding.left(), _tileTop, tile, tile),
 			_color,
 			_icon);
+		if (!_chipRects.empty()) {
+			auto hq = PainterHighQualityEnabler(p);
+			for (auto i = 0; i != int(_chipRects.size()); ++i) {
+				PaintChip(p, _chipRects[i], _chips[i], width());
+			}
+		}
 		PaintChevron(
 			p,
 			QPoint(
@@ -1987,14 +2071,11 @@ private:
 	Chevron _chevron = Chevron::None;
 	object_ptr<Ui::FlatLabel> _title;
 	object_ptr<Ui::FlatLabel> _about;
+	std::vector<Chip> _chips;
+	std::vector<QRect> _chipRects;
+	int _chipsShown = 0;
 	int _tileTop = 0;
 
-};
-
-struct Chip {
-	const style::icon *icon = nullptr;
-	QString text;
-	QColor color;
 };
 
 class ChipsRow final : public Ui::RpWidget {
@@ -2031,47 +2112,14 @@ protected:
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
-		const auto &padding = st::exdThreatChipPadding;
-		const auto &font = st::exdThreatChipFont;
 		for (auto i = 0; i != int(_chips.size()); ++i) {
-			const auto &chip = _chips[i];
-			const auto rect = _rects[i];
-			auto bg = chip.color;
-			bg.setAlphaF(0.18);
-			p.setPen(Qt::NoPen);
-			p.setBrush(bg);
-			p.drawRoundedRect(
-				rect,
-				st::exdThreatChipRadius,
-				st::exdThreatChipRadius);
-			const auto icon = chip.icon;
-			icon->paint(
-				p,
-				QPoint(
-					rect.x() + padding.left(),
-					rect.y() + (rect.height() - icon->height()) / 2),
-				width(),
-				chip.color);
-			p.setPen(chip.color);
-			p.setFont(font);
-			p.drawText(
-				rect.x()
-					+ padding.left()
-					+ icon->width()
-					+ st::exdThreatChipSkip,
-				rect.y() + (rect.height() - font->height) / 2 + font->ascent,
-				chip.text);
+			PaintChip(p, _rects[i], _chips[i], width());
 		}
 	}
 
 private:
 	[[nodiscard]] int chipWidth(const Chip &chip) const {
-		const auto &padding = st::exdThreatChipPadding;
-		return padding.left()
-			+ chip.icon->width()
-			+ st::exdThreatChipSkip
-			+ st::exdThreatChipFont->width(chip.text)
-			+ padding.right();
+		return ChipWidth(chip);
 	}
 
 	std::vector<Chip> _chips;
@@ -2379,7 +2427,15 @@ void AddThreatsSummary(
 			});
 		}
 	}
-	card->add(object_ptr<ChipsRow>(card, std::move(chips)));
+	auto total = 0;
+	for (const auto &chip : chips) {
+		total += ChipWidth(chip) + st::exdThreatChipsGap;
+	}
+	if (total <= st::exdInstallInlineChipsMax) {
+		row->setChips(std::move(chips));
+	} else {
+		card->add(object_ptr<ChipsRow>(card, std::move(chips)));
+	}
 	const auto weak = base::make_weak(controller);
 	row->setClickedCallback([=] {
 		if (const auto strong = weak.get()) {
@@ -3290,15 +3346,7 @@ void FillGuardSummary(
 			Chevron::None));
 		row->setAttribute(Qt::WA_TransparentForMouseEvents);
 	} else {
-		const auto about = LevelTitle(report->level)
-			+ u" \u00B7 "_q
-			+ tr::lng_exd_guard_vector_short(tr::now)
-			+ u": "_q
-			+ VectorTitle(report->vectorVerdict).toLower()
-			+ u" \u00B7 "_q
-			+ tr::lng_exd_guard_llm_short(tr::now)
-			+ u": "_q
-			+ LlmTitle(*report).toLower();
+		const auto about = LevelTitle(report->level);
 		const auto row = card->add(object_ptr<ThreatRow>(
 			card,
 			GuardLevelColor(report->level),
@@ -3313,6 +3361,21 @@ void FillGuardSummary(
 				QString::number(report->score)),
 			about,
 			Chevron::Right));
+		const auto levelColor = GuardLevelColor(report->level);
+		row->setChips({
+			Chip{
+				.text = tr::lng_exd_guard_vector_short(tr::now)
+					+ u": "_q
+					+ VectorTitle(report->vectorVerdict).toLower(),
+				.color = levelColor,
+			},
+			Chip{
+				.text = tr::lng_exd_guard_llm_short(tr::now)
+					+ u": "_q
+					+ LlmTitle(*report).toLower(),
+				.color = levelColor,
+			},
+		});
 		const auto copy = *report;
 		const auto weak = base::make_weak(controller);
 		row->setClickedCallback([=] {
@@ -3598,18 +3661,26 @@ void ShowInstallBoxResolved(
 				box->closeBox();
 			});
 		}
-		buttons->widthValue() | rpl::on_next([=](int width) {
+		// Buttons keep their text width and line up on the right.
+		for (const auto button : { cancel, port, install }) {
+			if (button) {
+				button->setFullWidth(-st::exdInstallButtonPadding);
+			}
+		}
+		rpl::combine(
+			buttons->widthValue(),
+			install->widthValue(),
+			cancel->widthValue()
+		) | rpl::on_next([=](int width, int, int) {
 			const auto gap = st::exdInstallCancelMargin.top();
-			const auto count = port ? 3 : 2;
-			const auto each = (width - gap * (count - 1)) / count;
-			auto left = 0;
-			for (const auto button : { cancel, port, install }) {
+			auto right = width;
+			for (const auto button : { install, port, cancel }) {
 				if (!button) {
 					continue;
 				}
-				button->setFullWidth(each);
-				button->moveToLeft(left, 0);
-				left += each + gap;
+				right -= button->width();
+				button->moveToLeft(right, 0);
+				right -= gap;
 			}
 		}, buttons->lifetime());
 		cancel->setClickedCallback([=] { box->closeBox(); });
@@ -4354,24 +4425,25 @@ void AddPortHeader(
 			rpl::single(meta.value(u"name"_q).toString()),
 			st::exdSideTitle),
 		style::margins());
-	auto line = QStringList();
+	auto line = TextWithEntities();
 	if (const auto version = meta.value(u"version"_q).toString();
 		!version.isEmpty()) {
-		line.push_back(tr::lng_exd_plugins_version(tr::now)
+		line.append(tr::lng_exd_plugins_version(tr::now)
 			+ ' '
 			+ version);
 	}
 	if (const auto author = meta.value(u"author"_q).toString();
 		!author.isEmpty()) {
-		line.push_back(author);
+		if (!line.empty()) {
+			line.append(QString::fromUtf8(" \xE2\x80\xA2 "));
+		}
+		line.append(WithLinks(author));
 	}
-	if (!line.isEmpty()) {
-		text->add(
-			object_ptr<Ui::FlatLabel>(
-				text,
-				rpl::single(line.join(QString::fromUtf8(" \xE2\x80\xA2 "))),
-				st::exdSideSubtitle),
+	if (!line.empty()) {
+		const auto subtitle = text->add(
+			object_ptr<Ui::FlatLabel>(text, st::exdSideSubtitle),
 			style::margins(0, st::exdSideSubtitleSkip, 0, 0));
+		subtitle->setMarkedText(line);
 	}
 }
 
@@ -5679,6 +5751,7 @@ struct PwState {
 	int page = 0;
 	bool engineOpen = false;
 	bool catalogOpen = false;
+	bool exdCatalog = false;
 	rpl::event_stream<> changes;
 };
 
@@ -6517,9 +6590,15 @@ struct KpmItem {
 	QStringList dependencies;
 	QStringList requirements;
 	std::vector<std::pair<QString, QJsonObject>> legacy;
+	MsgId post = 0;
+	QString download;
+	bool exd = false;
 };
 
 [[nodiscard]] bool KpmVerify(const KpmItem &item) {
+	if (item.exd) {
+		return false;
+	}
 	return Exd::PluginTrust::KpmValid(
 		item.id,
 		item.version,
@@ -6616,7 +6695,20 @@ void KpmFetch(
 	return result;
 }
 
-[[nodiscard]] QString KpmStatusTitle(const QString &status) {
+[[nodiscard]] QString KpmStatusTitle(const QString &original) {
+	const auto status = original.toLower();
+	static const auto known = QStringList{
+		u"utilities"_q,
+		u"customization"_q,
+		u"fun"_q,
+		u"informational"_q,
+		u"messages"_q,
+		u"library"_q,
+		u"plugin"_q,
+	};
+	if (!status.isEmpty() && !known.contains(status)) {
+		return original;
+	}
 	return (status == u"utilities"_q)
 		? tr::lng_exd_kpm_status_utilities(tr::now)
 		: (status == u"customization"_q)
@@ -6728,10 +6820,18 @@ void KpmInstall(
 	KpmInstallTree(controller, manager, item, KpmInstalled(), visited);
 }
 
+void ExdCatalogInstall(
+		not_null<Window::SessionController*> controller,
+		const KpmItem &item);
+
 void KpmInstallOne(
 		not_null<Window::SessionController*> controller,
 		not_null<QNetworkAccessManager*> manager,
 		const KpmItem &item) {
+	if (item.exd) {
+		ExdCatalogInstall(controller, item);
+		return;
+	}
 	controller->showToast(tr::lng_exd_kpm_downloading(tr::now));
 	const auto weak = base::make_weak(controller);
 	KpmFetch(manager, KpmCandidates(item.url), [=](QByteArray data) {
@@ -6767,16 +6867,272 @@ void KpmInstallOne(
 	});
 }
 
-void ShowKpmNotice(not_null<Window::SessionController*> controller) {
-	static auto shown = false;
-	if (shown) {
+// exDesktop catalog: plugins published by @exDesktop_bot in its channel.
+
+constexpr auto kExdCatalogUrl
+	= "https://exdesktop-badges-bot.vercel.app/api/client?m=catalog";
+constexpr auto kExdCatalogChannel = "exDesktopPlugins";
+
+[[nodiscard]] QStringList ExdCatalogCategories() {
+	return {
+		u"Utilities"_q,
+		u"Chats"_q,
+		u"Customization"_q,
+		u"Media"_q,
+		u"Privacy"_q,
+		u"Fun"_q,
+		u"Integrations"_q,
+		u"Other"_q,
+	};
+}
+
+[[nodiscard]] QString ExdCategoryTitle(const QString &category) {
+	const auto ru = Lang::LanguageIdOrDefault(
+		Lang::GetInstance().id()).startsWith(u"ru"_q);
+	if (!ru) {
+		return category;
+	}
+	static const auto map = std::map<QString, QString>{
+		{ u"Utilities"_q, QString::fromUtf8("\xD0\xA3\xD1\x82\xD0\xB8\xD0\xBB\xD0\xB8\xD1\x82\xD1\x8B") },
+		{ u"Chats"_q, QString::fromUtf8("\xD0\xA7\xD0\xB0\xD1\x82\xD1\x8B") },
+		{ u"Customization"_q, QString::fromUtf8("\xD0\x9A\xD0\xB0\xD1\x81\xD1\x82\xD0\xBE\xD0\xBC\xD0\xB8\xD0\xB7\xD0\xB0\xD1\x86\xD0\xB8\xD1\x8F") },
+		{ u"Media"_q, QString::fromUtf8("\xD0\x9C\xD0\xB5\xD0\xB4\xD0\xB8\xD0\xB0") },
+		{ u"Privacy"_q, QString::fromUtf8("\xD0\x9A\xD0\xBE\xD0\xBD\xD1\x84\xD0\xB8\xD0\xB4\xD0\xB5\xD0\xBD\xD1\x86\xD0\xB8\xD0\xB0\xD0\xBB\xD1\x8C\xD0\xBD\xD0\xBE\xD1\x81\xD1\x82\xD1\x8C") },
+		{ u"Fun"_q, QString::fromUtf8("\xD0\xA0\xD0\xB0\xD0\xB7\xD0\xB2\xD0\xBB\xD0\xB5\xD1\x87\xD0\xB5\xD0\xBD\xD0\xB8\xD1\x8F") },
+		{ u"Integrations"_q, QString::fromUtf8("\xD0\x98\xD0\xBD\xD1\x82\xD0\xB5\xD0\xB3\xD1\x80\xD0\xB0\xD1\x86\xD0\xB8\xD0\xB8") },
+		{ u"Other"_q, QString::fromUtf8("\xD0\x94\xD1\x80\xD1\x83\xD0\xB3\xD0\xBE\xD0\xB5") },
+	};
+	const auto i = map.find(category);
+	return (i != end(map)) ? i->second : category;
+}
+
+[[nodiscard]] std::vector<KpmItem> ExdCatalogParse(const QByteArray &data) {
+	auto result = std::vector<KpmItem>();
+	const auto plugins = QJsonDocument::fromJson(data).object().value(
+		u"plugins"_q).toArray();
+	for (const auto &value : plugins) {
+		const auto info = value.toObject();
+		const auto id = info.value(u"id"_q).toString();
+		const auto url = info.value(u"url"_q).toString();
+		const auto post = url.section(u'/', -1).toLongLong();
+		if (id.isEmpty() || post <= 0) {
+			continue;
+		}
+		auto description = info.value(u"description"_q).toString();
+		const auto usage = info.value(u"usage"_q).toString();
+		if (!usage.isEmpty()) {
+			description += u"\n\n"_q + usage;
+		}
+		result.push_back({
+			.id = id,
+			.name = info.value(u"name"_q).toString(id),
+			.version = info.value(u"version"_q).toString(),
+			.author = info.value(u"author"_q).toString(),
+			.description = description,
+			.icon = info.value(u"icon"_q).toString(),
+			.status = info.value(u"category"_q).toString(u"Other"_q),
+			.url = url,
+			.hash = info.value(u"hash"_q).toString().toLower(),
+			.minVersion = info.value(u"min_version"_q).toString(),
+			.post = MsgId(post),
+			.download = info.value(u"download"_q).toString(),
+			.exd = true,
+		});
+	}
+	ranges::sort(result, [](const KpmItem &a, const KpmItem &b) {
+		return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+	});
+	return result;
+}
+
+void ExdCatalogFinish(
+		base::weak_ptr<Window::SessionController> weak,
+		const KpmItem &item,
+		const QString &name,
+		const QByteArray &data) {
+	const auto strong = weak.get();
+	if (!strong) {
 		return;
 	}
-	shown = true;
+	const auto hash = QString::fromLatin1(QCryptographicHash::hash(
+		data,
+		QCryptographicHash::Sha256).toHex());
+	if (!item.hash.isEmpty() && hash != item.hash) {
+		LOG(("Exd Catalog: hash mismatch %1, %2 bytes").arg(item.id).arg(data.size()));
+		strong->showToast(tr::lng_exd_kpm_bad_signature(tr::now));
+		return;
+	}
+	LOG(("Exd Catalog: verified %1, %2 bytes").arg(item.id).arg(data.size()));
+	const auto folder = QDir(QDir::tempPath()).filePath(u"exd_catalog"_q);
+	QDir().mkpath(folder);
+	const auto path = QDir(folder).filePath(name);
+	auto file = QFile(path);
+	if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size()) {
+		strong->showToast(tr::lng_exd_kpm_download_failed(tr::now));
+		return;
+	}
+	file.close();
+	ShowInstallBox(strong, path, true);
+}
+
+void ExdCatalogDownload(
+		not_null<Window::SessionController*> controller,
+		FullMsgId itemId,
+		not_null<DocumentData*> document,
+		const KpmItem &item) {
+	const auto weak = base::make_weak(controller);
+	auto name = document->filename();
+	if (name.isEmpty()) {
+		name = item.id + u".plugin"_q;
+	}
+	// The plugin is small: load it into memory instead of a file save.
+	const auto media = document->createMediaView();
+	const auto take = [=]() -> QByteArray {
+		auto bytes = media->bytes();
+		if (bytes.isEmpty()) {
+			const auto path = document->filepath(true);
+			auto file = QFile(path);
+			if (!path.isEmpty() && file.open(QIODevice::ReadOnly)) {
+				bytes = file.readAll();
+			}
+		}
+		return bytes;
+	};
+	if (const auto bytes = take(); !bytes.isEmpty()) {
+		ExdCatalogFinish(weak, item, name, bytes);
+		return;
+	}
+	const auto session = &controller->session();
+	const auto done = std::make_shared<bool>(false);
+	session->downloaderTaskFinished(
+	) | rpl::filter([=] {
+		return !*done;
+	}) | rpl::on_next([=] {
+		if (const auto bytes = take(); !bytes.isEmpty()) {
+			*done = true;
+			ExdCatalogFinish(weak, item, name, bytes);
+		} else if (!document->loading()
+			&& document->status == FileDownloadFailed) {
+			*done = true;
+			if (const auto strong = weak.get()) {
+				strong->showToast(tr::lng_exd_kpm_download_failed(tr::now));
+			}
+		}
+	}, media->owner()->session().lifetime());
+	document->save(
+		Data::FileOrigin(itemId),
+		QString(),
+		LoadFromCloudOrLocal,
+		false);
+}
+
+void ExdCatalogInstall(
+		not_null<Window::SessionController*> controller,
+		const KpmItem &item) {
+	if (!item.post) {
+		controller->showToast(tr::lng_exd_kpm_download_failed(tr::now));
+		return;
+	}
+	controller->showToast(tr::lng_exd_kpm_downloading(tr::now));
+	const auto session = &controller->session();
+	const auto weak = base::make_weak(controller);
+	LOG(("Exd Catalog: install %1 post %2").arg(item.id).arg(item.post.bare));
+	if (!item.download.isEmpty()) {
+		// Direct link from the bot: much faster than the channel download.
+		static auto manager = (QNetworkAccessManager*)nullptr;
+		if (!manager) {
+			manager = new QNetworkAccessManager(qApp);
+		}
+		auto name = QUrl(item.download).fileName();
+		if (name.isEmpty() || !name.contains('.')) {
+			name = item.id + u".plugin"_q;
+		}
+		KpmFetch(manager, { item.download }, [=](QByteArray data) {
+			LOG(("Exd Catalog: http done %1 bytes").arg(data.size()));
+			ExdCatalogFinish(weak, item, name, data);
+		}, [=] {
+			LOG(("Exd Catalog: http failed, trying channel"));
+			if (const auto strong = weak.get()) {
+				auto copy = item;
+				copy.download = QString();
+				ExdCatalogInstall(strong, copy);
+			}
+		});
+		return;
+	}
+	const auto fail = [=] {
+		if (const auto strong = weak.get()) {
+			strong->showToast(tr::lng_exd_kpm_download_failed(tr::now));
+		}
+	};
+	const auto withChannel = [=](not_null<ChannelData*> channel) {
+		const auto withMessage = [=] {
+			const auto strong = weak.get();
+			if (!strong) {
+				return;
+			}
+			const auto message = session->data().message(
+				channel->id,
+				item.post);
+			const auto media = message ? message->media() : nullptr;
+			const auto document = media ? media->document() : nullptr;
+			if (!document) {
+				LOG(("Exd Catalog: no file in post %1, %2").arg(item.post.bare).arg(!message
+					? u"no message"_q
+					: media
+					? u"unsupported media"_q
+					: u"no media"_q));
+				fail();
+				return;
+			}
+			LOG(("Exd Catalog: channel file %1 bytes").arg(document->size));
+			ExdCatalogDownload(strong, message->fullId(), document, item);
+		};
+		if (session->data().message(channel->id, item.post)) {
+			withMessage();
+		} else {
+			session->api().requestMessageData(
+				channel,
+				item.post,
+				crl::guard(session, withMessage));
+		}
+	};
+	const auto username = QString::fromLatin1(kExdCatalogChannel);
+	if (const auto peer = session->data().peerByUsername(username)) {
+		if (const auto channel = peer->asChannel()) {
+			withChannel(channel);
+			return;
+		}
+	}
+	session->api().request(MTPcontacts_ResolveUsername(
+		MTP_flags(0),
+		MTP_string(username),
+		MTP_string()
+	)).done(crl::guard(session, [=](const MTPcontacts_ResolvedPeer &result) {
+		session->data().processUsers(result.data().vusers());
+		session->data().processChats(result.data().vchats());
+		const auto peer = session->data().peerLoaded(
+			peerFromMTP(result.data().vpeer()));
+		const auto channel = peer ? peer->asChannel() : nullptr;
+		if (channel) {
+			withChannel(channel);
+		} else {
+			fail();
+		}
+	})).fail(crl::guard(session, [=] { fail(); })).send();
+}
+
+// Shown once, accepted after ten seconds; dismissing leaves the catalog.
+void ShowKpmNotice(
+		not_null<Window::SessionController*> controller,
+		Fn<void()> refused) {
+	if (Exd::Bool(u"kpm_notice_ack"_q)) {
+		return;
+	}
 	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(tr::lng_exd_kpm_notice_title());
-		box->setCloseByOutsideClick(false);
-		box->setCloseByEscape(false);
+		box->setCloseByOutsideClick(true);
+		box->setCloseByEscape(true);
 		box->addRow(
 			object_ptr<Ui::FlatLabel>(
 				box,
@@ -6784,7 +7140,8 @@ void ShowKpmNotice(not_null<Window::SessionController*> controller) {
 				st::boxLabel),
 			st::boxRowPadding);
 		struct State {
-			int left = 5;
+			int left = 10;
+			bool accepted = false;
 			rpl::variable<QString> text;
 			base::Timer timer;
 		};
@@ -6803,13 +7160,18 @@ void ShowKpmNotice(not_null<Window::SessionController*> controller) {
 			state->text = label();
 			if (state->left <= 0) {
 				state->timer.cancel();
-				box->setCloseByOutsideClick(true);
-				box->setCloseByEscape(true);
 			}
 		});
 		state->timer.callEach(1000);
+		box->boxClosing() | rpl::on_next([=] {
+			if (!state->accepted && refused) {
+				refused();
+			}
+		}, box->lifetime());
 		box->addButton(state->text.value(), [=] {
 			if (state->left <= 0) {
+				state->accepted = true;
+				Exd::Config::Instance().setBool(u"kpm_notice_ack"_q, true);
 				box->closeBox();
 			}
 		});
@@ -6834,12 +7196,16 @@ void ShowKpmDetails(
 		icon->moveToLeft(0, 0);
 		const auto meta = Ui::CreateChild<Ui::FlatLabel>(
 			top,
-			rpl::single(u"v"_q
-				+ item.version
-				+ (item.author.isEmpty() ? QString() : (u" · "_q + item.author))
-				+ u"\n"_q
-				+ KpmStatusTitle(item.status)),
 			st::exdUpdateCardText);
+		auto metaText = TextWithEntities{ u"v"_q + item.version };
+		if (!item.author.isEmpty()) {
+			metaText.append(u" · "_q).append(WithLinks(item.author));
+		}
+		metaText.append(u"\n"_q).append(item.exd
+			? ExdCategoryTitle(item.status)
+			: KpmStatusTitle(item.status));
+		meta->setMarkedText(metaText);
+		SetupLinks(meta, box);
 		top->widthValue() | rpl::on_next([=](int width) {
 			meta->resizeToWidth(std::max(width - Px(70), 1));
 			meta->moveToLeft(Px(70), (Px(56) - meta->height()) / 2);
@@ -6907,7 +7273,9 @@ void ShowKpmDetails(
 		box->addRow(
 			object_ptr<Ui::FlatLabel>(
 				box,
-				tr::lng_exd_kpm_moderated(),
+				(item.exd
+					? tr::lng_exd_catalog_moderated()
+					: tr::lng_exd_kpm_moderated()),
 				st::exdAbout),
 			st::boxRowPadding);
 		const auto text = KpmInstallText(item, installed);
@@ -6938,7 +7306,7 @@ public:
 		+ item.version
 		+ (item.author.isEmpty() ? QString() : (u" · "_q + item.author)))
 	, _tags({ PwTag{
-		KpmStatusTitle(item.status),
+		(item.exd ? ExdCategoryTitle(item.status) : KpmStatusTitle(item.status)),
 		st::windowSubTextFg->c,
 		PwSurface(0.08) } }) {
 		if (KpmVerify(item)) {
@@ -6999,6 +7367,13 @@ protected:
 		p.setPen(Qt::NoPen);
 		p.setBrush(isOver() ? PwSurface(0.08) : PwSurface(0.04));
 		p.drawRoundedRect(rect(), radius, radius);
+		// Tags share the hover tone with the card, so lift them a step.
+		auto tags = _tags;
+		if (isOver()) {
+			for (auto &tag : tags) {
+				tag.bg = PwSurface(0.14);
+			}
+		}
 		const auto padding = Px(14);
 		const auto iconSize = Px(44);
 		const auto textLeft = padding + iconSize + Px(12);
@@ -7028,7 +7403,7 @@ protected:
 		});
 		PwPaintTags(
 			p,
-			_tags,
+			tags,
 			padding,
 			height() - padding - (_install->height() + st::normalFont->height + Px(4)) / 2,
 			_install->x() - Px(8));
@@ -7091,7 +7466,8 @@ private:
 void SetupKpmCatalog(
 		not_null<Ui::RpWidget*> page,
 		not_null<Window::SessionController*> controller,
-		Fn<void()> back) {
+		Fn<void()> back,
+		bool exd = false) {
 	struct State {
 		std::vector<KpmItem> items;
 		std::map<QString, QString> installed;
@@ -7117,7 +7493,7 @@ void SetupKpmCatalog(
 	backButton->setClickedCallback(back);
 	const auto title = Ui::CreateChild<Ui::FlatLabel>(
 		header,
-		tr::lng_exd_kpm_title(),
+		exd ? tr::lng_exd_catalog_title() : tr::lng_exd_kpm_title(),
 		st::exdUpdateCardTitle);
 	title->setTextColorOverride(st::windowFg->c);
 
@@ -7163,14 +7539,20 @@ void SetupKpmCatalog(
 		chipList.push_back(chip);
 	};
 	addChip(tr::lng_exd_kpm_all(tr::now), QString());
-	for (const auto &status : {
-			u"utilities"_q,
-			u"customization"_q,
-			u"fun"_q,
-			u"informational"_q,
-			u"messages"_q,
-			u"library"_q }) {
-		addChip(KpmStatusTitle(status), status);
+	if (exd) {
+		for (const auto &category : ExdCatalogCategories()) {
+			addChip(ExdCategoryTitle(category), category);
+		}
+	} else {
+		for (const auto &status : {
+				u"utilities"_q,
+				u"customization"_q,
+				u"fun"_q,
+				u"informational"_q,
+				u"messages"_q,
+				u"library"_q }) {
+			addChip(KpmStatusTitle(status), status);
+		}
 	}
 	const auto chipsOrder = page->lifetime().make_state<
 		std::vector<not_null<PwChip*>>>(std::move(chipList));
@@ -7194,6 +7576,39 @@ void SetupKpmCatalog(
 		st::defaultSolidScroll);
 	const auto inner = scroll->setOwnedWidget(
 		object_ptr<Ui::VerticalLayout>(scroll));
+	if (exd) {
+		const auto actions = inner->add(
+			object_ptr<Ui::RpWidget>(inner),
+			style::margins(0, Px(4), 0, Px(6)));
+		actions->resize(actions->width(), Px(38));
+		const auto publish = Ui::CreateChild<PwPillButton>(
+			actions,
+			tr::lng_exd_catalog_publish(),
+			nullptr,
+			true);
+		const auto port = Ui::CreateChild<PwPillButton>(
+			actions,
+			tr::lng_exd_catalog_port(),
+			nullptr,
+			false);
+		actions->widthValue() | rpl::on_next([=] {
+			publish->moveToLeft(0, 0);
+			port->moveToLeft(publish->width() + Px(8), 0);
+		}, actions->lifetime());
+		const auto openBot = [](QString start) {
+			UrlClickHandler::Open(
+				u"tg://resolve?domain=exDesktop_bot&start="_q + start);
+		};
+		publish->setClickedCallback([=] { openBot(u"suggest"_q); });
+		port->setClickedCallback([=] { openBot(u"port"_q); });
+	} else {
+		inner->add(
+			object_ptr<Ui::FlatLabel>(
+				inner,
+				tr::lng_exd_kpm_optimize_about(),
+				st::exdUpdateCardText),
+			style::margins(0, Px(4), 0, Px(8)));
+	}
 	const auto status = inner->add(
 		object_ptr<Ui::FlatLabel>(
 			inner,
@@ -7327,17 +7742,25 @@ void SetupKpmCatalog(
 		state->installed = KpmInstalled();
 		state->changes.fire({});
 		auto urls = QStringList();
-		for (const auto &base : KpmBases()) {
-			urls.push_back(base + u"store.json"_q);
+		if (exd) {
+			urls.push_back(QString::fromLatin1(kExdCatalogUrl));
+		} else {
+			for (const auto &base : KpmBases()) {
+				urls.push_back(base + u"store.json"_q);
+			}
 		}
 		const auto weak = base::make_weak(page);
 		KpmFetch(manager, urls, [=](QByteArray data) {
 			if (!weak) {
 				return;
 			}
-			Exd::PluginTrust::KpmRemember(data);
-			state->items = KpmParse(data);
-			KpmCatalog() = state->items;
+			if (exd) {
+				state->items = ExdCatalogParse(data);
+			} else {
+				Exd::PluginTrust::KpmRemember(data);
+				state->items = KpmParse(data);
+				KpmCatalog() = state->items;
+			}
 			state->loading = false;
 			state->failed = state->items.empty();
 			state->changes.fire({});
@@ -7530,13 +7953,22 @@ void ShowPluginsWindow(
 				[=] { return state->engineOpen; }),
 			style::margins(Px(12), 0, Px(12), Px(2)));
 		engineSettings->setGroup(false, false);
-		const auto catalogNav = sideInner->add(
+		const auto exdCatalogNav = sideInner->add(
 			object_ptr<PwNavButton>(
 				sideInner,
 				st::menuIconDownload,
+				tr::lng_exd_catalog_nav(tr::now),
+				-1,
+				[=] { return state->catalogOpen && state->exdCatalog; }),
+			style::margins(Px(12), 0, Px(12), Px(2)));
+		exdCatalogNav->setGroup(false, false);
+		const auto catalogNav = sideInner->add(
+			object_ptr<PwNavButton>(
+				sideInner,
+				st::menuIconStoriesSavedSection,
 				tr::lng_exd_kpm_nav(tr::now),
 				-1,
-				[=] { return state->catalogOpen; }),
+				[=] { return state->catalogOpen && !state->exdCatalog; }),
 			style::margins(Px(12), 0, Px(12), Px(4)));
 		catalogNav->setGroup(false, true);
 		sideInner->add(
@@ -7547,6 +7979,8 @@ void ShowPluginsWindow(
 			style::margins(Px(22), Px(14), Px(22), Px(6)));
 		const auto catalogPage = Ui::CreateChild<Ui::RpWidget>(root);
 		catalogPage->hide();
+		const auto exdCatalogPage = Ui::CreateChild<Ui::RpWidget>(root);
+		exdCatalogPage->hide();
 		const auto enginePage = Ui::CreateChild<Ui::RpWidget>(root);
 		enginePage->hide();
 		enginePage->paintRequest() | rpl::on_next([=] {
@@ -7642,12 +8076,22 @@ void ShowPluginsWindow(
 		};
 		engineBack->setClickedCallback([=] { showEngine(false); });
 		engineSettings->setClickedCallback([=] { showEngine(true); });
-		const auto showCatalog = [=](bool show) {
-			if (state->catalogOpen == show) {
+		if (qApp->property("exd_open_engine").toBool()) {
+			qApp->setProperty("exd_open_engine", false);
+			crl::on_main(root, [=] { showEngine(true); });
+		}
+		const auto showCatalogPtr = box->lifetime().make_state<
+			Fn<void(bool, bool)>>();
+		const auto showCatalog = [=](bool show, bool exd) {
+			if (state->catalogOpen == show
+				&& (!show || state->exdCatalog == exd)) {
 				return;
 			}
 			const auto cover = crossfade();
 			state->catalogOpen = show;
+			if (show) {
+				state->exdCatalog = exd;
+			}
 			if (show) {
 				state->engineOpen = false;
 			}
@@ -7656,18 +8100,31 @@ void ShowPluginsWindow(
 				cover->raise();
 			}
 			layers->raise();
-			if (show) {
+			if (show && !exd) {
 				crl::on_main(root, [=] {
-					ShowKpmNotice(controller);
+					ShowKpmNotice(controller, crl::guard(root, [=] {
+						showCatalogPtr->operator()(false, false);
+					}));
 					layers->raise();
 				});
 			}
 		};
-		SetupKpmCatalog(catalogPage, controller, [=] { showCatalog(false); });
-		catalogNav->setClickedCallback([=] { showCatalog(true); });
+		*showCatalogPtr = showCatalog;
+		SetupKpmCatalog(catalogPage, controller, [=] {
+			showCatalog(false, false);
+		});
+		SetupKpmCatalog(exdCatalogPage, controller, [=] {
+			showCatalog(false, true);
+		}, true);
+		catalogNav->setClickedCallback([=] { showCatalog(true, false); });
+		exdCatalogNav->setClickedCallback([=] { showCatalog(true, true); });
+		if (qApp->property("exd_open_exd_catalog").toBool()) {
+			qApp->setProperty("exd_open_exd_catalog", false);
+			crl::on_main(root, [=] { showCatalog(true, true); });
+		}
 		if (qApp->property("exd_open_kpm").toBool()) {
 			qApp->setProperty("exd_open_kpm", false);
-			crl::on_main(root, [=] { showCatalog(true); });
+			crl::on_main(root, [=] { showCatalog(true, false); });
 		}
 		root->sizeValue() | rpl::on_next([=](QSize size) {
 			const auto left = (size.width() < Px(640))
@@ -7681,6 +8138,11 @@ void ShowPluginsWindow(
 				size.width() - left,
 				size.height());
 			catalogPage->setGeometry(
+				left,
+				0,
+				size.width() - left,
+				size.height());
+			exdCatalogPage->setGeometry(
 				left,
 				0,
 				size.width() - left,
@@ -8637,13 +9099,19 @@ void ShowPluginsWindow(
 			if (state->engineOpen) {
 				enginePage->raise();
 			}
-			catalogPage->setVisible(state->catalogOpen);
-			if (state->catalogOpen) {
+			const auto kpmShown = state->catalogOpen && !state->exdCatalog;
+			const auto exdShown = state->catalogOpen && state->exdCatalog;
+			catalogPage->setVisible(kpmShown);
+			exdCatalogPage->setVisible(exdShown);
+			if (kpmShown) {
 				catalogPage->raise();
+			} else if (exdShown) {
+				exdCatalogPage->raise();
 			}
 			layers->raise();
 			engineSettings->update();
 			catalogNav->update();
+			exdCatalogNav->update();
 		};
 		state->changes.events(
 		) | rpl::on_next(refresh, root->lifetime());

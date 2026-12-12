@@ -605,12 +605,21 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		const auto plaque = QRectF(QRect(0, 0, width(), st::topBarHeight)
 			.marginsRemoved(exdPlaqueMargins()));
 		const auto radius = float64(st::exdTopBarPlaqueRadius);
-		const auto path = Ui::Md3StackPlaque(this, plaque, radius);
-		{
+		if (_exdPlaqueBg) {
+			const auto limited = std::min(radius, plaque.height() / 2.);
+			auto path = QPainterPath();
+			path.addRoundedRect(plaque, limited, limited);
 			auto hq = PainterHighQualityEnabler(p);
-			p.fillPath(path, _exdPlaqueBg ? *_exdPlaqueBg : st::topBarBg);
+			p.fillPath(path, *_exdPlaqueBg);
+			p.setClipPath(path);
+		} else {
+			p.setClipPath(Ui::PaintMd3StackPlaque(
+				p,
+				this,
+				plaque,
+				radius,
+				st::topBarBg->c));
 		}
-		p.setClipPath(path);
 	} else {
 		p.fillRect(QRect(0, 0, width(), st::topBarHeight), st::topBarBg);
 	}

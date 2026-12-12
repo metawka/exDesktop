@@ -34,6 +34,11 @@
 #include "ui/widgets/menu/menu.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_widgets.h"
+#include "base/event_filter.h"
+#include "core/deep_links/deep_links_settings.h"
+#include "settings/sections/settings_exd.h"
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
 
 namespace Exd::Md3 {
 namespace {
@@ -306,6 +311,10 @@ bool FloatingField() {
 	return Enabled() && Bool(u"md3_floating_field"_q);
 }
 
+bool PanelsGlass() {
+	return false;
+}
+
 bool Expressive() {
 	return Enabled() && Bool(u"md3_expressive"_q);
 }
@@ -314,19 +323,78 @@ bool DrawerCorners() {
 	return Enabled() && Bool(u"md3_drawer_corners"_q);
 }
 
+void SetupBoxLinks(
+		not_null<QWidget*> content,
+		not_null<Window::SessionController*> controller,
+		const char *property,
+		Fn<QString(QString key)> link) {
+	for (const auto child : content->findChildren<QWidget*>()) {
+		const auto key = child->property(property).toString();
+		if (key.isEmpty() || child->property("exdBoxLinkSet").toBool()) {
+			continue;
+		}
+		child->setProperty("exdBoxLinkSet", true);
+		const auto menu = std::make_shared<
+			base::unique_qptr<Ui::PopupMenu>>();
+		base::install_event_filter(child, [=](not_null<QEvent*> e) {
+			if (e->type() != QEvent::ContextMenu) {
+				return base::EventFilterResult::Continue;
+			}
+			const auto url = link(key);
+			if (url.isEmpty()) {
+				return base::EventFilterResult::Continue;
+			}
+			*menu = base::make_unique_q<Ui::PopupMenu>(
+				child,
+				st::popupMenuWithIcons);
+			(*menu)->addAction(tr::lng_context_copy_link(tr::now), [=] {
+				QGuiApplication::clipboard()->setText(url);
+				controller->showToast(
+					tr::lng_exd_settings_link_copied(tr::now));
+			}, &st::menuIconLink);
+			(*menu)->popup(QCursor::pos());
+			return base::EventFilterResult::Cancel;
+		});
+	}
+}
+
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(tr::lng_exd_md3_title());
-		box->setWidth(st::boxWideWidth);
+		box->setWidth(st::exdMd3BoxWidth);
 		const auto content = box->verticalLayout();
+		// 16:9: preview and the main switch on the left, groups on the right.
+		const auto columns = content->add(object_ptr<Ui::RpWidget>(content));
+		const auto leftColumn = Ui::CreateChild<Ui::VerticalLayout>(columns);
+		const auto rightColumn = Ui::CreateChild<Ui::VerticalLayout>(columns);
+		const auto relayout = [=] {
+			const auto width = columns->width();
+			const auto gap = style::ConvertScale(8);
+			const auto leftWidth = width * 2 / 5;
+			leftColumn->resizeToWidth(leftWidth);
+			rightColumn->resizeToWidth(width - leftWidth - gap);
+			leftColumn->moveToLeft(0, 0);
+			rightColumn->moveToLeft(leftWidth + gap, 0);
+			const auto height = std::max(
+				leftColumn->height(),
+				rightColumn->height());
+			if (columns->height() != height) {
+				columns->resize(width, height);
+			}
+		};
+		rpl::merge(
+			columns->widthValue() | rpl::to_empty,
+			leftColumn->heightValue() | rpl::skip(1) | rpl::to_empty,
+			rightColumn->heightValue() | rpl::skip(1) | rpl::to_empty
+		) | rpl::on_next(relayout, columns->lifetime());
 		const auto restart = box->lifetime().make_state<bool>(false);
 		const auto state = box->lifetime().make_state<PreviewState>(
 			ReadState());
 
-		Ui::AddSkip(content);
-		const auto preview = content->add(
+		Ui::AddSkip(leftColumn);
+		const auto preview = leftColumn->add(
 			object_ptr<Ui::FixedHeightWidget>(
-				content,
+				leftColumn,
 				style::ConvertScale(150)),
 			style::Md3Grouped()
 				? style::margins(
@@ -345,25 +413,25 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			preview->update();
 		};
 
-		Ui::AddSkip(content);
-		AddOption(content, tr::lng_exd_md3_title(), u"md3"_q, [=](bool) {
+		Ui::AddSkip(leftColumn);
+		AddOption(leftColumn, tr::lng_exd_md3_title(), u"md3"_q, [=](bool) {
 			*restart = true;
 			refresh();
 		});
-		Ui::AddSkip(content);
-		Ui::AddDividerText(content, tr::lng_exd_md3_about());
+		Ui::AddSkip(leftColumn);
+		Ui::AddDividerText(leftColumn, tr::lng_exd_md3_about());
 
-		Ui::AddSkip(content);
-		Ui::AddSubsectionTitle(content, tr::lng_exd_md3_view());
+		Ui::AddSkip(leftColumn);
+		Ui::AddSubsectionTitle(rightColumn, tr::lng_exd_md3_view());
 		const auto fontName = [] {
 			return Bool(u"md3_google_sans"_q)
 				? QString::fromLatin1(kGoogleSans)
 				: tr::lng_exd_md3_font_telegram(tr::now);
 		};
-		const auto fontLabel = content->lifetime().make_state<
+		const auto fontLabel = rightColumn->lifetime().make_state<
 			rpl::variable<QString>>(fontName());
 		const auto font = Settings::AddButtonWithLabel(
-			content,
+			rightColumn,
 			tr::lng_exd_md3_font(),
 			fontLabel->value(),
 			st::settingsButtonNoIcon);
@@ -391,14 +459,14 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				});
 			}));
 		});
-		Ui::AddSkip(content);
-		Ui::AddSubsectionTitle(content, tr::lng_exd_md3_icons());
+		Ui::AddSkip(leftColumn);
+		Ui::AddSubsectionTitle(leftColumn, tr::lng_exd_md3_icons());
 		const auto cardHeight = st::exdIconsCardHeight;
 		const auto labelSkip = style::ConvertScale(8);
 		const auto labelHeight = st::semiboldFont->height;
-		const auto picker = content->add(
+		const auto picker = leftColumn->add(
 			object_ptr<Ui::FixedHeightWidget>(
-				content,
+				leftColumn,
 				cardHeight + labelSkip + labelHeight + style::ConvertScale(6)),
 			st::boxRowPadding);
 		picker->setProperty("exdMd3Key", u"icons"_q);
@@ -473,9 +541,9 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				*restart = true;
 			});
 		}
-		Ui::AddSkip(content);
+		Ui::AddSkip(rightColumn);
 		AddOption(
-			content,
+			rightColumn,
 			tr::lng_exd_md3_grouped(),
 			u"md3_grouped"_q,
 			[=](bool value) {
@@ -484,7 +552,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				RepaintAll();
 			});
 		AddOption(
-			content,
+			rightColumn,
 			tr::lng_exd_md3_rounded_selection(),
 			u"md3_rounded_selection"_q,
 			[=](bool) {
@@ -492,7 +560,7 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				RepaintAll();
 			});
 		AddOption(
-			content,
+			rightColumn,
 			tr::lng_exd_md3_floating_field(),
 			u"md3_floating_field"_q,
 			[=](bool value) {
@@ -501,38 +569,48 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				RepaintAll();
 			});
 		AddOption(
-			content,
+			rightColumn,
+			tr::lng_exd_md3_home(),
+			u"md3_home"_q,
+			[=](bool) { RepaintAll(); });
+		AddOption(
+			rightColumn,
+			tr::lng_exd_md3_home_summary(),
+			u"md3_home_summary"_q,
+			[=](bool) { RepaintAll(); });
+		AddOption(
+			rightColumn,
 			tr::lng_exd_md3_drawer_corners(),
 			u"md3_drawer_corners"_q,
 			[=](bool) { refresh(); });
 		AddOption(
-			content,
+			rightColumn,
 			tr::lng_exd_md3_expressive(),
 			u"md3_expressive"_q,
 			[=](bool value) { anim::SetExpressive(Enabled() && value); });
-		Ui::AddSkip(content);
-		Ui::AddDividerText(content, tr::lng_exd_md3_view_about());
+		Ui::AddSkip(rightColumn);
+		Ui::AddDividerText(rightColumn, tr::lng_exd_md3_view_about());
 
-		Ui::AddSkip(content);
-		Ui::AddSubsectionTitle(content, tr::lng_exd_md3_controls());
+		Ui::AddSkip(rightColumn);
+		Ui::AddSubsectionTitle(rightColumn, tr::lng_exd_md3_controls());
 		AddOption(
-			content,
+			rightColumn,
 			tr::lng_exd_md3_switches(),
 			u"md3_switches"_q,
 			[=](bool) { RepaintAll(); });
 		AddOption(
-			content,
+			rightColumn,
 			tr::lng_exd_md3_switches_muted(),
 			u"md3_switches_muted"_q,
 			[=](bool) { RepaintAll(); });
 		AddOption(
-			content,
+			rightColumn,
 			tr::lng_exd_md3_sliders(),
 			u"md3_sliders"_q,
 			[=](bool) { RepaintAll(); });
-		Ui::AddSkip(content);
+		Ui::AddSkip(rightColumn);
 
-		for (const auto child : content->findChildren<QWidget*>()) {
+		for (const auto child : rightColumn->findChildren<QWidget*>()) {
 			const auto key = child->property("exdMd3Key").toString();
 			if (!key.isEmpty()) {
 				auto id = key;
@@ -545,6 +623,14 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 			}
 		}
 
+		SetupBoxLinks(content, controller, "exdMd3Key", [](QString key) {
+			if (key.startsWith(u"md3_"_q)) {
+				key = key.mid(4);
+			}
+			return Core::DeepLinks::SettingsDeepLink(
+				::Settings::ExdAppearanceId(),
+				u"exd/md3/"_q + key);
+		});
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 		box->boxClosing() | rpl::on_next([=] {
 			if (*restart) {

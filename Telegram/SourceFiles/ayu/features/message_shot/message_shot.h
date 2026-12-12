@@ -36,6 +36,7 @@ ShotConfig getShotConfig();
 bool ignoreRender(RenderPart part);
 bool isTakingShot();
 void exdMarkName(const QPainter &p, QRect rect);
+void exdMarkUserpic(const QPainter &p, QRect rect);
 
 bool isChoosingTheme();
 bool setChoosingTheme(bool val);

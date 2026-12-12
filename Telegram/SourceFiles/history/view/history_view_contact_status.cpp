@@ -161,7 +161,7 @@ void FinalizeSetBotPhotoFirstOpenState(not_null<PeerData*> peer) {
 	raw->paintRequest(
 	) | rpl::on_next([=, &icon] {
 		auto p = QPainter(raw);
-		if (!style::Md3Enabled()) {
+		if (!(style::Md3Enabled() && style::Md3Floating())) {
 			p.fillRect(raw->rect(), st::historyContactStatusButton.bgColor);
 		}
 		raw->paintRipple(p, 0, 0);
@@ -322,31 +322,31 @@ ContactStatus::Bar::Bar(
 , _add(
 	this,
 	QString(),
-	(style::Md3Enabled() ? st::exdContactStatusButton : st::historyContactStatusButton))
+	((style::Md3Enabled() && style::Md3Floating()) ? st::exdContactStatusButton : st::historyContactStatusButton))
 , _unarchive(
 	this,
 	tr::lng_new_contact_unarchive(tr::now, tr::upper),
-	(style::Md3Enabled() ? st::exdContactStatusButton : st::historyContactStatusButton))
+	((style::Md3Enabled() && style::Md3Floating()) ? st::exdContactStatusButton : st::historyContactStatusButton))
 , _unarchiveIcon(MakeIconButton(this, st::menuIconUnarchive))
 , _block(
 	this,
 	tr::lng_new_contact_block(tr::now, tr::upper),
-	(style::Md3Enabled() ? st::exdContactStatusBlock : st::historyContactStatusBlock))
+	((style::Md3Enabled() && style::Md3Floating()) ? st::exdContactStatusBlock : st::historyContactStatusBlock))
 , _notSpam(
 	this,
 	tr::lng_new_contact_not_spam(tr::now, tr::upper),
-	(style::Md3Enabled() ? st::exdContactStatusButton : st::historyContactStatusButton))
+	((style::Md3Enabled() && style::Md3Floating()) ? st::exdContactStatusButton : st::historyContactStatusButton))
 , _share(
 	this,
 	tr::lng_new_contact_share(tr::now, tr::upper),
-	(style::Md3Enabled() ? st::exdContactStatusButton : st::historyContactStatusButton))
+	((style::Md3Enabled() && style::Md3Floating()) ? st::exdContactStatusButton : st::historyContactStatusButton))
 , _report(
 	this,
 	QString(),
-	(style::Md3Enabled() ? st::exdContactStatusBlock : st::historyContactStatusBlock))
+	((style::Md3Enabled() && style::Md3Floating()) ? st::exdContactStatusBlock : st::historyContactStatusBlock))
 , _reportIcon(MakeIconButton(this, st::menuIconReportAttention))
 , _close(this, st::historyReplyCancel)
-, _requestChatBg(this, (style::Md3Enabled() ? st::exdContactStatusButton : st::historyContactStatusButton))
+, _requestChatBg(this, ((style::Md3Enabled() && style::Md3Floating()) ? st::exdContactStatusButton : st::historyContactStatusButton))
 , _requestChatInfo(
 	this,
 	QString(),
@@ -371,19 +371,19 @@ ContactStatus::Bar::Bar(
 , _setBotPhoto(
 	SetupSetBotPhotoButton(
 		object_ptr<BgButton>(this, st::historyContactStatusButton))) {
-	if (style::Md3Enabled()) {
+	if ((style::Md3Enabled() && style::Md3Floating())) {
 		Ui::MarkMd3StackBar(this);
 		paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(this);
 			auto hq = PainterHighQualityEnabler(p);
 			const auto plaque = QRectF(rect()).marginsRemoved(
 				QMarginsF(st::exdPinnedPlaqueMargins));
-			p.fillPath(
-				Ui::Md3StackPlaque(
-					this,
-					plaque,
-					float64(st::exdPinnedPlaqueRadius)),
-				st::topBarBg);
+			Ui::PaintMd3StackPlaque(
+				p,
+				this,
+				plaque,
+				float64(st::exdPinnedPlaqueRadius),
+				st::topBarBg->c);
 		}, lifetime());
 	}
 	_close->setAccessibleName(tr::lng_cancel(tr::now));
@@ -408,11 +408,15 @@ ContactStatus::Bar::Bar(
 	_emojiStatusInfo->paintRequest(
 	) | rpl::on_next([=, raw = _emojiStatusInfo.data()](QRect clip) {
 		_emojiStatusRepaintScheduled = false;
-		QPainter(raw).fillRect(clip, st::historyComposeButtonBg);
+		if (!(style::Md3Enabled() && style::Md3Floating())) {
+			QPainter(raw).fillRect(clip, st::historyComposeButtonBg);
+		}
 	}, lifetime());
 	_explanationInfo->paintRequest(
 	) | rpl::on_next([raw = _explanationInfo.data()](QRect clip) {
-		QPainter(raw).fillRect(clip, st::historyComposeButtonBg);
+		if (!(style::Md3Enabled() && style::Md3Floating())) {
+			QPainter(raw).fillRect(clip, st::historyComposeButtonBg);
+		}
 	}, lifetime());
 }
 
@@ -868,7 +872,7 @@ ContactStatus::ContactStatus(
 	window->widget()->body(),
 	peer->shortName()))
 , _bar(parent, object_ptr<Bar>::fromRaw(_inner)) {
-	_bar.setShadowHidden(style::Md3Enabled());
+	_bar.setShadowHidden((style::Md3Enabled() && style::Md3Floating()));
 	FinalizeSetBotPhotoFirstOpenState(peer);
 	setupState(peer, showInForum);
 	setupHandlers(peer);
@@ -1418,21 +1422,24 @@ void BusinessBotStatus::Bar::showMenu() {
 
 void BusinessBotStatus::Bar::paintEvent(QPaintEvent *e) {
 	QPainter p(this);
-	if (!style::Md3Enabled()) {
+	if (!(style::Md3Enabled() && style::Md3Floating())) {
 		p.fillRect(e->rect(), st::historyContactStatusButton.bgColor);
 		return;
 	}
 	const auto plaque = QRectF(rect()).marginsRemoved(
 		QMarginsF(st::exdPinnedPlaqueMargins));
 	auto hq = PainterHighQualityEnabler(p);
-	p.fillPath(
-		Ui::Md3StackPlaque(this, plaque, float64(st::exdPinnedPlaqueRadius)),
-		st::topBarBg);
+	Ui::PaintMd3StackPlaque(
+		p,
+		this,
+		plaque,
+		float64(st::exdPinnedPlaqueRadius),
+		st::topBarBg->c);
 }
 
 int BusinessBotStatus::Bar::resizeGetHeight(int newWidth) {
 	const auto &st = st::defaultPeerList.item;
-	const auto margins = style::Md3Enabled()
+	const auto margins = (style::Md3Enabled() && style::Md3Floating())
 		? st::exdPinnedPlaqueMargins
 		: style::margins();
 	const auto left = margins.left();
@@ -1477,7 +1484,7 @@ BusinessBotStatus::BusinessBotStatus(
 : _controller(window)
 , _inner(Ui::CreateChild<Bar>(parent.get()))
 , _bar(parent, object_ptr<Bar>::fromRaw(_inner)) {
-	_bar.setShadowHidden(style::Md3Enabled());
+	_bar.setShadowHidden((style::Md3Enabled() && style::Md3Floating()));
 	setupState(peer);
 	setupHandlers(peer);
 }
@@ -1559,7 +1566,7 @@ void BusinessBotStatus::hide() {
 [[nodiscard]] object_ptr<Ui::RpWidget> MakeTopicReopenContent(
 		not_null<Ui::RpWidget*> parent,
 		QPointer<Ui::FlatButton> *button) {
-	if (!style::Md3Enabled()) {
+	if (!(style::Md3Enabled() && style::Md3Floating())) {
 		auto result = object_ptr<Ui::FlatButton>(
 			parent.get(),
 			tr::lng_forum_topic_reopen(tr::now),
@@ -1587,12 +1594,12 @@ void BusinessBotStatus::hide() {
 		auto hq = PainterHighQualityEnabler(p);
 		const auto plaque = QRectF(raw->rect()).marginsRemoved(
 			QMarginsF(margins));
-		p.fillPath(
-			Ui::Md3StackPlaque(
-				raw,
-				plaque,
-				float64(st::exdPinnedPlaqueRadius)),
-			st::topBarBg);
+		Ui::PaintMd3StackPlaque(
+			p,
+			raw,
+			plaque,
+			float64(st::exdPinnedPlaqueRadius),
+			st::topBarBg->c);
 	}, raw->lifetime());
 	return result;
 }
@@ -1602,7 +1609,7 @@ TopicReopenBar::TopicReopenBar(
 	not_null<Data::ForumTopic*> topic)
 : _topic(topic)
 , _bar(parent, MakeTopicReopenContent(parent, &_reopen)) {
-	_bar.setShadowHidden(style::Md3Enabled());
+	_bar.setShadowHidden((style::Md3Enabled() && style::Md3Floating()));
 	setupState();
 	setupHandler();
 }
@@ -1656,6 +1663,9 @@ PaysStatus::Bar::Bar(QWidget *parent, not_null<PeerData*> peer)
 , _peer(peer)
 , _label(this, st::paysStatusLabel)
 , _remove(this, tr::lng_payment_bar_button(tr::now)) {
+	if ((style::Md3Enabled() && style::Md3Floating())) {
+		Ui::MarkMd3StackBar(this);
+	}
 	_label->setAttribute(Qt::WA_TransparentForMouseEvents);
 }
 
@@ -1676,7 +1686,16 @@ rpl::producer<> PaysStatus::Bar::removeClicks() const {
 
 void PaysStatus::Bar::paintEvent(QPaintEvent *e) {
 	QPainter p(this);
-	p.fillRect(e->rect(), st::historyContactStatusButton.bgColor);
+	if (!(style::Md3Enabled() && style::Md3Floating())) {
+		p.fillRect(e->rect(), st::historyContactStatusButton.bgColor);
+		return;
+	}
+	Ui::PaintMd3StackPlaque(
+		p,
+		this,
+		QRectF(rect()).marginsRemoved(QMarginsF(st::exdPinnedPlaqueMargins)),
+		float64(st::exdPinnedPlaqueRadius),
+		st::topBarBg->c);
 }
 
 int PaysStatus::Bar::resizeGetHeight(int newWidth) {
@@ -1698,6 +1717,7 @@ PaysStatus::PaysStatus(
 , _paidAlready(std::make_shared<rpl::variable<int>>())
 , _inner(Ui::CreateChild<Bar>(parent.get(), user))
 , _bar(parent, object_ptr<Bar>::fromRaw(_inner)) {
+	_bar.setShadowHidden((style::Md3Enabled() && style::Md3Floating()));
 	setupState();
 	setupHandlers();
 }

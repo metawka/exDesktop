@@ -893,7 +893,7 @@ void NewsSection::closeSearch() {
 }
 
 void NewsSection::requestClose() {
-	controller()->content()->closeFirstSection(anim::type::normal);
+	controller()->closeNews();
 }
 
 NewsSection *FindNewsSection(not_null<Main::Session*> session) {
@@ -902,6 +902,9 @@ NewsSection *FindNewsSection(not_null<Main::Session*> session) {
 			if (const auto section = dynamic_cast<NewsSection*>(
 					main->firstSection())) {
 				return section;
+			} else if (const auto full = dynamic_cast<NewsSection*>(
+					main->mainSection())) {
+				return full;
 			}
 		}
 	}

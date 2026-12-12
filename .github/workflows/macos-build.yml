@@ -67,7 +67,11 @@ jobs:
         run: python3 tdesktop/.github/patches/fix_tgcalls_crypto.py
 
       - name: Install build dependencies
-        run: brew install automake libtool cmake wget pkg-config gnu-tar ninja nasm meson
+        run: |
+          brew install automake libtool cmake wget pkg-config gnu-tar ninja nasm meson || true
+          brew link --overwrite python@3.15 || true
+          brew link --overwrite meson ninja || true
+          meson --version && ninja --version && nasm --version
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
@@ -161,7 +165,11 @@ jobs:
         run: python3 tdesktop/.github/patches/fix_tgcalls_crypto.py
 
       - name: Install build dependencies
-        run: brew install automake libtool cmake wget pkg-config gnu-tar ninja nasm meson
+        run: |
+          brew install automake libtool cmake wget pkg-config gnu-tar ninja nasm meson || true
+          brew link --overwrite python@3.15 || true
+          brew link --overwrite meson ninja || true
+          meson --version && ninja --version && nasm --version
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5

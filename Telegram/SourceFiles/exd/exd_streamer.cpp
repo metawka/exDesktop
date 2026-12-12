@@ -7,6 +7,9 @@
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "exd/exd_config.h"
+#include "exd/exd_md3.h"
+#include "core/deep_links/deep_links_settings.h"
+#include "settings/sections/settings_exd.h"
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
@@ -925,6 +928,7 @@ void AddToggleRow(
 			container,
 			std::move(title),
 			st::settingsButtonNoIcon));
+	button->setProperty("exdBoxKey", key);
 	button->toggleOn(rpl::single(Bool(key)));
 	button->toggledChanges(
 	) | rpl::on_next([=](bool value) {
@@ -947,6 +951,7 @@ void AddChoiceRow(
 			container,
 			rpl::duplicate(title),
 			st::settingsButtonNoIcon));
+	button->setProperty("exdBoxKey", key);
 	Settings::CreateRightLabel(
 		button,
 		value->value() | rpl::map([=](int index) {
@@ -1711,6 +1716,19 @@ void ShowSettings(not_null<Window::SessionController*> controller) {
 		Ui::AddDividerText(
 			content,
 			tr::lng_exd_streamer_exceptions_about());
+		Md3::SetupBoxLinks(content, controller, "exdBoxKey", [](QString key) {
+			return Core::DeepLinks::SettingsDeepLink(
+				::Settings::ExdGeneralId(),
+				u"exd/streamer/"_q + key);
+		});
+		for (const auto child : content->findChildren<QWidget*>()) {
+			const auto key = child->property("exdBoxKey").toString();
+			if (!key.isEmpty()) {
+				controller->checkHighlightControl(
+					u"exd/streamer/"_q + key,
+					child);
+			}
+		}
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
