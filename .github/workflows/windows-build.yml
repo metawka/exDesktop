@@ -1,0 +1,238 @@
+name: Windows build
+run-name: Windows build ${{ github.ref_name }}
+
+on:
+  push:
+    branches: [claude/project-thread-9pej2i]
+    paths-ignore: ['**.md', 'badges.json', 'trusted_hashes.json']
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  stash:
+    runs-on: ubuntu-latest
+    outputs:
+      need: ${{ steps.find.outputs.need }}
+      art: ${{ steps.find.outputs.art }}
+      run: ${{ steps.find.outputs.run }}
+      seed_run: ${{ steps.find.outputs.seed_run }}
+      seed_art: ${{ steps.find.outputs.seed_art }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: Telegram/build/prepare
+
+      - name: Find ready libraries
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ hashFiles('Telegram/build/prepare/prepare.py', 'Telegram/build/prepare/win.bat') }}
+        run: |
+          art="win-libs-$KEY"
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$art&per_page=10" --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+          if [ -n "$run" ]; then
+            echo "Ready libraries in run $run"
+            echo "need=false" >> "$GITHUB_OUTPUT"
+          else
+            seed=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired | not) | select(.name | startswith("win-libs-"))][0] // {}')
+            echo "seed_run=$(jq -r '.workflow_run.id // ""' <<<"$seed")" >> "$GITHUB_OUTPUT"
+            echo "seed_art=$(jq -r '.name // ""' <<<"$seed")" >> "$GITHUB_OUTPUT"
+            echo "Libraries will be built"
+            echo "need=true" >> "$GITHUB_OUTPUT"
+            run="$GITHUB_RUN_ID"
+          fi
+          echo "art=$art" >> "$GITHUB_OUTPUT"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  libs:
+    needs: stash
+    if: ${{ needs.stash.outputs.need == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 360
+    env:
+      CLEAR_QT_BUILD_TREE: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          path: tdesktop
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install ATL
+        shell: pwsh
+        run: tdesktop\.github\scripts\win_atl.ps1
+
+      - name: Download previous libraries
+        if: needs.stash.outputs.seed_run != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.stash.outputs.seed_art }}
+          path: ${{ runner.temp }}\seed
+          run-id: ${{ needs.stash.outputs.seed_run }}
+          github-token: ${{ github.token }}
+
+      - name: Unpack previous libraries
+        if: needs.stash.outputs.seed_run != ''
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'seed\win-libs.7z'
+          if (Test-Path $archive) {
+            7z x $archive "-o$env:GITHUB_WORKSPACE" -y | Out-Null
+            Remove-Item (Join-Path $env:RUNNER_TEMP 'seed') -Recurse -Force
+          }
+
+      - name: Build ThirdParty libraries
+        id: prepare
+        timeout-minutes: 320
+        continue-on-error: true
+        shell: cmd
+        run: |
+          call "%VCVARS64%" -vcvars_ver=14.44
+          tdesktop\Telegram\build\prepare\win.bat silent
+
+      - name: Remove temporary Qt build tree
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:GITHUB_WORKSPACE 'Libraries\win64'
+          Get-ChildItem -LiteralPath $root -Directory -Filter 'qt_*' -ErrorAction SilentlyContinue | ForEach-Object {
+            Get-ChildItem -LiteralPath $_.FullName -Force | Remove-Item -Recurse -Force
+          }
+
+      - name: Pack ThirdParty libraries
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          Set-Location $env:GITHUB_WORKSPACE
+          7z a -t7z -mx=1 -mmt=on (Join-Path $env:RUNNER_TEMP 'win-libs.7z') Libraries ThirdParty | Out-Null
+          Get-Item (Join-Path $env:RUNNER_TEMP 'win-libs.7z')
+
+      - name: Upload ThirdParty libraries
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.prepare.outcome == 'success' && needs.stash.outputs.art || format('{0}-partial', needs.stash.outputs.art) }}
+          path: ${{ runner.temp }}\win-libs.7z
+          retention-days: 90
+          compression-level: 0
+          overwrite: true
+
+      - name: Check libraries
+        if: ${{ steps.prepare.outcome != 'success' }}
+        shell: pwsh
+        run: |
+          Write-Host 'Libraries are not finished, the next run continues from the partial artifact'
+          exit 1
+
+  build:
+    needs: [stash, libs]
+    if: ${{ !cancelled() && needs.stash.result == 'success' && needs.libs.result != 'failure' }}
+    runs-on: windows-latest
+    timeout-minutes: 360
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+    steps:
+      - name: Enlarge page file
+        uses: al-cheb/configure-pagefile-action@v1.4
+        with:
+          minimum-size: 16GB
+          maximum-size: 32GB
+          disk-root: "D:"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          path: tdesktop
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ATL
+        shell: pwsh
+        run: tdesktop\.github\scripts\win_atl.ps1
+
+      - name: Download libraries
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.stash.outputs.art }}
+          path: ${{ runner.temp }}\libs
+          run-id: ${{ needs.stash.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: Unpack libraries
+        shell: pwsh
+        run: |
+          7z x (Join-Path $env:RUNNER_TEMP 'libs\win-libs.7z') "-o$env:GITHUB_WORKSPACE" -y | Out-Null
+          Remove-Item (Join-Path $env:RUNNER_TEMP 'libs') -Recurse -Force
+
+      - name: Fetch embedded Python 3.11
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:GITHUB_WORKSPACE 'Libraries\win64\python311'
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Invoke-WebRequest 'https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip' -OutFile embed.zip
+          Expand-Archive embed.zip "$dest\embed" -Force
+          Invoke-WebRequest 'https://www.nuget.org/api/v2/package/python/3.11.9' -OutFile python.nupkg.zip
+          Expand-Archive python.nupkg.zip nuget -Force
+          Copy-Item nuget\tools\include "$dest\include" -Recurse -Force
+          Copy-Item nuget\tools\libs "$dest\libs" -Recurse -Force
+
+      - name: Enable sccache
+        id: sccache
+        uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Configure and build
+        shell: cmd
+        env:
+          API_ID: ${{ secrets.TDESKTOP_API_ID }}
+          API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
+        run: |
+          call "%VCVARS64%" -vcvars_ver=14.44
+          set "CREDS=-D TDESKTOP_API_ID=%API_ID% -D TDESKTOP_API_HASH=%API_HASH%"
+          if "%API_ID%"=="" (
+            echo No API secrets, using test credentials
+            set "CREDS=-D TDESKTOP_API_TEST=ON"
+          )
+          cd tdesktop\Telegram
+          call configure.bat %CREDS% ^
+            -G "Ninja Multi-Config" ^
+            -D CMAKE_C_COMPILER_LAUNCHER=sccache ^
+            -D CMAKE_CXX_COMPILER_LAUNCHER=sccache ^
+            -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=
+          if errorlevel 1 exit /b 1
+          cd ..\out
+          cmake --build . --config Release --target Telegram --parallel
+
+      - name: sccache statistics
+        if: steps.sccache.outcome == 'success'
+        shell: pwsh
+        run: '& $env:SCCACHE_PATH --show-stats'
+
+      - name: Package portable
+        shell: pwsh
+        run: tdesktop\.github\scripts\win_portable.ps1
+
+      - name: Upload portable
+        uses: actions/upload-artifact@v4
+        with:
+          name: exDesktop-portable-x64
+          path: exDesktop-portable-x64.*.zip
+          retention-days: 30
+          compression-level: 0
