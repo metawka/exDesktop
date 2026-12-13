@@ -59,7 +59,7 @@ jobs:
             art="mac-libs-$name-$KEY"
             run=""
             if [ -n "$LIBS_RUN" ]; then
-              found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$LIBS_RUN/artifacts" --jq "[.artifacts[] | select(.expired | not) | select(.name | startswith(\"mac-libs-$name\"))][0].name // empty")
+              found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$LIBS_RUN/artifacts" --jq "[.artifacts[] | select(.expired | not) | select(.name | startswith(\"mac-libs-$name\")) | select(.name | endswith(\"-partial\") | not)][0].name // empty")
               if [ -n "$found" ]; then run="$LIBS_RUN"; art="$found"; fi
             fi
             if [ -z "$run" ]; then
@@ -156,6 +156,9 @@ jobs:
           df -h /
 
       - name: Build ThirdParty libraries
+        id: prepare
+        timeout-minutes: 300
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -167,6 +170,7 @@ jobs:
           exit 1
 
       - name: Pack ThirdParty libraries
+        if: ${{ !cancelled() }}
         run: |
           tar -C "$GITHUB_WORKSPACE" -cf - Libraries ThirdParty | zstd -T0 -3 -o "$RUNNER_TEMP/mac-libs.tar.zst"
           ls -la "$RUNNER_TEMP/mac-libs.tar.zst"
@@ -175,11 +179,17 @@ jobs:
       - name: Upload ThirdParty libraries
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.art }}
+          name: ${{ steps.prepare.outcome == 'success' && matrix.art || format('{0}-partial', matrix.art) }}
           path: ${{ runner.temp }}/mac-libs.tar.zst
           retention-days: 90
           compression-level: 0
           overwrite: true
+
+      - name: Check libraries
+        if: ${{ steps.prepare.outcome != 'success' }}
+        run: |
+          echo "Libraries are not finished, the next run continues from the partial artifact"
+          exit 1
 
   build:
     needs: [stash, libs]
@@ -274,9 +284,9 @@ jobs:
         run: |
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/ccache.tar.gz" \
             https://github.com/ccache/ccache/releases/download/v4.13.6/ccache-4.13.6-darwin.tar.gz
-          echo "1d8cc4e68ed61355bc9b29191e05fab2b764d98a41fed794e7d6a9d34b5c3735  $RUNNER_TEMP/ccache.tar.gz" | shasum -a 256 -c
           mkdir -p "$RUNNER_TEMP/ccache-bin"
           tar -xzf "$RUNNER_TEMP/ccache.tar.gz" -C "$RUNNER_TEMP/ccache-bin" --strip-components=1
+          echo "1d8cc4e68ed61355bc9b29191e05fab2b764d98a41fed794e7d6a9d34b5c3735  $RUNNER_TEMP/ccache-bin/ccache" | shasum -a 256 -c
           echo "$RUNNER_TEMP/ccache-bin" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/ccache-bin/ccache" --version | head -1
 
