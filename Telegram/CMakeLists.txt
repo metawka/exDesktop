@@ -2129,6 +2129,8 @@ PRIVATE
     exd/exd_home.h
     exd/exd_full_player.cpp
     exd/exd_full_player.h
+    exd/exd_pdf_mac.h
+    exd/exd_pdf_mac.mm
     exd/exd_pdf_viewer.cpp
     exd/exd_pdf_viewer.h
     exd/exd_plugin_trust.cpp
@@ -3091,7 +3093,7 @@ elseif (APPLE)
         target_link_libraries(Telegram PRIVATE desktop-app::external_iconv)
     endif()
 
-    target_link_frameworks(Telegram PRIVATE CoreBluetooth)
+    target_link_frameworks(Telegram PRIVATE CoreBluetooth PDFKit)
     target_link_frameworks_weak(Telegram PRIVATE UserNotifications)
 
     set(icons_path ${CMAKE_CURRENT_SOURCE_DIR}/Telegram/Images.xcassets)
