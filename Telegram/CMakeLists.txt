@@ -2190,6 +2190,8 @@ PRIVATE
     ayu/ui/components/image_view.h
     exd/exd_safety.cpp
     exd/exd_safety.h
+    exd/exd_secure.cpp
+    exd/exd_secure.h
     exd/exd_hidden_topics.cpp
     exd/exd_hidden_topics.h
     exd/exd_ttl_saver.cpp

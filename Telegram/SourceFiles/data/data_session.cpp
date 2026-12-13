@@ -13,6 +13,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtCore/QDir>
 #include <QtCore/QDataStream>
 #include "exd/exd_plugins.h"
+#include "exd/exd_secure.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
 #include "main/main_app_config.h"
@@ -2366,6 +2367,27 @@ void Session::requestItemViewRefresh(not_null<const HistoryItem*> item) {
 	_itemViewRefreshRequest.fire_copy(item);
 }
 
+[[nodiscard]] QByteArray ExdDeletedRecord(
+		MsgId id,
+		const QByteArray &bytes) {
+	auto result = QByteArray();
+	auto stream = QDataStream(&result, QIODevice::WriteOnly);
+	stream.setVersion(QDataStream::Qt_5_1);
+	stream << qint64(id.bare) << bytes;
+	return result;
+}
+
+[[nodiscard]] QByteArray ExdEditRecord(
+		MsgId id,
+		TimeId date,
+		const QString &text) {
+	auto result = QByteArray();
+	auto stream = QDataStream(&result, QIODevice::WriteOnly);
+	stream.setVersion(QDataStream::Qt_5_1);
+	stream << qint64(id.bare) << qint32(date) << text;
+	return result;
+}
+
 bool Session::exdIsDeleted(FullMsgId id) const {
 	return _exdDeleted.contains(id);
 }
@@ -2404,9 +2426,11 @@ const std::map<MsgId, QByteArray> &Session::exdDeletedFor(PeerId peerId) {
 		return i->second;
 	}
 	auto &result = _exdStored[peerId];
-	auto file = QFile(ExdDeletedPath(_session, peerId));
-	if (file.open(QIODevice::ReadOnly)) {
-		auto stream = QDataStream(&file);
+	const auto path = ExdDeletedPath(_session, peerId);
+	const auto key = _session->local().peekLegacyLocalKey();
+	auto records = Exd::Secure::Read(path, key);
+	const auto parse = [&](const QByteArray &data) {
+		auto stream = QDataStream(data);
 		stream.setVersion(QDataStream::Qt_5_1);
 		while (!stream.atEnd()) {
 			auto id = qint64();
@@ -2417,6 +2441,17 @@ const std::map<MsgId, QByteArray> &Session::exdDeletedFor(PeerId peerId) {
 			}
 			result[MsgId(id)] = bytes;
 		}
+	};
+	for (const auto &record : records.list) {
+		parse(record);
+	}
+	if (!records.legacy.isEmpty()) {
+		parse(records.legacy);
+		auto list = std::vector<QByteArray>();
+		for (const auto &[msgId, bytes] : result) {
+			list.push_back(ExdDeletedRecord(msgId, bytes));
+		}
+		Exd::Secure::Write(path, list, key);
 	}
 	return result;
 }
@@ -2451,14 +2486,10 @@ void Session::exdMarkDeleted(FullMsgId id) {
 		return;
 	}
 	stored[id.msg] = i->second;
-	const auto path = ExdDeletedPath(_session, id.peer);
-	QDir().mkpath(QFileInfo(path).absolutePath());
-	auto file = QFile(path);
-	if (file.open(QIODevice::WriteOnly | QIODevice::Append)) {
-		auto stream = QDataStream(&file);
-		stream.setVersion(QDataStream::Qt_5_1);
-		stream << qint64(id.msg.bare) << i->second;
-	}
+	Exd::Secure::Append(
+		ExdDeletedPath(_session, id.peer),
+		ExdDeletedRecord(id.msg, i->second),
+		_session->local().peekLegacyLocalKey());
 }
 
 void Session::exdForgetDeleted(const std::vector<FullMsgId> &ids) {
@@ -2479,15 +2510,14 @@ void Session::exdForgetDeleted(const std::vector<FullMsgId> &ids) {
 			QFile::remove(path);
 			continue;
 		}
-		QDir().mkpath(QFileInfo(path).absolutePath());
-		auto file = QFile(path);
-		if (file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-			auto stream = QDataStream(&file);
-			stream.setVersion(QDataStream::Qt_5_1);
-			for (const auto &[msgId, bytes] : stored) {
-				stream << qint64(msgId.bare) << bytes;
-			}
+		auto list = std::vector<QByteArray>();
+		for (const auto &[msgId, bytes] : stored) {
+			list.push_back(ExdDeletedRecord(msgId, bytes));
 		}
+		Exd::Secure::Write(
+			path,
+			list,
+			_session->local().peekLegacyLocalKey());
 	}
 }
 
@@ -2564,9 +2594,11 @@ std::vector<std::pair<TimeId, QString>> Session::exdEditsFor(FullMsgId id) {
 	auto i = _exdEdits.find(id.peer);
 	if (i == end(_exdEdits)) {
 		auto &loaded = _exdEdits[id.peer];
-		auto file = QFile(ExdEditsPath(_session, id.peer));
-		if (file.open(QIODevice::ReadOnly)) {
-			auto stream = QDataStream(&file);
+		const auto path = ExdEditsPath(_session, id.peer);
+		const auto key = _session->local().peekLegacyLocalKey();
+		auto records = Exd::Secure::Read(path, key);
+		const auto parse = [&](const QByteArray &data) {
+			auto stream = QDataStream(data);
 			stream.setVersion(QDataStream::Qt_5_1);
 			while (!stream.atEnd()) {
 				auto msg = qint64();
@@ -2578,6 +2610,19 @@ std::vector<std::pair<TimeId, QString>> Session::exdEditsFor(FullMsgId id) {
 				}
 				loaded[MsgId(msg)].emplace_back(TimeId(date), text);
 			}
+		};
+		for (const auto &record : records.list) {
+			parse(record);
+		}
+		if (!records.legacy.isEmpty()) {
+			parse(records.legacy);
+			auto list = std::vector<QByteArray>();
+			for (const auto &[msg, edits] : loaded) {
+				for (const auto &[date, text] : edits) {
+					list.push_back(ExdEditRecord(msg, date, text));
+				}
+			}
+			Exd::Secure::Write(path, list, key);
 		}
 		i = _exdEdits.find(id.peer);
 	}
@@ -2645,14 +2690,10 @@ void Session::exdRememberEdit(
 		return;
 	}
 	_exdEdits[id.peer][id.msg].emplace_back(date, text);
-	const auto path = ExdEditsPath(_session, id.peer);
-	QDir().mkpath(QFileInfo(path).absolutePath());
-	auto file = QFile(path);
-	if (file.open(QIODevice::WriteOnly | QIODevice::Append)) {
-		auto stream = QDataStream(&file);
-		stream.setVersion(QDataStream::Qt_5_1);
-		stream << qint64(id.msg.bare) << qint32(date) << text;
-	}
+	Exd::Secure::Append(
+		ExdEditsPath(_session, id.peer),
+		ExdEditRecord(id.msg, date, text),
+		_session->local().peekLegacyLocalKey());
 }
 
 void Session::exdKeepLocally(const MessageIdsList &ids) {

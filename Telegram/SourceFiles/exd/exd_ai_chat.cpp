@@ -1,4 +1,6 @@
 #include "exd/exd_ai_chat.h"
+
+#include "exd/exd_secure.h"
 #include "exd/exd_plugin_porter.h"
 
 #include "exd/exd_config.h"
@@ -281,7 +283,15 @@ void Request(
 	return cWorkingDir() + u"tdata/exd_ai_chat.json"_q;
 }
 
+[[nodiscard]] bool &HistoryLoaded() {
+	static auto result = false;
+	return result;
+}
+
 void SaveHistory() {
+	if (!HistoryLoaded()) {
+		return;
+	}
 	auto list = QJsonArray();
 	for (const auto &message : Chat().history) {
 		list.push_back(QJsonObject{
@@ -291,22 +301,28 @@ void SaveHistory() {
 			{ u"date"_q, qint64(message.date) },
 		});
 	}
-	auto file = QFile(HistoryPath());
-	if (file.open(QIODevice::WriteOnly)) {
-		file.write(QJsonDocument(list).toJson(QJsonDocument::Compact));
-	}
+	Exd::Secure::Write(
+		HistoryPath(),
+		{ QJsonDocument(list).toJson(QJsonDocument::Compact) },
+		Exd::Secure::AppKey());
 }
 
 void LoadHistory() {
-	static auto loaded = false;
-	if (std::exchange(loaded, true)) {
+	if (HistoryLoaded()) {
 		return;
 	}
-	auto file = QFile(HistoryPath());
-	if (!file.open(QIODevice::ReadOnly)) {
+	const auto key = Exd::Secure::AppKey();
+	if (!key && QFile::exists(HistoryPath())) {
 		return;
 	}
-	for (const auto &entry : QJsonDocument::fromJson(file.readAll()).array()) {
+	HistoryLoaded() = true;
+	const auto records = Exd::Secure::Read(HistoryPath(), key);
+	const auto data = !records.legacy.isEmpty()
+		? records.legacy
+		: records.list.empty()
+		? QByteArray()
+		: records.list.front();
+	for (const auto &entry : QJsonDocument::fromJson(data).array()) {
 		const auto object = entry.toObject();
 		Chat().history.push_back({
 			.user = object.value(u"user"_q).toBool(),
@@ -314,6 +330,9 @@ void LoadHistory() {
 			.text = object.value(u"text"_q).toString(),
 			.date = TimeId(object.value(u"date"_q).toInteger()),
 		});
+	}
+	if (!records.legacy.isEmpty()) {
+		SaveHistory();
 	}
 }
 

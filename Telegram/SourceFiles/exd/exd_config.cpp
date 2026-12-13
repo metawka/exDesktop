@@ -1,5 +1,7 @@
 #include "exd/exd_config.h"
 
+#include "exd/exd_secure.h"
+
 #include <QtCore/QJsonDocument>
 
 #include <map>
@@ -165,6 +167,7 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"sbx_leak_tokens"_q, false },
 		{ u"profile_music_cover"_q, true },
 		{ u"exd_profile_music_card"_q, true },
+		{ u"player_lyrics"_q, true },
 		{ u"keep_locally_peers"_q, QString() },
 		{ u"chars_counter"_q, true },
 		{ u"select_service"_q, true },
@@ -391,6 +394,15 @@ QJsonValue Config::value(const QString &key) const {
 	const_cast<Config*>(this)->load();
 	const auto i = _values.constFind(key);
 	if (i != _values.constEnd()) {
+		if (Secure::IsSecretConfigKey(key)
+			&& Secure::IsSealed(i->toString())) {
+			const auto plain = Secure::Unseal(i->toString());
+			if (!plain) {
+				return QString();
+			}
+			const_cast<Config*>(this)->_values.insert(key, *plain);
+			return *plain;
+		}
 		return *i;
 	}
 	return Defaults().value(key);
@@ -510,7 +522,13 @@ void Config::saveNow() {
 	if (!file.open(QIODevice::WriteOnly)) {
 		return;
 	}
-	file.write(QJsonDocument(_values).toJson(QJsonDocument::Indented));
+	auto values = _values;
+	for (auto i = values.begin(); i != values.end(); ++i) {
+		if (Secure::IsSecretConfigKey(i.key()) && i.value().isString()) {
+			*i = Secure::Seal(i.value().toString());
+		}
+	}
+	file.write(QJsonDocument(values).toJson(QJsonDocument::Indented));
 	file.commit();
 }
 

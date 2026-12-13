@@ -2478,6 +2478,11 @@ void PartAppearance4(SectionBuilder &builder) {
 			u"exd_profile_music_card"_q,
 			tr::lng_exd_profile_music_card(),
 			{ u"music"_q, u"profile"_q, u"player"_q });
+		AddToggle(
+			builder,
+			u"player_lyrics"_q,
+			tr::lng_exd_player_lyrics_online(),
+			{ u"lyrics"_q, u"music"_q, u"player"_q });
 	});
 	AddAbout(builder, tr::lng_exd_custom_themes_about());
 }

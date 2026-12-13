@@ -10254,6 +10254,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 "lng_exd_scroll_speed_faster" = "Very fast";
 "lng_exd_text_preview" = "Text file preview";
 "lng_exd_profile_music_card" = "Music card in profile";
+"lng_exd_player_lyrics_online" = "Load lyrics from lrclib.net and music.163.com";
 "lng_exd_ayu_bypass_protection" = "Save protected content";
 "lng_exd_round_size" = "Video message size";
 "lng_exd_round_size_small" = "Default";
