@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_todo_list.h"
 #include "data/data_web_page.h"
+#include "exd/exd_emoji.h"
 #include "history/view/controls/history_view_compose_media_edit_manager.h"
 #include "history/history.h"
 #include "history/history_item_components.h"
@@ -167,10 +168,12 @@ mtpRequestId SuggestMedia(
 	const auto session = &item->history()->session();
 	const auto api = &session->api();
 
-	const auto text = textWithEntities.text;
+	auto exdText = textWithEntities;
+	Exd::ConvertPremiumEmojiForSending(exdText, item->history());
+	const auto text = exdText.text;
 	const auto sentEntities = EntitiesToMTP(
 		session,
-		textWithEntities.entities,
+		exdText.entities,
 		ConvertOption::SkipLocal);
 
 	const auto updateRecentStickers = inputMedia
@@ -316,10 +319,12 @@ mtpRequestId EditMessage(
 	const auto session = &item->history()->session();
 	const auto api = &session->api();
 
-	const auto text = textWithEntities.text;
+	auto exdText = textWithEntities;
+	Exd::ConvertPremiumEmojiForSending(exdText, item->history());
+	const auto text = exdText.text;
 	const auto sentEntities = EntitiesToMTP(
 		session,
-		textWithEntities.entities,
+		exdText.entities,
 		ConvertOption::SkipLocal);
 	const auto media = item->media();
 

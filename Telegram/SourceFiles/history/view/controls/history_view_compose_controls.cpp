@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_compose_controls.h"
+#include "exd/exd_config.h"
 #include "exd/exd_md3.h"
 #include "exd/exd_utils.h"
 #include "base/invoke_queued.h"
@@ -6921,24 +6922,29 @@ TextWithEntities ComposeControls::prepareTextForEditMsg() const {
 }
 
 void ComposeControls::checkCharsLimitation() {
-	if (!_history || !isEditingMessage()) {
+	const auto counter = Exd::Bool(u"chars_counter"_q);
+	const auto editing = isEditingMessage();
+	if (!_history || (!editing && !counter)) {
 		_charsLimitation = nullptr;
 		return;
 	}
-	const auto item = _history->owner().message(_header->editMsgId());
-	if (!item) {
+	const auto item = editing
+		? _history->owner().message(_header->editMsgId())
+		: nullptr;
+	if (editing && !item) {
 		_charsLimitation = nullptr;
 		return;
 	}
-	const auto hasMediaWithCaption = item->media()
+	const auto hasMediaWithCaption = item
+		&& item->media()
 		&& item->media()->allowsEditCaption();
 	const auto limits = Data::PremiumLimits(&session());
 	const auto maxTextSize = hasMediaWithCaption
 		? limits.captionLengthCurrent()
 		: limits.messageLengthCurrent();
-	const auto remove = Ui::ComputeFieldCharacterCount(_field)
-		- maxTextSize;
-	if (remove > 0) {
+	const auto count = Ui::ComputeFieldCharacterCount(_field);
+	const auto remove = count - maxTextSize;
+	if (remove > 0 || (counter && count > 0)) {
 		if (!_charsLimitation) {
 			using namespace Controls;
 			_charsLimitation = base::make_unique_q<CharactersLimitLabel>(
@@ -6947,7 +6953,7 @@ void ComposeControls::checkCharsLimitation() {
 				style::al_bottom);
 			_charsLimitation->show();
 		}
-		_charsLimitation->setLeft(remove);
+		_charsLimitation->setLeft((remove > 0) ? remove : -count);
 	} else {
 		_charsLimitation = nullptr;
 	}

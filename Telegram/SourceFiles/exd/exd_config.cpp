@@ -2,6 +2,7 @@
 
 #include <QtCore/QJsonDocument>
 
+#include <map>
 #include <set>
 #include <QtCore/QFile>
 #include <QtCore/QSaveFile>
@@ -11,6 +12,7 @@
 #include <DbgHelp.h>
 #endif
 #include <rpl/combine.h>
+#include <crl/crl_time.h>
 
 namespace Exd {
 namespace {
@@ -646,16 +648,30 @@ rpl::producer<bool> GhostActiveValue() {
 	}) | rpl::distinct_until_changed();
 }
 
-[[nodiscard]] std::set<uint64> &GhostReadAllowed() {
-	static auto result = std::set<uint64>();
+[[nodiscard]] std::map<uint64, crl::time> &GhostReadAllowed() {
+	static auto result = std::map<uint64, crl::time>();
 	return result;
 }
 
+void DropExpiredGhostReads() {
+	const auto now = crl::now();
+	auto &allowed = GhostReadAllowed();
+	for (auto i = allowed.begin(); i != allowed.end();) {
+		if (i->second < now) {
+			i = allowed.erase(i);
+		} else {
+			++i;
+		}
+	}
+}
+
 void AllowGhostRead(uint64 peerId) {
-	GhostReadAllowed().emplace(peerId);
+	DropExpiredGhostReads();
+	GhostReadAllowed()[peerId] = crl::now() + 10 * crl::time(1000);
 }
 
 bool ConsumeGhostRead(uint64 peerId) {
+	DropExpiredGhostReads();
 	return GhostReadAllowed().erase(peerId) > 0;
 }
 
