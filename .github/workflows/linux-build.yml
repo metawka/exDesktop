@@ -76,7 +76,7 @@ jobs:
       - name: Download libraries cache
         if: steps.stash.outputs.libs_run != ''
         continue-on-error: true
-        uses: actions/download-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/download-artifact@v4
         with:
           name: ${{ steps.stash.outputs.libs_art }}
           path: ${{ runner.temp }}/libs-stash
@@ -86,7 +86,7 @@ jobs:
       - name: Download compiler cache
         if: steps.stash.outputs.ccache_run != ''
         continue-on-error: true
-        uses: actions/download-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/download-artifact@v4
         with:
           name: ccache-linux
           path: ${{ runner.temp }}/ccache-stash
