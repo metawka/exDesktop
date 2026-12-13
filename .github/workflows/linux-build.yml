@@ -11,6 +11,7 @@ on:
         required: false
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
@@ -45,12 +46,65 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
-      - name: Libraries cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Find caches
+        id: stash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ hashFiles('Telegram/build/docker/centos_env/**') }}
+        run: |
+          art="linux-libs-$KEY"
+          exact=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$art&per_page=10" --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+          if [ -n "$exact" ]; then
+            libs_run="$exact"
+            libs_art="$art"
+          else
+            seed=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired | not) | select(.name | startswith("linux-libs-"))][0] // {} | "\(.workflow_run.id // "") \(.name // "")"')
+            libs_run="${seed% *}"
+            libs_art="${seed#* }"
+          fi
+          ccache_run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ccache-linux&per_page=10" --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+          echo "Libraries: ${libs_art:-none} ${libs_run:-} exact=${exact:+yes}"
+          echo "Compiler cache run: ${ccache_run:-none}"
+          {
+            echo "art=$art"
+            echo "exact=$exact"
+            echo "libs_run=$libs_run"
+            echo "libs_art=$libs_art"
+            echo "ccache_run=$ccache_run"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Download libraries cache
+        if: steps.stash.outputs.libs_run != ''
+        continue-on-error: true
+        uses: actions/download-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          path: ${{ runner.temp }}/.buildx-cache
-          key: ${{ runner.os }}-libs-${{ hashFiles('Telegram/build/docker/centos_env/**') }}
-          restore-keys: ${{ runner.os }}-libs-
+          name: ${{ steps.stash.outputs.libs_art }}
+          path: ${{ runner.temp }}/libs-stash
+          run-id: ${{ steps.stash.outputs.libs_run }}
+          github-token: ${{ github.token }}
+
+      - name: Download compiler cache
+        if: steps.stash.outputs.ccache_run != ''
+        continue-on-error: true
+        uses: actions/download-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ccache-linux
+          path: ${{ runner.temp }}/ccache-stash
+          run-id: ${{ steps.stash.outputs.ccache_run }}
+          github-token: ${{ github.token }}
+
+      - name: Unpack caches
+        run: |
+          if [ -f "$RUNNER_TEMP/libs-stash/buildx-cache.tar.zst" ]; then
+            mkdir -p "$RUNNER_TEMP/.buildx-cache"
+            zstd -d -c "$RUNNER_TEMP/libs-stash/buildx-cache.tar.zst" | tar -C "$RUNNER_TEMP/.buildx-cache" -xf -
+          fi
+          mkdir -p "$RUNNER_TEMP/ccache"
+          if [ -f "$RUNNER_TEMP/ccache-stash/ccache.tar.zst" ]; then
+            zstd -d -c "$RUNNER_TEMP/ccache-stash/ccache.tar.zst" | tar -C "$RUNNER_TEMP/ccache" -xf -
+          fi
+          rm -rf "$RUNNER_TEMP/libs-stash" "$RUNNER_TEMP/ccache-stash"
+          du -sh "$RUNNER_TEMP/.buildx-cache" "$RUNNER_TEMP/ccache" 2>/dev/null || true
 
       - name: Libraries
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
@@ -59,21 +113,27 @@ jobs:
           load: true
           tags: ${{ env.IMAGE_TAG }}
           cache-from: type=local,src=${{ runner.temp }}/.buildx-cache
-          cache-to: type=local,dest=${{ runner.temp }}/.buildx-cache-new,mode=max
+          cache-to: ${{ steps.stash.outputs.exact == '' && format('type=local,dest={0}/.buildx-cache-new,mode=max', runner.temp) || '' }}
 
-      - name: Move cache
+      - name: Pack libraries cache
+        if: steps.stash.outputs.exact == ''
         run: |
-          rm -rf ${{ runner.temp }}/.buildx-cache
-          mv ${{ runner.temp }}/.buildx-cache-new ${{ runner.temp }}/.buildx-cache
+          tar -C "$RUNNER_TEMP/.buildx-cache-new" -cf - . | zstd -T0 -3 -o "$RUNNER_TEMP/buildx-cache.tar.zst"
+          rm -rf "$RUNNER_TEMP/.buildx-cache" "$RUNNER_TEMP/.buildx-cache-new"
+          ls -la "$RUNNER_TEMP/buildx-cache.tar.zst"
 
-      - name: Compiler cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - name: Upload libraries cache
+        if: steps.stash.outputs.exact == ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          path: ${{ runner.temp }}/ccache
-          key: ${{ runner.os }}-ccache-${{ github.sha }}
-          restore-keys: ${{ runner.os }}-ccache-
+          name: ${{ steps.stash.outputs.art }}
+          path: ${{ runner.temp }}/buildx-cache.tar.zst
+          retention-days: 90
+          compression-level: 0
+          overwrite: true
 
       - name: Build
+        id: build
         env:
           API_ID: ${{ secrets.TDESKTOP_API_ID }}
           API_HASH: ${{ secrets.TDESKTOP_API_HASH }}
@@ -88,18 +148,35 @@ jobs:
             -v "$PWD:/usr/src/tdesktop" \
             -v "${{ runner.temp }}/ccache:/var/cache/ccache" \
             -e CCACHE_DIR=/var/cache/ccache \
+            -e CCACHE_MAXSIZE=3G \
             -e CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime \
             -e CONFIG=Release \
             -e API_ID -e API_HASH \
             "$IMAGE_TAG" \
-            bash -c '/usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
+            bash -c 'unset CCACHE_DISABLE; ccache -z; /usr/src/tdesktop/Telegram/build/docker/centos_env/build.sh \
               -D CMAKE_CONFIGURATION_TYPES=Release \
               -D TDESKTOP_API_ID="$API_ID" \
               -D TDESKTOP_API_HASH="$API_HASH" \
               -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON \
               -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON \
-              -D Python3_EXECUTABLE=/usr/bin/python3.11'
+              -D Python3_EXECUTABLE=/usr/bin/python3.11; status=$?; ccache -s; exit $status'
           test -f out/Release/Telegram
+
+      - name: Pack compiler cache
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        run: |
+          tar -C "$RUNNER_TEMP/ccache" -cf - . | zstd -T0 -3 -o "$RUNNER_TEMP/ccache.tar.zst"
+          ls -la "$RUNNER_TEMP/ccache.tar.zst"
+
+      - name: Upload compiler cache
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ccache-linux
+          path: ${{ runner.temp }}/ccache.tar.zst
+          retention-days: 30
+          compression-level: 0
+          overwrite: true
 
       - name: Python packages
         run: |

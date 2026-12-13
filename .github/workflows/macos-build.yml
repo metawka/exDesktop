@@ -26,14 +26,69 @@ permissions:
   contents: write
 
 jobs:
+  stash:
+    runs-on: ubuntu-latest
+    outputs:
+      libs: ${{ steps.find.outputs.libs }}
+      build: ${{ steps.find.outputs.build }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: Telegram/build/prepare
+
+      - name: Find ready libraries
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ inputs.arch || 'all' }}
+          LIBS_RUN: ${{ inputs.libs_run }}
+          KEY: ${{ hashFiles('Telegram/build/prepare/prepare.py', 'Telegram/build/prepare/mac.sh') }}
+        run: |
+          all='[{"runner":"macos-15","arch":"arm64","name":"arm64","prepare":""},{"runner":"macos-15-intel","arch":"x86_64","name":"x64","prepare":"x64-only"}]'
+          case "$ARCH" in
+            arm64) rows=$(jq -c '[.[0]]' <<<"$all") ;;
+            x64) rows=$(jq -c '[.[1]]' <<<"$all") ;;
+            *) rows="$all" ;;
+          esac
+          recent=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '[.artifacts[] | select(.expired | not)]')
+          libs='[]'
+          build='[]'
+          for row in $(jq -c '.[]' <<<"$rows"); do
+            name=$(jq -r .name <<<"$row")
+            art="mac-libs-$name-$KEY"
+            run=""
+            if [ -n "$LIBS_RUN" ]; then
+              found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$LIBS_RUN/artifacts" --jq "[.artifacts[] | select(.expired | not) | select(.name | startswith(\"mac-libs-$name\"))][0].name // empty")
+              if [ -n "$found" ]; then run="$LIBS_RUN"; art="$found"; fi
+            fi
+            if [ -z "$run" ]; then
+              run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$art&per_page=10" --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+            fi
+            if [ -n "$run" ]; then
+              echo "$name: ready libraries in run $run"
+            else
+              seed=$(jq -c --arg p "mac-libs-$name-" '[.[] | select(.name | startswith($p))][0] // {}' <<<"$recent")
+              seed_run=$(jq -r '.workflow_run.id // ""' <<<"$seed")
+              seed_art=$(jq -r '.name // ""' <<<"$seed")
+              echo "$name: libraries will be built, seed '${seed_art:-none}'"
+              libs=$(jq -c --argjson r "$row" --arg art "$art" --arg sr "$seed_run" --arg sa "$seed_art" '. + [$r + {art: $art, seed_run: $sr, seed_art: $sa}]' <<<"$libs")
+              run="$GITHUB_RUN_ID"
+            fi
+            build=$(jq -c --argjson r "$row" --arg art "$art" --arg run "$run" '. + [$r + {libs_art: $art, libs_run: $run}]' <<<"$build")
+          done
+          echo "libs=$libs" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
   libs:
-    if: ${{ !inputs.libs_run }}
+    needs: stash
+    if: ${{ needs.stash.outputs.libs != '[]' }}
     env:
       CLEAR_QT_BUILD_TREE: "1"
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.arch == 'x64' && '[{"runner":"macos-15-intel","arch":"x86_64","name":"x64","prepare":"x64-only"}]' || inputs.arch == 'arm64' && '[{"runner":"macos-15","arch":"arm64","name":"arm64","prepare":""}]' || '[{"runner":"macos-15","arch":"arm64","name":"arm64","prepare":""},{"runner":"macos-15-intel","arch":"x86_64","name":"x64","prepare":"x64-only"}]') }}
+        include: ${{ fromJSON(needs.stash.outputs.libs) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     steps:
@@ -68,22 +123,7 @@ jobs:
 
       - name: Install build dependencies
         timeout-minutes: 30
-        run: |
-          if [ "${{ matrix.arch }}" = "x86_64" ]; then
-            export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
-            missing=""
-            for tool in automake:automake libtool:glibtoolize cmake:cmake wget:wget pkg-config:pkg-config gnu-tar:gtar ninja:ninja nasm:nasm; do
-              command -v "${tool#*:}" >/dev/null || missing="$missing ${tool%%:*}"
-            done
-            echo "Missing:${missing:- none}"
-            if [ -n "$missing" ]; then brew install $missing; fi
-            cmake --version && ninja --version && nasm --version
-            exit 0
-          fi
-          brew install automake libtool cmake wget pkg-config gnu-tar ninja nasm meson || true
-          brew link --overwrite python@3.15 || true
-          brew link --overwrite meson ninja || true
-          meson --version && ninja --version && nasm --version
+        run: bash tdesktop/.github/scripts/mac_deps.sh ${{ matrix.arch }}
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
@@ -96,16 +136,24 @@ jobs:
           python -m pip install --disable-pip-version-check meson
           meson --version
 
-      - name: Restore ThirdParty libraries
-        id: restore
-        uses: actions/cache/restore@v4
+      - name: Download previous libraries
+        if: matrix.seed_run != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
         with:
-          path: |
-            ${{ github.workspace }}/Libraries
-            ${{ github.workspace }}/ThirdParty
-          key: mac-libs-${{ matrix.name }}-${{ hashFiles('tdesktop/Telegram/build/prepare/prepare.py', 'tdesktop/Telegram/build/prepare/mac.sh') }}
-          restore-keys: |
-            mac-libs-${{ matrix.name }}-
+          name: ${{ matrix.seed_art }}
+          path: ${{ runner.temp }}/seed
+          run-id: ${{ matrix.seed_run }}
+          github-token: ${{ github.token }}
+
+      - name: Unpack previous libraries
+        if: matrix.seed_run != ''
+        run: |
+          if [ -f "$RUNNER_TEMP/seed/mac-libs.tar.zst" ]; then
+            zstd -d -c "$RUNNER_TEMP/seed/mac-libs.tar.zst" | tar -C "$GITHUB_WORKSPACE" -xf -
+            rm -rf "$RUNNER_TEMP/seed"
+          fi
+          df -h /
 
       - name: Build ThirdParty libraries
         env:
@@ -118,15 +166,6 @@ jobs:
           done
           exit 1
 
-      - name: Save ThirdParty libraries
-        if: steps.restore.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ${{ github.workspace }}/Libraries
-            ${{ github.workspace }}/ThirdParty
-          key: mac-libs-${{ matrix.name }}-${{ hashFiles('tdesktop/Telegram/build/prepare/prepare.py', 'tdesktop/Telegram/build/prepare/mac.sh') }}
-
       - name: Pack ThirdParty libraries
         run: |
           tar -C "$GITHUB_WORKSPACE" -cf - Libraries ThirdParty | zstd -T0 -3 -o "$RUNNER_TEMP/mac-libs.tar.zst"
@@ -136,22 +175,27 @@ jobs:
       - name: Upload ThirdParty libraries
         uses: actions/upload-artifact@v4
         with:
-          name: mac-libs-${{ matrix.name }}
+          name: ${{ matrix.art }}
           path: ${{ runner.temp }}/mac-libs.tar.zst
-          retention-days: 1
+          retention-days: 90
           compression-level: 0
+          overwrite: true
 
   build:
-    needs: libs
-    if: ${{ !cancelled() }}
+    needs: [stash, libs]
+    if: ${{ !cancelled() && needs.stash.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(inputs.arch == 'x64' && '[{"runner":"macos-15-intel","arch":"x86_64","name":"x64","prepare":"x64-only"}]' || inputs.arch == 'arm64' && '[{"runner":"macos-15","arch":"arm64","name":"arm64","prepare":""}]' || '[{"runner":"macos-15","arch":"arm64","name":"arm64","prepare":""},{"runner":"macos-15-intel","arch":"x86_64","name":"x64","prepare":"x64-only"}]') }}
+        include: ${{ fromJSON(needs.stash.outputs.build) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     env:
       CLEAR_QT_BUILD_TREE: "1"
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_MAXSIZE: 3G
+      CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
     steps:
       - name: Free disk space
         run: |
@@ -184,22 +228,7 @@ jobs:
 
       - name: Install build dependencies
         timeout-minutes: 30
-        run: |
-          if [ "${{ matrix.arch }}" = "x86_64" ]; then
-            export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
-            missing=""
-            for tool in automake:automake libtool:glibtoolize cmake:cmake wget:wget pkg-config:pkg-config gnu-tar:gtar ninja:ninja nasm:nasm; do
-              command -v "${tool#*:}" >/dev/null || missing="$missing ${tool%%:*}"
-            done
-            echo "Missing:${missing:- none}"
-            if [ -n "$missing" ]; then brew install $missing; fi
-            cmake --version && ninja --version && nasm --version
-            exit 0
-          fi
-          brew install automake libtool cmake wget pkg-config gnu-tar ninja nasm meson || true
-          brew link --overwrite python@3.15 || true
-          brew link --overwrite meson ninja || true
-          meson --version && ninja --version && nasm --version
+        run: bash tdesktop/.github/scripts/mac_deps.sh ${{ matrix.arch }}
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
@@ -215,9 +244,9 @@ jobs:
       - name: Download ThirdParty libraries
         uses: actions/download-artifact@v4
         with:
-          name: mac-libs-${{ matrix.name }}
+          name: ${{ matrix.libs_art }}
           path: ${{ runner.temp }}
-          run-id: ${{ inputs.libs_run || github.run_id }}
+          run-id: ${{ matrix.libs_run }}
           github-token: ${{ github.token }}
 
       - name: Unpack ThirdParty libraries
@@ -240,13 +269,45 @@ jobs:
       - name: Patch nullability annotations
         run: python3 tdesktop/.github/patches/fix_owt_nullability.py
 
-      - name: Set up ccache
-        timeout-minutes: 15
-        uses: hendrikmuhs/ccache-action@v1.2
+      - name: Install ccache
+        timeout-minutes: 10
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/ccache.tar.gz" \
+            https://github.com/ccache/ccache/releases/download/v4.13.6/ccache-4.13.6-darwin.tar.gz
+          echo "1d8cc4e68ed61355bc9b29191e05fab2b764d98a41fed794e7d6a9d34b5c3735  $RUNNER_TEMP/ccache.tar.gz" | shasum -a 256 -c
+          mkdir -p "$RUNNER_TEMP/ccache-bin"
+          tar -xzf "$RUNNER_TEMP/ccache.tar.gz" -C "$RUNNER_TEMP/ccache-bin" --strip-components=1
+          echo "$RUNNER_TEMP/ccache-bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/ccache-bin/ccache" --version | head -1
+
+      - name: Find compiler cache
+        id: ccache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ccache-mac-${{ matrix.name }}&per_page=10" --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty')
+          echo "Compiler cache run: ${run:-none}"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - name: Download compiler cache
+        if: steps.ccache.outputs.run != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
         with:
-          key: mac-${{ matrix.name }}
-          max-size: 2G
-          install: ${{ matrix.arch == 'x86_64' && 'binary' || 'detect' }}
+          name: ccache-mac-${{ matrix.name }}
+          path: ${{ runner.temp }}/ccache
+          run-id: ${{ steps.ccache.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: Unpack compiler cache
+        run: |
+          mkdir -p "$CCACHE_DIR"
+          if [ -f "$RUNNER_TEMP/ccache/ccache.tar.zst" ]; then
+            zstd -d -c "$RUNNER_TEMP/ccache/ccache.tar.zst" | tar -C "$CCACHE_DIR" -xf -
+            rm -rf "$RUNNER_TEMP/ccache"
+          fi
+          ccache -z
+          ccache -s
 
       - name: Configure
         working-directory: tdesktop/Telegram
@@ -275,8 +336,6 @@ jobs:
       - name: Build
         id: build
         working-directory: tdesktop/out
-        env:
-          CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
         run: |
           deadline=$(( $(date +%s) + ${{ inputs.build_minutes || 285 }} * 60 ))
           cmake --build . --config Release --target Telegram --parallel "$(sysctl -n hw.ncpu)" -- -k 0 &
@@ -291,7 +350,6 @@ jobs:
               pkill -KILL -x clang++ || true
               wait "$build" || true
               sleep 10
-              ccache -s || true
               echo "partial=1" >> "$GITHUB_OUTPUT"
               echo "::warning::Time limit reached, the compiler cache is saved, run the build again to continue"
               exit 0
@@ -299,6 +357,24 @@ jobs:
             sleep 30
           done
           wait "$build"
+
+      - name: Pack compiler cache
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        run: |
+          ccache -s
+          ccache --cleanup
+          tar -C "$CCACHE_DIR" -cf - . | zstd -T0 -3 -o "$RUNNER_TEMP/ccache.tar.zst"
+          ls -la "$RUNNER_TEMP/ccache.tar.zst"
+
+      - name: Upload compiler cache
+        if: ${{ !cancelled() && steps.build.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ccache-mac-${{ matrix.name }}
+          path: ${{ runner.temp }}/ccache.tar.zst
+          retention-days: 30
+          compression-level: 0
+          overwrite: true
 
       - name: Package
         if: steps.build.outputs.partial != '1'
