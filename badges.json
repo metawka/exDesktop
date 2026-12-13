@@ -244,6 +244,11 @@
     {
       "id": 191918716,
       "type": "donor"
+    },
+    {
+      "id": 6495439655,
+      "type": "custom",
+      "text": ""
     }
   ],
   "channels": [
