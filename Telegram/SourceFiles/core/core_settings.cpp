@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/core_settings.h"
 
+#include "settings.h"
+
 #include "exd/exd_config.h"
 
 #include "base/platform/base_platform_info.h"
@@ -1591,8 +1593,16 @@ void Settings::writePrefImpl<QByteArray>(
 QString Settings::getSoundPath(const QString &key) const {
 	if (key == u"msg_incoming"_q) {
 		const auto custom = Exd::String(u"notify_sound"_q);
-		if (!custom.isEmpty() && QFile::exists(custom)) {
-			return custom;
+		if (!custom.isEmpty()) {
+			if (QFile::exists(custom)) {
+				return custom;
+			}
+			const auto copy = cWorkingDir()
+				+ u"tdata/exd_sound/"_q
+				+ QFileInfo(custom).fileName();
+			if (QFile::exists(copy)) {
+				return copy;
+			}
 		}
 	}
 	auto it = _soundOverrides.find(key);

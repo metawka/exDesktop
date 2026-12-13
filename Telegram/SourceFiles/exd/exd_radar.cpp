@@ -77,7 +77,7 @@ namespace {
 		self->firstName,
 		self->lastName,
 		self->username(),
-		self->name(),
+		self->realName(),
 	};
 	for (const auto &username : self->usernames()) {
 		parts.push_back(username);
