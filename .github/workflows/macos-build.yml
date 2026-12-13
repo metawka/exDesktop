@@ -67,7 +67,19 @@ jobs:
         run: python3 tdesktop/.github/patches/fix_tgcalls_crypto.py
 
       - name: Install build dependencies
+        timeout-minutes: 30
         run: |
+          if [ "${{ matrix.arch }}" = "x86_64" ]; then
+            export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+            missing=""
+            for tool in automake:automake libtool:glibtoolize cmake:cmake wget:wget pkg-config:pkg-config gnu-tar:gtar ninja:ninja nasm:nasm; do
+              command -v "${tool#*:}" >/dev/null || missing="$missing ${tool%%:*}"
+            done
+            echo "Missing:${missing:- none}"
+            if [ -n "$missing" ]; then brew install $missing; fi
+            cmake --version && ninja --version && nasm --version
+            exit 0
+          fi
           brew install automake libtool cmake wget pkg-config gnu-tar ninja nasm meson || true
           brew link --overwrite python@3.15 || true
           brew link --overwrite meson ninja || true
@@ -77,6 +89,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
+      - name: Install meson
+        if: matrix.arch == 'x86_64'
+        run: |
+          python -m pip install --disable-pip-version-check meson
+          meson --version
 
       - name: Restore ThirdParty libraries
         id: restore
@@ -165,7 +183,19 @@ jobs:
         run: python3 tdesktop/.github/patches/fix_tgcalls_crypto.py
 
       - name: Install build dependencies
+        timeout-minutes: 30
         run: |
+          if [ "${{ matrix.arch }}" = "x86_64" ]; then
+            export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+            missing=""
+            for tool in automake:automake libtool:glibtoolize cmake:cmake wget:wget pkg-config:pkg-config gnu-tar:gtar ninja:ninja nasm:nasm; do
+              command -v "${tool#*:}" >/dev/null || missing="$missing ${tool%%:*}"
+            done
+            echo "Missing:${missing:- none}"
+            if [ -n "$missing" ]; then brew install $missing; fi
+            cmake --version && ninja --version && nasm --version
+            exit 0
+          fi
           brew install automake libtool cmake wget pkg-config gnu-tar ninja nasm meson || true
           brew link --overwrite python@3.15 || true
           brew link --overwrite meson ninja || true
@@ -175,6 +205,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
+      - name: Install meson
+        if: matrix.arch == 'x86_64'
+        run: |
+          python -m pip install --disable-pip-version-check meson
+          meson --version
 
       - name: Download ThirdParty libraries
         uses: actions/download-artifact@v4
@@ -205,10 +241,12 @@ jobs:
         run: python3 tdesktop/.github/patches/fix_owt_nullability.py
 
       - name: Set up ccache
+        timeout-minutes: 15
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: mac-${{ matrix.name }}
           max-size: 2G
+          install: ${{ matrix.arch == 'x86_64' && 'binary' || 'detect' }}
 
       - name: Configure
         working-directory: tdesktop/Telegram
