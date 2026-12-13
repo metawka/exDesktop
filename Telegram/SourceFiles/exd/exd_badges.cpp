@@ -35,11 +35,6 @@ constexpr auto kPorterChannels = std::array<uint64, 3>{
 	4478798161ULL,
 };
 
-struct CustomBadge {
-	DocumentId documentId = 0;
-	QString text;
-};
-
 struct OwnBadge {
 	int number = 0;
 	QString type;
@@ -58,19 +53,6 @@ struct OwnLists {
 	base::flat_map<uint64, OwnBadge> bots;
 	std::optional<std::vector<TrustedSource>> trusted;
 };
-
-struct Lists {
-	base::flat_set<uint64> developers;
-	base::flat_set<uint64> officialChannels;
-	base::flat_set<uint64> supporters;
-	base::flat_set<uint64> supporterChannels;
-	base::flat_map<uint64, CustomBadge> custom;
-};
-
-Lists &Data() {
-	static auto result = Lists();
-	return result;
-}
 
 OwnLists &Own() {
 	static auto result = OwnLists();
@@ -95,11 +77,6 @@ rpl::event_stream<> &ChangesStream() {
 	return result;
 }
 
-QByteArray &ETag() {
-	static auto result = QByteArray();
-	return result;
-}
-
 [[nodiscard]] QString CachePath() {
 	static const auto result = [] {
 		const auto folder = cWorkingDir() + u"tdata/"_q;
@@ -113,41 +90,10 @@ QByteArray &ETag() {
 	return result;
 }
 
-[[nodiscard]] base::flat_set<uint64> ReadIds(const QJsonValue &value) {
-	auto result = base::flat_set<uint64>();
-	for (const auto &id : value.toArray()) {
-		result.emplace(uint64(id.toDouble()));
-	}
-	return result;
-}
-
 [[nodiscard]] uint64 ReadId(const QJsonValue &value) {
 	return value.isString()
 		? value.toString().toULongLong()
 		: uint64(value.toDouble());
-}
-
-bool Apply(const QByteArray &bytes) {
-	const auto document = QJsonDocument::fromJson(bytes);
-	if (!document.isObject()) {
-		return false;
-	}
-	const auto object = document.object();
-	auto lists = Lists();
-	lists.developers = ReadIds(object.value(u"developers"_q));
-	lists.officialChannels = ReadIds(object.value(u"officialChannels"_q));
-	lists.supporters = ReadIds(object.value(u"supporters"_q));
-	lists.supporterChannels = ReadIds(object.value(u"supporterChannels"_q));
-	for (const auto &entry : object.value(u"customBadges"_q).toArray()) {
-		const auto badge = entry.toObject();
-		const auto info = badge.value(u"badge"_q).toObject();
-		lists.custom.emplace(ReadId(badge.value(u"id"_q)), CustomBadge{
-			.documentId = DocumentId(ReadId(info.value(u"documentId"_q))),
-			.text = info.value(u"text"_q).toString(),
-		});
-	}
-	Data() = std::move(lists);
-	return true;
 }
 
 [[nodiscard]] base::flat_map<uint64, OwnBadge> ReadOwn(
@@ -520,27 +466,12 @@ BadgeKind BadgeKindFor(not_null<PeerData*> peer) {
 	if (const auto own = FindOwn(peer)) {
 		return OwnKind(peer, *own);
 	}
-	const auto &data = Data();
 	if (peer->isUser()) {
 		if (ranges::contains(kPorterUsers, bare)) {
 			return BadgeKind::Porter;
-		} else if (data.custom.contains(bare)) {
-			return BadgeKind::Custom;
-		} else if (data.developers.contains(bare)) {
-			return BadgeKind::Developer;
-		} else if (data.supporters.contains(bare)) {
-			return BadgeKind::Supporter;
 		}
-	} else {
-		if (ranges::contains(kPorterChannels, bare)) {
-			return BadgeKind::PorterChannel;
-		} else if (data.custom.contains(bare)) {
-			return BadgeKind::Custom;
-		} else if (data.officialChannels.contains(bare)) {
-			return BadgeKind::OfficialChannel;
-		} else if (data.supporterChannels.contains(bare)) {
-			return BadgeKind::Supporter;
-		}
+	} else if (ranges::contains(kPorterChannels, bare)) {
+		return BadgeKind::PorterChannel;
 	}
 	return BadgeKind::None;
 }
@@ -586,12 +517,8 @@ DocumentId BadgeEmoji(not_null<PeerData*> peer) {
 		return TypeEmojiOr({ u"helper"_q, u"default"_q }, kSupporterEmoji);
 	case BadgeKind::Donor:
 		return TypeEmojiOr({ u"donor"_q, u"default"_q }, kSupporterEmoji);
-	case BadgeKind::Custom: {
-		const auto i = Data().custom.find(BareId(peer));
-		return (i != end(Data().custom) && i->second.documentId)
-			? i->second.documentId
-			: TypeEmojiOr({ u"default"_q }, kSupporterEmoji);
-	}
+	case BadgeKind::Custom:
+		return TypeEmojiOr({ u"default"_q }, kSupporterEmoji);
 	case BadgeKind::None:
 		break;
 	}
@@ -628,7 +555,7 @@ bool BadgeIsCustom(not_null<PeerData*> peer) {
 	if (const auto own = FindOwn(peer)) {
 		return (own->type == u"custom"_q) || (own->documentId != 0);
 	}
-	return Data().custom.contains(BareId(peer));
+	return false;
 }
 
 [[nodiscard]] const OwnBadge *FindNumbered(not_null<PeerData*> peer) {
@@ -668,12 +595,7 @@ QString BadgeCustomText(not_null<PeerData*> peer) {
 		const auto i = Own().typeText.find(own->type);
 		return (i != end(Own().typeText)) ? i->second : QString();
 	}
-	const auto i = Data().custom.find(BareId(peer));
-	if (i == end(Data().custom)) {
-		return QString();
-	}
-	auto text = i->second.text;
-	return text.replace(u"**"_q, QString());
+	return QString();
 }
 
 std::optional<std::vector<TrustedSource>> TrustedSources() {
@@ -702,11 +624,6 @@ bool IsBadgeEmoji(DocumentId id) {
 			if (badge.documentId == id || badge.secondDocumentId == id) {
 				return true;
 			}
-		}
-	}
-	for (const auto &[bare, custom] : Data().custom) {
-		if (custom.documentId == id) {
-			return true;
 		}
 	}
 	return false;

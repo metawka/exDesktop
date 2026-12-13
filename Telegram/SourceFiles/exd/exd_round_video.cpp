@@ -591,23 +591,6 @@ void ShowCropBox(
 
 } // namespace
 
-void ChooseAndSend(
-		not_null<Window::SessionController*> controller,
-		Api::SendAction action) {
-	const auto weak = base::make_weak(controller);
-	FileDialog::GetOpenPath(
-		QPointer<QWidget>(controller->widget().get()),
-		tr::lng_exd_round_video(tr::now),
-		FileDialog::PhotoVideoFilesFilter(),
-		[=](FileDialog::OpenResult &&result) {
-			const auto strong = weak.get();
-			if (!strong || result.paths.isEmpty()) {
-				return;
-			}
-			ShowForPath(strong, result.paths.front(), action);
-		});
-}
-
 void ShowForPath(
 		not_null<Window::SessionController*> controller,
 		const QString &path,
