@@ -205,7 +205,6 @@ private:
 		? resources
 		: (cExeDir() + u"python/"_q);
 #else
-	// Linux / generic Unix: check local candidates where extera_host.py might reside
 	const auto localToExe = cExeDir() + u"python/"_q;
 	if (QFile::exists(localToExe + u"extera/extera_host.py"_q)) {
 		return localToExe;
@@ -2927,7 +2926,6 @@ PyObject *InitNativeModule() {
 	PyConfig_Clear(&config);
 
 #ifndef Q_OS_WIN
-	// Add runtime and exd directories to sys.path so modules can be imported
 	PyObject *sysPath = PySys_GetObject("path");
 	if (sysPath && PyList_Check(sysPath)) {
 		const auto extraPaths = QStringList{

@@ -106,7 +106,6 @@ not_null<Ui::RpWidget*> AddInnerToggle(
 namespace Settings {
 namespace {
 
-// Plugin settings live in the plugins window: open its page and highlight.
 void OpenPluginsEntry(
 		not_null<Window::SessionController*> controller,
 		Type section,
@@ -429,7 +428,6 @@ private:
 			anim::interpolate(_from.height(), _to.height(), progress));
 	}
 
-	// Grows upward from just above the slider, so it never covers it.
 	void reposition() {
 		const auto outer = currentOuter();
 		const auto window = _widget->parentWidget();
@@ -844,7 +842,6 @@ void PaintBubbleRadiusPreview(QPainter &p, QRect frame, int value) {
 			double bl,
 			const style::color &color,
 			double opacity) {
-		// Circular arcs, the same corners the bubbles in chat get.
 		auto path = QPainterPath();
 		path.moveTo(rect.left() + tl, rect.top());
 		path.lineTo(rect.right() - tr, rect.top());

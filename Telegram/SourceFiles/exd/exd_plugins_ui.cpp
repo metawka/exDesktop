@@ -1975,7 +1975,6 @@ public:
 		update();
 	}
 
-	// Chips sit inside the row, between the text and the chevron.
 	void setChips(std::vector<Chip> chips) {
 		_chips = std::move(chips);
 		resizeToWidth(width());
@@ -3661,7 +3660,6 @@ void ShowInstallBoxResolved(
 				box->closeBox();
 			});
 		}
-		// Buttons keep their text width and line up on the right.
 		for (const auto button : { cancel, port, install }) {
 			if (button) {
 				button->setFullWidth(-st::exdInstallButtonPadding);
@@ -6867,7 +6865,6 @@ void KpmInstallOne(
 	});
 }
 
-// exDesktop catalog: plugins published by @exDesktop_bot in its channel.
 
 constexpr auto kExdCatalogUrl
 	= "https://exdesktop-badges-bot.vercel.app/api/client?m=catalog";
@@ -6985,7 +6982,6 @@ void ExdCatalogDownload(
 	if (name.isEmpty()) {
 		name = item.id + u".plugin"_q;
 	}
-	// The plugin is small: load it into memory instead of a file save.
 	const auto media = document->createMediaView();
 	const auto take = [=]() -> QByteArray {
 		auto bytes = media->bytes();
@@ -7038,7 +7034,6 @@ void ExdCatalogInstall(
 	const auto weak = base::make_weak(controller);
 	LOG(("Exd Catalog: install %1 post %2").arg(item.id).arg(item.post.bare));
 	if (!item.download.isEmpty()) {
-		// Direct link from the bot: much faster than the channel download.
 		static auto manager = (QNetworkAccessManager*)nullptr;
 		if (!manager) {
 			manager = new QNetworkAccessManager(qApp);
@@ -7122,7 +7117,6 @@ void ExdCatalogInstall(
 	})).fail(crl::guard(session, [=] { fail(); })).send();
 }
 
-// Shown once, accepted after ten seconds; dismissing leaves the catalog.
 void ShowKpmNotice(
 		not_null<Window::SessionController*> controller,
 		Fn<void()> refused) {
@@ -7367,7 +7361,6 @@ protected:
 		p.setPen(Qt::NoPen);
 		p.setBrush(isOver() ? PwSurface(0.08) : PwSurface(0.04));
 		p.drawRoundedRect(rect(), radius, radius);
-		// Tags share the hover tone with the card, so lift them a step.
 		auto tags = _tags;
 		if (isOver()) {
 			for (auto &tag : tags) {

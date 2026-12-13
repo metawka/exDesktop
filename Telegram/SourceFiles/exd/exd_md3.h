@@ -21,7 +21,6 @@ void ApplyBeforeStyles();
 
 void ShowSettingsBox(not_null<Window::SessionController*> controller);
 
-// Right click menu that copies a deep link to each keyed box row.
 void SetupBoxLinks(
 	not_null<QWidget*> content,
 	not_null<Window::SessionController*> controller,

@@ -363,7 +363,6 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 		box->setTitle(tr::lng_exd_md3_title());
 		box->setWidth(st::exdMd3BoxWidth);
 		const auto content = box->verticalLayout();
-		// 16:9: preview and the main switch on the left, groups on the right.
 		const auto columns = content->add(object_ptr<Ui::RpWidget>(content));
 		const auto leftColumn = Ui::CreateChild<Ui::VerticalLayout>(columns);
 		const auto rightColumn = Ui::CreateChild<Ui::VerticalLayout>(columns);
