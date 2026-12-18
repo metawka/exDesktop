@@ -49,6 +49,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/notifications_manager.h"
 #include "exd/exd_config.h"
 #include "core/file_utilities.h"
+#include "settings.h"
 #include "window/section_widget.h"
 #include "window/window_session_controller.h"
 
@@ -1061,9 +1062,16 @@ void BuildGlobalNotificationsSection(SectionBuilder &builder) {
 					if (result.paths.isEmpty()) {
 						return;
 					}
+					const auto source = result.paths.front();
+					const auto folder = cWorkingDir() + u"tdata/exd_sound"_q;
+					QDir(folder).removeRecursively();
+					QDir().mkpath(folder);
+					const auto target = folder
+						+ u"/"_q
+						+ QFileInfo(source).fileName();
 					Exd::Config::Instance().setString(
 						u"notify_sound"_q,
-						result.paths.front());
+						QFile::copy(source, target) ? target : source);
 					Core::App().notifications().resetSound();
 				});
 		},

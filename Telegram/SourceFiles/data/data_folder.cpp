@@ -270,7 +270,6 @@ void Folder::paintUserpic(
 		int size,
 		const style::color *overrideBg,
 		const style::color *overrideFg) const {
-	// MD3 chat card: a tonal circle with the accent icon, no green fill.
 	const auto tonal = !overrideBg && Dialogs::Ui::ExdGroupedList();
 	const auto tonalFg = tonal ? &st::windowActiveTextFg : overrideFg;
 	overrideFg = tonalFg;

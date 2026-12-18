@@ -2439,13 +2439,39 @@ bool ToggleExdMode(
 		const Match &match,
 		const QVariant &context) {
 	const auto mode = match->captured(1);
-	if (mode == u"streamer"_q) {
-		Exd::Config::Instance().setBool(
-			u"streamer_mode"_q,
-			!Exd::Streamer::Active());
-	} else if (mode == u"ghost"_q && Exd::Bool(u"ayu_features"_q)) {
-		Exd::SetGhostAll(!Exd::GhostActive());
+	const auto streamer = (mode == u"streamer"_q);
+	if (!streamer && !Exd::Bool(u"ayu_features"_q)) {
+		return true;
 	}
+	const auto toggle = [=] {
+		if (streamer) {
+			Exd::Config::Instance().setBool(
+				u"streamer_mode"_q,
+				!Exd::Streamer::Active());
+		} else {
+			Exd::SetGhostAll(!Exd::GhostActive());
+		}
+	};
+	if (!context.isValid()) {
+		toggle();
+		return true;
+	} else if (!controller) {
+		return false;
+	}
+	const auto text = streamer
+		? (Exd::Streamer::Active()
+			? tr::lng_exd_jump_streamer_off(tr::now)
+			: tr::lng_exd_jump_streamer_on(tr::now))
+		: (Exd::GhostActive()
+			? tr::lng_exd_jump_ghost_off(tr::now)
+			: tr::lng_exd_jump_ghost_on(tr::now));
+	controller->show(Ui::MakeConfirmBox({
+		.text = text + u"?"_q,
+		.confirmed = [=](Fn<void()> &&close) {
+			toggle();
+			close();
+		},
+	}));
 	return true;
 }
 

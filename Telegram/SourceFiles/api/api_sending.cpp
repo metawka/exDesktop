@@ -37,6 +37,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/attach/attach_prepare.h"
 #include "ui/text/text_entity.h" // TextWithEntities.
 #include "ui/item_text_options.h" // Ui::ItemTextOptions.
+#include "exd/exd_emoji.h"
 
 namespace Api {
 namespace {
@@ -262,6 +263,7 @@ void SendExistingMedia(
 		TextUtilities::ConvertTextTagsToEntities(message.textWithTags.tags)
 	};
 	TextUtilities::Trim(caption);
+	Exd::ConvertPremiumEmojiForSending(caption, action.history);
 	auto sentEntities = EntitiesToMTP(
 		session,
 		caption.entities,
@@ -746,6 +748,7 @@ void SendMusicSelection(
 		TextUtilities::ConvertTextTagsToEntities(message.textWithTags.tags)
 	};
 	TextUtilities::Trim(caption);
+	Exd::ConvertPremiumEmojiForSending(caption, message.action.history);
 
 	const auto api = &message.action.history->session().api();
 
@@ -1069,6 +1072,7 @@ struct ConfirmedLocalFile {
 		session->user()).flags;
 	TextUtilities::PrepareForSending(caption, prepareFlags);
 	TextUtilities::Trim(caption);
+	Exd::ConvertPremiumEmojiForSending(caption, history);
 	return caption;
 }
 

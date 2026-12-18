@@ -27,8 +27,10 @@ bool OverlayWidget::contentNeedsScreenshotProtection() const {
 	if (const auto story = _stories ? _stories->story() : nullptr) {
 		return story->forbidsForward();
 	}
-	return (_history && !_history->peer->allowsForwarding())
-		|| (_message && _message->forbidsSaving());
+	return (_history && !_history->peer->allowsForwardingRaw())
+		|| (_message
+			&& (_message->forbidsForwardRaw()
+				|| _message->forbidsSaving()));
 }
 
 void OverlayWidget::applyScreenshotProtection() {

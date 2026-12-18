@@ -32,9 +32,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "editor/video/video_editor_layer.h"
+#include "exd/exd_config.h"
 #include "editor/editor_layer_widget.h"
 #include "editor/photo_editor.h"
 #include "editor/photo_editor_layer_widget.h"
+#include "history/view/controls/history_view_characters_limit.h"
 #include "history/view/controls/history_view_compose_ai_button.h"
 #include "history/history.h"
 #include "history/history_drag_area.h"
@@ -711,7 +713,29 @@ void EditCaptionBox::setInitialText() {
 	) | rpl::on_next([=] {
 		_checkChangedTimer.callOnce(kChangesDebounceTimeout);
 		setCloseByOutsideClick(false);
+		exdCheckChars();
 	}, _field->lifetime());
+	exdCheckChars();
+}
+
+void EditCaptionBox::exdCheckChars() {
+	const auto count = int(_field->getTextWithAppliedMarkdown().text.size());
+	const auto limit = Data::PremiumLimits(
+		&_controller->session()).captionLengthCurrent();
+	const auto remove = count - limit;
+	if (remove <= 0 && (!Exd::Bool(u"chars_counter"_q) || !count)) {
+		_exdChars = nullptr;
+		return;
+	}
+	if (!_exdChars) {
+		_exdChars = base::make_unique_q<
+			HistoryView::Controls::CharactersLimitLabel>(
+				this,
+				_emojiToggle.get(),
+				style::al_top);
+		_exdChars->show();
+	}
+	_exdChars->setLeft((remove > 0) ? remove : -count);
 }
 
 void EditCaptionBox::setupControls() {

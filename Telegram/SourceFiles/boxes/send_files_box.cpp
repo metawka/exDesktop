@@ -2509,8 +2509,10 @@ TextWithTags SendFilesBox::fieldText() const {
 void SendFilesBox::checkCharsLimitation() {
 	const auto limits = Data::PremiumLimits(&_show->session());
 	const auto caption = fieldText();
-	const auto remove = caption.text.size() - limits.captionLengthCurrent();
-	if ((remove > 0) && _emojiToggle) {
+	const auto count = int(caption.text.size());
+	const auto remove = count - limits.captionLengthCurrent();
+	const auto counter = Exd::Bool(u"chars_counter"_q) && (count > 0);
+	if ((remove > 0 || counter) && _emojiToggle) {
 		if (!_charsLimitation) {
 			_charsLimitation = base::make_unique_q<CharactersLimitLabel>(
 				this,
@@ -2523,7 +2525,7 @@ void SendFilesBox::checkCharsLimitation() {
 				checkCharsLimitation();
 			}, _charsLimitation->lifetime());
 		}
-		_charsLimitation->setLeft(remove);
+		_charsLimitation->setLeft((remove > 0) ? remove : -count);
 	} else {
 		if (_charsLimitation) {
 			_charsLimitation = nullptr;

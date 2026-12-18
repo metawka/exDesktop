@@ -2215,7 +2215,6 @@ void PeerListContent::paintRowContent(
 		}
 	});
 
-	// Search results and recent chats share the chat list card.
 	const auto exdDialogsCard = property("exdDialogsCard").toBool()
 		&& Dialogs::Ui::ExdGroupedList();
 	auto exdDialogsShape = QPainterPath();

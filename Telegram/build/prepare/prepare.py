@@ -1,4 +1,4 @@
-import os, sys, pprint, re, json, pathlib, hashlib, subprocess, glob, tempfile, plistlib, shutil
+import os, sys, pprint, re, json, pathlib, hashlib, subprocess, glob, tempfile, plistlib, shutil, stat
 
 executePath = os.getcwd()
 sys.dont_write_bytecode = True
@@ -280,6 +280,10 @@ def writeCacheKey(stage):
     with open(key, 'w') as file:
         file.write(stage['key'])
 
+def removeReadOnly(function, path, info):
+    os.chmod(path, stat.S_IWRITE)
+    function(path)
+
 def clearQtBuildTree(stage):
     if (os.environ.get('CLEAR_QT_BUILD_TREE') != '1'
             or not (win or mac)
@@ -289,9 +293,9 @@ def clearQtBuildTree(stage):
     if os.path.isdir(directory):
         for entry in os.scandir(directory):
             if entry.is_dir(follow_symlinks=False):
-                shutil.rmtree(entry.path)
+                shutil.rmtree(entry.path, onerror=removeReadOnly)
             else:
-                os.remove(entry.path)
+                removeReadOnly(os.remove, entry.path, None)
 
 stages = []
 
@@ -2010,6 +2014,8 @@ win_mac:
     git apply ../patches/wallet-engine.patch
 mac:
     sed -i.bak 's/1.0.229/1.0.228/' Cargo.toml crates/ton-connect-client/Cargo.toml crates/ton-connect-core/Cargo.toml
+win:
+    python -c "import pathlib; [pathlib.Path(f).write_text(pathlib.Path(f).read_text().replace('1.0.229', '1.0.228')) for f in ('Cargo.toml', 'crates/ton-connect-client/Cargo.toml', 'crates/ton-connect-core/Cargo.toml')]"
 """)
 
 tinyasrRevision = 'e034289132667fa8e87dd8d474a4dc59d447b2dc'

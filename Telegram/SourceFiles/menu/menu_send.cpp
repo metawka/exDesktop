@@ -25,6 +25,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
+#include "exd/exd_config.h"
 #include "history/admin_log/history_admin_log_item.h"
 #include "history/view/media/history_view_sticker.h"
 #include "history/view/reactions/history_view_reactions_selector.h"
@@ -1012,6 +1013,11 @@ void SetupUnreadMentionsMenu(
 		const auto peer = thread->peer();
 		const auto topic = thread->asTopic();
 		const auto rootId = topic ? topic->rootId() : 0;
+		if (Exd::GhostRead()) {
+			peer->owner().history(peer)->clearUnreadMentionsFor(rootId);
+			done();
+			return;
+		}
 		using Flag = MTPmessages_ReadMentions::Flag;
 		peer->session().api().request(MTPmessages_ReadMentions(
 			MTP_flags(rootId ? Flag::f_top_msg_id : Flag()),
@@ -1054,6 +1060,13 @@ void SetupUnreadReactionsMenu(
 		const auto sublist = thread->asSublist();
 		const auto peer = thread->peer();
 		const auto rootId = topic ? topic->rootId() : 0;
+		if (Exd::GhostRead()) {
+			peer->owner().history(peer)->clearUnreadReactionsFor(
+				rootId,
+				sublist);
+			done();
+			return;
+		}
 		using Flag = MTPmessages_ReadReactions::Flag;
 		peer->session().api().request(MTPmessages_ReadReactions(
 			MTP_flags((rootId ? Flag::f_top_msg_id : Flag(0))
@@ -1099,6 +1112,11 @@ void SetupUnreadPollVotesMenu(
 		const auto topic = thread->asTopic();
 		const auto peer = thread->peer();
 		const auto rootId = topic ? topic->rootId() : 0;
+		if (Exd::GhostRead()) {
+			peer->owner().history(peer)->clearUnreadPollVotesFor(rootId);
+			done();
+			return;
+		}
 		using Flag = MTPmessages_ReadPollVotes::Flag;
 		peer->session().api().request(MTPmessages_ReadPollVotes(
 			MTP_flags(rootId ? Flag::f_top_msg_id : Flag(0)),

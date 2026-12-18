@@ -3,6 +3,7 @@
 #include "data/data_document.h"
 #include "data/data_document_media.h"
 #include "data/data_file_origin.h"
+#include "exd/exd_config.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "media/audio/media_audio.h"
@@ -412,7 +413,7 @@ void View::requestLyrics() {
 	_linesWidth = 0;
 	_current = -1;
 	_scroll = _scrollFrom = _scrollTo = 0.;
-	if (_title.isEmpty()) {
+	if (_title.isEmpty() || !Exd::Bool(u"player_lyrics"_q)) {
 		_lyrics = Lyrics::None;
 		return;
 	}

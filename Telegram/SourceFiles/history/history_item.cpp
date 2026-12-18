@@ -3565,6 +3565,10 @@ bool HistoryItem::forbidsForward() const {
 		&& !Exd::Bool(u"ayu_bypass_protection"_q);
 }
 
+bool HistoryItem::forbidsForwardRaw() const {
+	return (_flags & MessageFlag::NoForwards);
+}
+
 bool HistoryItem::forbidsSaving() const {
 	if (forbidsForward()) {
 		return true;

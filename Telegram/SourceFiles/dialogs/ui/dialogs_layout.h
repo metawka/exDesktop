@@ -134,7 +134,6 @@ int PaintRightButton(QPainter &p, const PaintContext &context);
 	bool first,
 	bool last);
 
-// Paints a chat row card and returns its shape for clipping.
 QPainterPath PaintExdGroupBackground(
 	QPainter &p,
 	QRect geometry,

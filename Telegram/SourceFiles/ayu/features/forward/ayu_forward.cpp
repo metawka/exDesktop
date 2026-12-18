@@ -239,7 +239,7 @@ bool isAyuForwardNeeded(const std::vector<not_null<HistoryItem*>> &items) {
 		TextWithTags text) {
 	const auto sender = item->originalSender();
 	const auto from = sender ? sender : item->history()->peer.get();
-	auto header = tr::lng_forwarded(tr::now, lt_user, from->name());
+	auto header = tr::lng_forwarded(tr::now, lt_user, from->realName());
 	const auto length = int(header.size());
 	auto tag = Ui::InputField::kTagBlockquote;
 	const auto username = item->history()->peer->username();

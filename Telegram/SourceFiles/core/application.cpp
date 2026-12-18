@@ -352,6 +352,18 @@ Application::Application()
 				ghostSent->remove(session);
 				ghostPolled->remove(session);
 			});
+			const auto readAfter = [=](not_null<HistoryItem*> item) {
+				if (!Exd::GhostRead() || !Exd::GhostReadAfterAction()) {
+					return;
+				}
+				const auto history = item->history();
+				Exd::AllowGhostRead(history->peer->id.value);
+				if (const auto topic = item->topic()) {
+					topic->readTillEnd();
+				} else {
+					history->owner().histories().readInbox(history);
+				}
+			};
 			session->data().newItemAdded(
 			) | rpl::filter([](not_null<HistoryItem*> item) {
 				return item->out() && item->isRegular();
@@ -362,23 +374,19 @@ Application::Application()
 						MTP_bool(true)
 					)).send();
 				}
-				if (Exd::GhostRead() && Exd::GhostReadAfterAction()) {
-					const auto history = item->history();
-					if (const auto topic = item->topic()) {
-						Exd::AllowGhostRead(history->peer->id.value);
-						topic->readTillEnd();
-					} else {
-						Exd::AllowGhostRead(history->peer->id.value);
-						history->owner().histories().readInbox(history);
-					}
-				}
+				readAfter(item);
 			}, session->lifetime());
 			session->data().itemIdChanged(
 			) | rpl::filter([](const Data::Session::IdChange &change) {
-				return change.newId.peer && Exd::GhostOffline();
+				return change.newId.peer
+					&& (Exd::GhostOffline() || Exd::GhostReadAfterAction());
 			}) | rpl::on_next([=](const Data::Session::IdChange &change) {
 				const auto item = session->data().message(change.newId);
 				if (!item || !item->out()) {
+					return;
+				}
+				readAfter(item);
+				if (!Exd::GhostOffline()) {
 					return;
 				}
 				ghostOnline->emplace(session);

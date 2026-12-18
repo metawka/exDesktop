@@ -1435,6 +1435,15 @@ const QString &PeerData::name() const {
 	return _name;
 }
 
+const QString &PeerData::realName() const {
+	if (const auto to = migrateTo()) {
+		return to->realName();
+	} else if (const auto broadcast = monoforumBroadcast()) {
+		return broadcast->realName();
+	}
+	return _name;
+}
+
 const QString &PeerData::shortName() const {
 	if (const auto user = asUser()) {
 		return user->firstName.isEmpty() ? user->lastName : user->firstName;

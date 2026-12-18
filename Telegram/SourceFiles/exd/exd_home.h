@@ -8,7 +8,6 @@ class SessionController;
 
 namespace Exd {
 
-// Shown in place of "Select a chat": clock, summary and quick actions.
 class HomeScreen final : public Ui::RpWidget {
 public:
 	HomeScreen(

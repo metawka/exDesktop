@@ -2563,7 +2563,6 @@ void SessionController::openNews() {
 		return;
 	}
 	if (Exd::Md3::Enabled()) {
-		// MD3: News takes the whole chat area instead of the chats column.
 		showSection(
 			std::make_shared<Dialogs::NewsMemento>(),
 			SectionShow(SectionShow::Way::ClearStack));

@@ -67,7 +67,6 @@ struct BoxState {
 	return Lang::LanguageIdOrDefault(Lang::Id()).left(2).toLower();
 }
 
-// Segmented choice with animated selection and hover, MD3 style.
 class ModeSelector final : public Ui::RpWidget {
 public:
 	ModeSelector(

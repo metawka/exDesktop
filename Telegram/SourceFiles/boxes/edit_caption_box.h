@@ -26,6 +26,7 @@ class PhotoMedia;
 
 namespace HistoryView::Controls {
 class ComposeAiButton;
+class CharactersLimitLabel;
 } // namespace HistoryView::Controls
 
 namespace Ui {
@@ -98,6 +99,7 @@ private:
 	void setupClearCoverHandler();
 	void setupField();
 	void setupFieldAutocomplete();
+	void exdCheckChars();
 	void setupControls();
 	void setInitialText();
 
@@ -156,6 +158,7 @@ private:
 	mtpRequestId _saveRequestId = 0;
 
 	base::Timer _checkChangedTimer;
+	base::unique_qptr<HistoryView::Controls::CharactersLimitLabel> _exdChars;
 	bool _isPhoto = false;
 	bool _isVideo = false;
 	bool _asFile = false;
