@@ -28,6 +28,10 @@ def _owner():
         return None
 
 
+def _known(owner):
+    return bool(owner) and owner != "<unknown>"
+
+
 def _scope(owner):
     import extera_host
     return extera_host.owner_scope(owner)
@@ -96,9 +100,15 @@ class WebApp:
             payload["html"] = str(self.html or "")
         if self.base_url:
             payload["base_url"] = str(self.base_url)
+        if not _known(self.owner):
+            self.owner = _owner()
         with _lock:
             _windows[self.id] = self
-        open_(json.dumps(payload, ensure_ascii=False))
+        if _known(self.owner):
+            with _scope(self.owner):
+                open_(json.dumps(payload, ensure_ascii=False))
+        else:
+            open_(json.dumps(payload, ensure_ascii=False))
         self.shown = True
         return self
 
@@ -364,6 +374,9 @@ class WebView(android_views.View):
         app = WebApp(self._title, html=self._html, url=self._url, base_url=self._base,
                      on_load=on_load, on_navigate=on_navigate,
                      on_close=lambda: setattr(self, "_app", None))
+        owner = android_views._owners.get(self._id)
+        if _known(owner):
+            app.owner = owner
         for name, obj in self._interfaces.items():
             app.add_interface(name, obj)
         self._app = app

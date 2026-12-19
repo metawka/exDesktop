@@ -1,11 +1,14 @@
 import json
 import threading
-import time
 from contextlib import contextmanager
 from typing import Any, Callable, Optional
 
 import _compat
 import _extera
+import sys
+
+IS_DESKTOP = True
+PLATFORM = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
 
 
 # Queues
@@ -111,10 +114,21 @@ def _resolve_scoped_account(account) -> int:
 
 # Dispatch queues
 
+_queues = {}
+_queue_lock = threading.Lock()
+
+
 def get_queue_by_name(queue_name: str = None, **kwargs):
+    from exd_android import _DispatchQueue
     if queue_name is None:
-        queue_name = kwargs.get("name", PLUGINS_QUEUE)
-    return _compat.Stub(str(queue_name))
+        queue_name = kwargs.get("name") or PLUGINS_QUEUE
+    if isinstance(queue_name, _DispatchQueue):
+        return queue_name
+    name = str(queue_name)
+    with _queue_lock:
+        if name not in _queues:
+            _queues[name] = _DispatchQueue(name)
+        return _queues[name]
 
 
 def show_error_bulletin(message, fragment=None):
@@ -128,26 +142,9 @@ def show_info_bulletin(message, fragment=None):
 
 
 def run_on_queue(fn, queue_name: str = PLUGINS_QUEUE, delay: int = 0, delay_ms: int = None, **kwargs):
-    from android_utils import safe_call
-    queue = kwargs.get("queue", queue_name)
-    if delay_ms is not None:
-        delay = delay_ms
-    account = get_hook_account()
-
-    def runner():
-        try:
-            if delay:
-                time.sleep(delay / 1000)
-        except Exception:
-            pass
-        if account is None:
-            safe_call(fn)
-        else:
-            with hook_scope(account):
-                safe_call(fn)
-
-    threading.Thread(target=runner, daemon=True).start()
-    return get_queue_by_name(queue)
+    queue = get_queue_by_name(kwargs.get("queue", queue_name))
+    queue.postRunnable(fn, delay if delay_ms is None else delay_ms)
+    return queue
 
 
 def run_on_queue_named(fn, queue_name: str = PLUGINS_QUEUE, delay: int = 0):
@@ -665,12 +662,12 @@ class NotificationCenterDelegate:
 
     def start_observing(self, notification_id: int, account=None):
         import extera_host
-        extera_host.add_observer(self, int(notification_id))
+        extera_host.add_observer(self, int(notification_id), _resolve_scoped_account(account))
         return self
 
     def stop_observing(self, notification_id: int, account=None):
         import extera_host
-        extera_host.remove_observer(self, int(notification_id))
+        extera_host.remove_observer(self, int(notification_id), _resolve_scoped_account(account))
         return self
 
 

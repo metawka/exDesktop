@@ -123,10 +123,6 @@ void FillPremium(
 		tr::lng_exd_premium_no_ads(),
 		Bool(u"premium_no_ads"_q),
 		key(u"premium_no_ads"_q));
-	toggle(
-		tr::lng_exd_premium_emoji(),
-		Bool(u"local_premium_emoji"_q),
-		key(u"local_premium_emoji"_q));
 	const auto settings = &Core::App().settings();
 	toggle(
 		tr::lng_exd_premium_translate(),
@@ -447,10 +443,6 @@ void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 				tr::lng_exd_time_seconds(),
 				nullptr);
 			toggle(u"hide_phone"_q, tr::lng_exd_hide_phone(), nullptr);
-			toggle(
-				u"local_premium_emoji"_q,
-				tr::lng_exd_premium_emoji(),
-				nullptr);
 			toggle(u"chars_counter"_q, tr::lng_exd_chars_counter(), nullptr);
 			{
 				const auto button = content->add(

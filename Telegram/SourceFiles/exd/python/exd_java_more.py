@@ -170,20 +170,32 @@ class SpannableString(Spanned):
 
     def __init__(self, text=""):
         self._text = str(text) if text is not None else ""
-        self._spans = []
+        self._spans = list(text._spans) if isinstance(text, SpannableString) else []
 
     @staticmethod
     def valueOf(text):
         return SpannableString(text)
 
     def setSpan(self, span, start, end, flags=0):
+        if not 0 <= int(start) <= int(end) <= self.length():
+            raise IndexError("span outside text")
+        self.removeSpan(span)
         self._spans.append((span, int(start), int(end), int(flags)))
 
     def removeSpan(self, span):
         self._spans = [s for s in self._spans if s[0] is not span]
 
     def getSpans(self, start=0, end=None, kind=None):
-        return [s[0] for s in self._spans]
+        end = self.length() if end is None else int(end)
+        if isinstance(kind, exd_java.JavaClassInfo):
+            kind = kind._class
+        return [span for span, left, right, _ in self._spans
+                if left <= end and right >= start
+                and (start == end or left == right or (left < end and right > start))
+                and (kind is None or (isinstance(kind, type) and isinstance(span, kind)))]
+
+    def getSpanFlags(self, span):
+        return next((s[3] for s in self._spans if s[0] is span), 0)
 
     def getSpanStart(self, span):
         return next((s[1] for s in self._spans if s[0] is span), -1)
@@ -192,13 +204,21 @@ class SpannableString(Spanned):
         return next((s[2] for s in self._spans if s[0] is span), -1)
 
     def length(self):
-        return len(self._text)
+        return len(self._text.encode("utf-16-le", "surrogatepass")) // 2
 
     def charAt(self, index):
-        return self._text[int(index)]
+        return self.subSequence(int(index), int(index) + 1).toString()
 
     def subSequence(self, start, end):
-        return SpannableString(self._text[int(start):int(end)])
+        start, end = int(start), int(end)
+        if not 0 <= start <= end <= self.length():
+            raise IndexError("range outside text")
+        raw = self._text.encode("utf-16-le", "surrogatepass")
+        result = SpannableString(raw[2 * start:2 * end].decode("utf-16-le", "surrogatepass"))
+        for span, left, right, flags in self._spans:
+            if right > start and left < end:
+                result.setSpan(span, max(start, left) - start, min(end, right) - start, flags)
+        return result
 
     def toString(self):
         return self._text
@@ -218,24 +238,50 @@ class SpannableStringBuilder(SpannableString):
         return SpannableStringBuilder(text)
 
     def append(self, text, *args):
-        start = len(self._text)
-        self._text += str(text) if text is not None else ""
-        if len(args) >= 2:
-            self.setSpan(args[0], start, len(self._text), args[1])
-        return self
+        start = self.length()
+        if len(args) == 2 and not isinstance(args[0], int):
+            self.replace(start, start, text)
+            self.setSpan(args[0], start, self.length(), args[1])
+            return self
+        return self.replace(start, start, text, *args)
 
-    def insert(self, where, text):
-        where = int(where)
-        self._text = self._text[:where] + str(text) + self._text[where:]
-        return self
+    def insert(self, where, text, *args):
+        return self.replace(where, where, text, *args)
 
     def replace(self, start, end, text, *args):
-        self._text = self._text[:int(start)] + str(text) + self._text[int(end):]
+        start, end = int(start), int(end)
+        if not 0 <= start <= end <= self.length():
+            raise IndexError("range outside text")
+        if len(args) == 2:
+            text = SpannableString(text).subSequence(*args)
+        replacement = SpannableString(text)
+        raw = self._text.encode("utf-16-le", "surrogatepass")
+        extra = str(replacement).encode("utf-16-le", "surrogatepass")
+        self._text = (raw[:start * 2] + extra + raw[end * 2:]).decode("utf-16-le", "surrogatepass")
+        length = len(extra) // 2
+        delta = length - (end - start)
+
+        def shift(index, point):
+            if index < start:
+                return index
+            if index > end:
+                return index + delta
+            if end > start and index in (start, end):
+                return start if index == start else start + length
+            return start + length if point else start
+
+        old, self._spans = self._spans, []
+        for span, left, right, flags in old:
+            left = shift(left, (flags & 0xf0) == 0x20)
+            right = shift(right, (flags & 0x0f) == 2)
+            if left < right or (left == right and flags & 0x33 != 0x21):
+                self._spans.append((span, left, right, flags))
+        for span, left, right, flags in replacement._spans:
+            self.setSpan(span, start + left, start + right, flags)
         return self
 
     def delete(self, start, end):
-        self._text = self._text[:int(start)] + self._text[int(end):]
-        return self
+        return self.replace(start, end, "")
 
     def clear(self):
         self._text = ""
@@ -302,6 +348,60 @@ class URLSpan(_Span):
 
     def getURL(self):
         return str(self._args[0]) if self._args else ""
+
+
+def apply_entities(text, entities):
+    if not isinstance(text, SpannableString):
+        return False
+    from exd_java_more5 import QuoteSpan
+    constructors = {
+        "TL_messageEntityBold": lambda: StyleSpan(1),
+        "TL_messageEntityItalic": lambda: StyleSpan(2),
+        "TL_messageEntityStrike": StrikethroughSpan,
+        "TL_messageEntityUnderline": UnderlineSpan,
+        "TL_messageEntityBlockquote": QuoteSpan,
+    }
+    added = False
+    for entity in entities or ():
+        make = constructors.get(type(entity).__name__)
+        if make is None:
+            continue
+        start = int(entity.offset)
+        end = start + int(entity.length)
+        if not 0 <= start < end <= text.length():
+            continue
+        span = make()
+        if isinstance(span, QuoteSpan):
+            span.collapsed = bool(getattr(entity, "collapsed", False))
+        text.setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        added = True
+    return added
+
+
+def text_entities(text):
+    if not isinstance(text, SpannableString):
+        return []
+    from exd_java_more5 import QuoteSpan
+    result = []
+    for span, start, end, _ in text._spans:
+        if not 0 <= start < end <= text.length():
+            continue
+        entry = {"offset": start, "length": end - start}
+        if isinstance(span, QuoteSpan):
+            entry.update(type="blockquote", collapsed=bool(vars(span).get("collapsed")))
+        elif isinstance(span, StyleSpan):
+            for bit, name in ((1, "bold"), (2, "italic")):
+                if span.getStyle() & bit:
+                    result.append(dict(entry, type=name))
+            continue
+        elif isinstance(span, UnderlineSpan):
+            entry["type"] = "underline"
+        elif isinstance(span, StrikethroughSpan):
+            entry["type"] = "strike"
+        else:
+            continue
+        result.append(entry)
+    return sorted(result, key=lambda item: (item["offset"], -item["length"]))
 
 
 class TypefaceSpan(_Span):

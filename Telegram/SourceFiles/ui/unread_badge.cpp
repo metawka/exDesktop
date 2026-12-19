@@ -14,7 +14,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_emoji_statuses.h"
 #include "data/data_peer.h"
 #include "data/data_session.h"
-#include "data/data_user.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "ui/text/text_custom_emoji.h"
@@ -227,7 +226,7 @@ QSize TextBadgeSize(TextBadgeType type) {
 }
 
 void DrawTextBadge(
-		Painter &p,
+		QPainter &p,
 		QRect rect,
 		int outerWidth,
 		const style::color &color,
@@ -250,7 +249,8 @@ void DrawTextBadge(
 			Qt::AlignCenter,
 			phrase);
 	} else {
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			rect.x() + st::dialogsScamPadding.left(),
 			rect.y() + st::dialogsScamPadding.top(),
 			outerWidth,
@@ -261,7 +261,7 @@ void DrawTextBadge(
 
 void DrawTextBadge(
 		TextBadgeType type,
-		Painter &p,
+		QPainter &p,
 		QRect rect,
 		int outerWidth,
 		const style::color &color) {
@@ -279,7 +279,7 @@ PeerBadge::PeerBadge() = default;
 
 PeerBadge::~PeerBadge() = default;
 
-int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
+int PeerBadge::drawGetWidth(QPainter &p, Descriptor &&descriptor) {
 	Expects(descriptor.customEmojiRepaint != nullptr);
 
 	const auto allowed = (descriptor.premium && descriptor.premiumFg);
@@ -349,7 +349,7 @@ int PeerBadge::drawGetWidth(Painter &p, Descriptor &&descriptor) {
 		EmojiStatusId{ .documentId = second });
 }
 
-int PeerBadge::drawGetWidthInner(Painter &p, Descriptor &&descriptor) {
+int PeerBadge::drawGetWidthInner(QPainter &p, Descriptor &&descriptor) {
 
 	const auto peer = descriptor.peer;
 	if (const auto type = ChooseTextBadge(descriptor)) {
@@ -403,7 +403,7 @@ int PeerBadge::drawGetWidthInner(Painter &p, Descriptor &&descriptor) {
 }
 
 int PeerBadge::drawTextBadge(
-		Painter &p,
+		QPainter &p,
 		const Descriptor &descriptor,
 		TextBadgeType type) {
 	const auto phrase = TextBadgeText(type);
@@ -435,7 +435,7 @@ int PeerBadge::drawTextBadge(
 	return st::dialogsScamSkip + width;
 }
 
-int PeerBadge::drawVerifyCheck(Painter &p, const Descriptor &descriptor) {
+int PeerBadge::drawVerifyCheck(QPainter &p, const Descriptor &descriptor) {
 	const auto iconw = descriptor.verified->width();
 	const auto rectForName = descriptor.rectForName;
 	const auto nameWidth = descriptor.nameWidth;
@@ -448,7 +448,7 @@ int PeerBadge::drawVerifyCheck(Painter &p, const Descriptor &descriptor) {
 }
 
 int PeerBadge::drawPremiumEmojiStatus(
-		Painter &p,
+		QPainter &p,
 		const Descriptor &descriptor) {
 	return drawEmojiStatus(
 		p,
@@ -458,7 +458,7 @@ int PeerBadge::drawPremiumEmojiStatus(
 }
 
 int PeerBadge::drawEmojiStatus(
-		Painter &p,
+		QPainter &p,
 		const Descriptor &descriptor,
 		std::unique_ptr<EmojiStatus> &slot,
 		EmojiStatusId id) {
@@ -506,7 +506,7 @@ int PeerBadge::drawEmojiStatus(
 	return iconw - 4 * slot->skip;
 }
 
-int PeerBadge::drawTrustedPuzzle(Painter &p, const Descriptor &descriptor) {
+int PeerBadge::drawTrustedPuzzle(QPainter &p, const Descriptor &descriptor) {
 	const auto rectForName = descriptor.rectForName;
 	const auto size = Ui::Text::AdjustCustomEmojiSize(st::emojiSize);
 	const auto skip = (st::emojiSize - size) / 2;
@@ -519,7 +519,7 @@ int PeerBadge::drawTrustedPuzzle(Painter &p, const Descriptor &descriptor) {
 	return size;
 }
 
-int PeerBadge::drawPremiumStar(Painter &p, const Descriptor &descriptor) {
+int PeerBadge::drawPremiumStar(QPainter &p, const Descriptor &descriptor) {
 	const auto rectForName = descriptor.rectForName;
 	const auto iconw = descriptor.premium->width();
 	const auto iconx = rectForName.x()

@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_key.h"
 #include "history/view/controls/compose_controls_common.h"
 #include "history/view/controls/history_view_bot_menu_button.h"
+#include "history/view/controls/history_view_compose_draft_writer.h"
 #include "ui/effects/animations.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/round_rect.h"
@@ -69,6 +70,7 @@ struct ResultSelected;
 } // namespace InlineBots
 
 namespace Ui {
+class FlatLabel;
 class AbstractButton;
 class SendButton;
 class IconButton;
@@ -117,6 +119,7 @@ class TTLButton;
 class WebpageProcessor;
 class CharactersLimitLabel;
 class ComposeAiButton;
+class ComposeAiRewrite;
 class ComposeTooltipManager;
 using AiTooltipManager = ComposeTooltipManager;
 class StashHintManager;
@@ -301,14 +304,16 @@ public:
 	void tryProcessKeyInput(not_null<QKeyEvent*> e);
 
 	[[nodiscard]] TextWithTags getTextWithAppliedMarkdown() const;
+	[[nodiscard]] bool hasEmojiFromPack() const;
 	[[nodiscard]] Data::WebPageDraft webPageDraft() const;
 	[[nodiscard]] std::shared_ptr<const Iv::RichPage> shownRichMessage() const;
 	void setText(const TextWithTags &text);
+	void restoreText(const TextWithTags &text);
 	void selectAllFieldText();
 	void clear(bool keepReply = false, const TextWithTags *sent = nullptr);
 	void hidePanelsAnimated();
 	void clearListenState();
-	void discardVoiceRecognition();
+	void discardVoiceRecording();
 
 	void clearChosenStarsForMessage();
 	[[nodiscard]] int chosenStarsForMessage() const;
@@ -328,9 +333,16 @@ public:
 	[[nodiscard]] int fieldCharacterCount() const;
 
 	[[nodiscard]] TextWithEntities prepareTextForEditMsg() const;
+	[[nodiscard]] bool interceptSendWithAiStyle(
+		Api::SendOptions options,
+		Fn<bool()> showSendError,
+		Fn<void(TextWithTags, Api::SendOptions)> send);
+	void cancelSendWithAiStyle();
+	void sendStashedWithoutAiStyle(FnMut<void()> send);
 
 	void applyCloudDraft();
 	void applyLocalDraftAddition(const Data::LocalDraftAddition &addition);
+	bool applyReleasedDraft(not_null<Dialogs::Entry*> entry);
 	void applyDraft(
 		FieldHistoryAction fieldHistoryAction = FieldHistoryAction::Clear);
 
@@ -343,7 +355,7 @@ public:
 
 	void saveFieldToHistoryLocalDraft(bool save = true);
 
-	Fn<void()> restoreTextCallback(const QString &insertTextOnCancel) const;
+	Fn<void()> restoreTextCallback(const QString &insertTextOnCancel);
 
 	[[nodiscard]] Ui::InputField *fieldForMention() const;
 	[[nodiscard]] not_null<Ui::InputField*> exdField() const {
@@ -405,9 +417,7 @@ private:
 	void updateAiButtonVisibility();
 	void updateAiButtonGeometry();
 	void initSendAsFileButton();
-	void fireSendTextAsFile(
-		const QString &fileText,
-		Fn<void()> restoreText);
+	void fireSendTextAsFile(const QString &fileText);
 	[[nodiscard]] bool checkLargeTextPaste(
 		not_null<const QMimeData*> data,
 		Ui::InputField::MimeAction action);
@@ -466,6 +476,12 @@ private:
 	void showAiComposeBox();
 	void triggerAiApplyInPlace();
 	[[nodiscard]] bool canSendAiComposeDirect() const;
+	[[nodiscard]] bool canRewriteWithAiStyle() const;
+	[[nodiscard]] auto createAiRewrite()
+	-> std::unique_ptr<Controls::ComposeAiRewrite>;
+	void cancelAiRewriteIfMoved(
+		MsgId topicRootId,
+		const Dialogs::EntryState &state);
 
 	[[nodiscard]] bool showRecordButton() const;
 	[[nodiscard]] bool showEditStarsButton() const;
@@ -519,7 +535,14 @@ private:
 	void clearFieldText(
 		TextUpdateEvents events = 0,
 		FieldHistoryAction fieldHistoryAction = FieldHistoryAction::Clear);
+	void restoreFieldText(
+		const TextWithTags &text,
+		int anchor,
+		int position,
+		const QString &insertTextOnCancel,
+		TextUpdateEvents events);
 
+	[[nodiscard]] Controls::DraftBinding draftBinding() const;
 	void unregisterDraftSources();
 	void registerDraftSource();
 	void untrackThreadFieldVisibility();
@@ -610,6 +633,7 @@ private:
 	const not_null<Ui::InputField*> _field;
 	base::unique_qptr<Ui::RpWidget> _exdMathGhost;
 	std::unique_ptr<Controls::RichDraftPreview> _richDraftPreview;
+	const std::unique_ptr<Controls::ComposeAiRewrite> _aiRewrite;
 	base::unique_qptr<Ui::RpWidget> _fieldDisabled;
 	Ui::IconButton * const _botCommandStart = nullptr;
 	std::unique_ptr<BotMenuButton> _botMenu;
@@ -619,6 +643,8 @@ private:
 	std::unique_ptr<Ui::SilentToggle> _silent;
 	std::unique_ptr<Controls::TTLButton> _ttlInfo;
 	base::unique_qptr<Controls::CharactersLimitLabel> _charsLimitation;
+	base::unique_qptr<Ui::FlatLabel> _exdCharsCounter;
+	int _exdCharsCountShown = -1;
 	FieldCharsCountManager _fieldCharsCountManager;
 	base::unique_qptr<Ui::IconButton> _scheduled;
 	base::unique_qptr<Ui::IconButton> _giftToUser;
@@ -685,6 +711,7 @@ private:
 	crl::time _saveDraftStart = 0;
 	bool _saveDraftText = false;
 	Data::DraftKey _draftHeldByRecording = Data::DraftKey::None();
+	Controls::DraftWriter _draftWriter;
 	base::Timer _saveDraftTimer;
 	base::Timer _saveCloudDraftTimer;
 

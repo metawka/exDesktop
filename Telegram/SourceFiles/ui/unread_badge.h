@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_custom_emoji.h"
 #include "ui/rp_widget.h"
 
+class QPainter;
+
 namespace style {
 struct VerifiedBadge;
 } // namespace style
@@ -83,7 +85,7 @@ public:
 		bool paused = false;
 		bool spam = false;
 	};
-	int drawGetWidth(Painter &p, Descriptor &&descriptor);
+	int drawGetWidth(QPainter &p, Descriptor &&descriptor);
 	[[nodiscard]] QRect emojiStatusRect() const;
 	[[nodiscard]] QRect exdStatusRect() const;
 	void paintExdStatusFrame(
@@ -116,19 +118,19 @@ private:
 	struct BotVerifiedData;
 
 	int drawTextBadge(
-		Painter &p,
+		QPainter &p,
 		const Descriptor &descriptor,
 		TextBadgeType type);
-	int drawVerifyCheck(Painter &p, const Descriptor &descriptor);
-	int drawGetWidthInner(Painter &p, Descriptor &&descriptor);
-	int drawPremiumEmojiStatus(Painter &p, const Descriptor &descriptor);
+	int drawVerifyCheck(QPainter &p, const Descriptor &descriptor);
+	int drawGetWidthInner(QPainter &p, Descriptor &&descriptor);
+	int drawPremiumEmojiStatus(QPainter &p, const Descriptor &descriptor);
 	int drawEmojiStatus(
-		Painter &p,
+		QPainter &p,
 		const Descriptor &descriptor,
 		std::unique_ptr<EmojiStatus> &slot,
 		EmojiStatusId id);
-	int drawPremiumStar(Painter &p, const Descriptor &descriptor);
-	int drawTrustedPuzzle(Painter &p, const Descriptor &descriptor);
+	int drawPremiumStar(QPainter &p, const Descriptor &descriptor);
+	int drawTrustedPuzzle(QPainter &p, const Descriptor &descriptor);
 
 	std::unique_ptr<EmojiStatus> _emojiStatus;
 	std::unique_ptr<EmojiStatus> _exdStatus;
@@ -140,7 +142,7 @@ private:
 QSize TextBadgeSize(TextBadgeType type);
 void DrawTextBadge(
 	TextBadgeType,
-	Painter &p,
+	QPainter &p,
 	QRect rect,
 	int outerWidth,
 	const style::color &color);

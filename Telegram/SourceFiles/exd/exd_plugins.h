@@ -34,6 +34,7 @@ struct SendResult {
 struct MenuItem {
 	QString id;
 	QString text;
+	QString icon;
 };
 
 void Start();
@@ -79,17 +80,43 @@ void NotifyScreen(const QString &screen, int64 dialogId);
 [[nodiscard]] bool InterceptFileOpen(const QString &path, HistoryItem *item);
 [[nodiscard]] bool HasUiHook(const QString &kind);
 [[nodiscard]] int UiHookGeneration();
+[[nodiscard]] QJsonObject ChatHeaderLayout(PeerData *peer, QJsonObject input);
+void NotifyPlayback(
+    bool voice,
+    HistoryItem *item,
+    uint64 documentId,
+    int64 position,
+    int64 duration,
+    bool paused,
+    bool stopped);
+[[nodiscard]] std::optional<int64> PlaylistNeighbor(HistoryItem *item, int delta, bool shuffle, bool repeat);
+[[nodiscard]] std::optional<double> FilterPlayerSeek(
+    HistoryItem *item,
+    double progress);
 void NotifyPlayerShown(bool shown);
+[[nodiscard]] QJsonObject UpdatePlayerLayout(QJsonObject layout);
+[[nodiscard]] bool PlayerTouch(QJsonObject event);
+[[nodiscard]] QJsonObject PlayerDisplay(
+    const QString &title,
+    const QString &performer,
+    int64 positionMs,
+    int64 durationMs,
+    bool trackChanged);
 void RegisterComposeField(
 	QObject *guard,
 	Fn<QString()> get,
-	Fn<void(const QString&, bool)> set);
+	Fn<void(const QString&, bool)> set,
+		Fn<QJsonObject()> state,
+		Fn<bool(const QString&, int64)> action);
 [[nodiscard]] std::vector<std::pair<int, QString>> PlayerMenuItems();
 void PlayerMenuClick(int id);
 [[nodiscard]] std::optional<QString> UiHookText(
 	const QString &kind,
 	HistoryItem *item,
 	PeerData *peer,
+	const QString &text);
+[[nodiscard]] TextWithEntities VoiceTranscription(
+	not_null<HistoryItem*> item,
 	const QString &text);
 [[nodiscard]] bool InterceptClientEvent(
 	const QString &kind,
@@ -102,6 +129,12 @@ void FillSendMenuExtra(not_null<Ui::PopupMenu*> menu);
 
 [[nodiscard]] rpl::producer<> listChanges();
 [[nodiscard]] rpl::producer<QString> settingsChanges();
+[[nodiscard]] rpl::producer<> FilterTabsChanges();
+[[nodiscard]] QJsonObject FilterTabsEvent(QJsonObject args);
+[[nodiscard]] rpl::producer<QJsonObject> ViewerCommands();
+[[nodiscard]] QJsonArray ViewerEvent(QJsonObject args, HistoryItem *item = nullptr);
+[[nodiscard]] rpl::producer<QJsonObject> MentionUpdates();
+[[nodiscard]] QJsonObject MentionEvent(const QJsonObject &args);
 void notifyListChanged();
 
 } // namespace Exd::Plugins

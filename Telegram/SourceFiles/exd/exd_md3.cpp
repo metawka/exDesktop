@@ -358,12 +358,39 @@ void SetupBoxLinks(
 	}
 }
 
+void ShowHomeSettingsBox(not_null<Window::SessionController*> controller) {
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(tr::lng_exd_md3_home());
+		const auto content = box->verticalLayout();
+		const auto option = [=](const QString &key, rpl::producer<QString> title) {
+			const auto button = AddOption(content, std::move(title), key,
+				[](bool) { RepaintAll(); });
+			controller->checkHighlightControl(u"exd/md3/"_q + key.mid(4), button);
+		};
+		Ui::AddSkip(content);
+		option(u"md3_home"_q, tr::lng_exd_md3_home());
+		Ui::AddDividerText(content, tr::lng_exd_home_about());
+		Ui::AddSkip(content);
+		option(u"md3_home_clock"_q, tr::lng_exd_home_clock());
+		option(u"md3_home_summary"_q, tr::lng_exd_md3_home_summary());
+		option(u"md3_home_waiting"_q, tr::lng_exd_home_waiting());
+		option(u"md3_home_reveal"_q, tr::lng_exd_home_keep());
+		Ui::AddSkip(content);
+		option(u"md3_home_recommendations"_q, tr::lng_exd_home_recommended());
+		Ui::AddDividerText(content, tr::lng_exd_home_tips());
+		SetupBoxLinks(content, controller, "exdMd3Key", [](QString key) {
+			return Core::DeepLinks::SettingsDeepLink(
+				::Settings::ExdAppearanceId(), u"exd/md3/"_q + key.mid(4));
+		});
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
 void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(tr::lng_exd_md3_title());
 		box->setWidth(st::exdMd3BoxWidth);
 		const auto content = box->verticalLayout();
-		// 16:9: preview and the main switch on the left, groups on the right.
 		const auto columns = content->add(object_ptr<Ui::RpWidget>(content));
 		const auto leftColumn = Ui::CreateChild<Ui::VerticalLayout>(columns);
 		const auto rightColumn = Ui::CreateChild<Ui::VerticalLayout>(columns);
@@ -568,16 +595,6 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				refresh();
 				RepaintAll();
 			});
-		AddOption(
-			rightColumn,
-			tr::lng_exd_md3_home(),
-			u"md3_home"_q,
-			[=](bool) { RepaintAll(); });
-		AddOption(
-			rightColumn,
-			tr::lng_exd_md3_home_summary(),
-			u"md3_home_summary"_q,
-			[=](bool) { RepaintAll(); });
 		AddOption(
 			rightColumn,
 			tr::lng_exd_md3_drawer_corners(),

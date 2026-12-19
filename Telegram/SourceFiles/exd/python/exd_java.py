@@ -44,12 +44,16 @@ class hybridmethod:
 
 def _java_name_of(target):
     cls = target if isinstance(target, type) else type(target)
-    return getattr(cls, "_java_name", cls.__name__)
+    for klass in getattr(cls, "__mro__", ()):
+        value = klass.__dict__.get("_java_name")
+        if isinstance(value, str):
+            return value
+    return cls.__name__
 
 
 def _missing(name):
     import _compat
-    return _compat.Missing(name)
+    return _compat.MissingMember(name)
 
 
 def _field_or_missing(cls, owner, name):
@@ -96,7 +100,7 @@ class JavaClassInfo:
         return shim_methods(self._class, True)
 
     def getDeclaredFields(self):
-        return shim_fields(self._class)
+        return shim_fields(self._class, declared=True)
 
     def getMethods(self):
         return shim_methods(self._class)
@@ -147,16 +151,51 @@ class JavaClassInfo:
         return False
 
     def isArray(self):
-        return False
+        return self._name.startswith("[") or self._name.endswith("[]")
+
+    def getComponentType(self):
+        if not self.isArray():
+            return None
+        component = self._name[1:] if self._name.startswith("[") else self._name[:-2]
+        if component.startswith("L") and component.endswith(";"):
+            component = component[1:-1].replace("/", ".")
+        component = {"I": "int", "J": "long", "F": "float", "D": "double", "S": "short",
+                     "B": "byte", "C": "char", "Z": "boolean"}.get(component, component)
+        return _type_info(component)
+
+    def getTypeName(self):
+        return self.getComponentType().getTypeName() + "[]" if self.isArray() else self._name
+
+    def getPackageName(self):
+        return self._name.rpartition(".")[0]
+
+    def getEnclosingClass(self):
+        outer, separator, _ = self._name.rpartition("$")
+        return _type_info(outer) if separator else None
+
+    getDeclaringClass = getEnclosingClass
+
+    def isMemberClass(self):
+        return "$" in self._name and not self._name.rsplit("$", 1)[1].isdigit()
+
+    def isAnonymousClass(self):
+        return "$" in self._name and self._name.rsplit("$", 1)[1].isdigit()
 
     def isPrimitive(self):
         return self._name in ("int", "long", "boolean", "float", "double", "short", "byte", "char", "void")
 
     def getClassLoader(self):
-        return None
+        if self.isPrimitive():
+            return None
+        import exd_context
+        return exd_context._LOADER
 
     def getInterfaces(self):
-        return []
+        if not isinstance(self._class, type):
+            return []
+        return [_type_info(cls) for cls in self._class.__bases__
+                if cls is not object and vars(cls).get("_java_name") and
+                (vars(cls).get("_exd_interface") or cls != self._class.__base__)]
 
     def equals(self, other):
         return isinstance(other, JavaClassInfo) and other._name == self._name
@@ -187,10 +226,10 @@ class JavaClassInfo:
 
 class _LenientJavaMeta(type):
     def __getattr__(cls, item):
-        if item.startswith("__") and item.endswith("__"):
+        if (item.startswith("__") and item.endswith("__")) or item == "_java_name" or item.startswith("_exd"):
             raise AttributeError(item)
         import _compat
-        return _compat.lenient(getattr(cls, "_java_name", cls.__name__), item)
+        return _compat.lenient(_java_name_of(cls), item)
 
 
 class JavaObject(metaclass=_LenientJavaMeta):
@@ -539,7 +578,20 @@ class System(JavaObject):
             "java.vm.name": "exDesktop",
             "http.agent": "exDesktop",
         }
+        values.update(System._properties)
         return values.get(str(name), default)
+
+    _properties = {}
+
+    @staticmethod
+    def setProperty(name, value):
+        previous = System.getProperty(name)
+        System._properties[str(name)] = None if value is None else str(value)
+        return previous
+
+    @staticmethod
+    def clearProperty(name):
+        return System._properties.pop(str(name), None)
 
     @staticmethod
     def arraycopy(src, src_pos, dest, dest_pos, length):
@@ -712,11 +764,74 @@ class Class(JavaObject, metaclass=_ClassMeta):
 
 # Util
 
+def _functional(fn, method, *args):
+    callback = fn if callable(fn) else getattr(fn, method)
+    return callback(*args)
+
+
+def _copy_array(values, target):
+    items = list(values)
+    if target is None or len(target) < len(items):
+        return items
+    for index, value in enumerate(items):
+        target[index] = value
+    if len(target) > len(items):
+        target[len(items)] = None
+    return target
+
+
 class ArrayList(tl_runtime.ArrayList, JavaObject):
     _java_name = "java.util.ArrayList"
 
     def __init__(self, values=None):
-        super().__init__(values if isinstance(values, (list, tuple, set)) else [])
+        super().__init__(() if values is None or isinstance(values, int) else values)
+
+    def addAll(self, *args):
+        index, values = (len(self), args[0]) if len(args) == 1 else args
+        if not 0 <= index <= len(self):
+            raise IndexError(index)
+        values = list(values)
+        self[index:index] = values
+        return bool(values)
+
+    def lastIndexOf(self, value):
+        return next((i for i in reversed(range(len(self))) if self[i] == value), -1)
+
+    def clone(self):
+        return type(self)(self)
+
+    def toArray(self, target=None):
+        return _copy_array(self, target)
+
+    def containsAll(self, values):
+        return all(v in self for v in values)
+
+    def removeIf(self, predicate):
+        before = len(self)
+        self[:] = [v for v in self if not _functional(predicate, "test", v)]
+        return len(self) != before
+
+    def removeAll(self, values):
+        return self.removeIf(lambda v: v in values)
+
+    def retainAll(self, values):
+        return self.removeIf(lambda v: v not in values)
+
+    def replaceAll(self, operator):
+        self[:] = [_functional(operator, "apply", v) for v in self]
+
+    def forEach(self, action):
+        for value in self:
+            _functional(action, "accept", value)
+
+    def sort(self, comparator=None, **kwargs):
+        if comparator is not None:
+            import functools
+            kwargs["key"] = functools.cmp_to_key(lambda a, b: _functional(comparator, "compare", a, b))
+        list.sort(self, **kwargs)
+
+    def listIterator(self, index=0):
+        return _Iterator(self, index, mutable=True)
 
     def remove(self, value):
         if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < len(self):
@@ -734,7 +849,7 @@ class ArrayList(tl_runtime.ArrayList, JavaObject):
             return -1
 
     def iterator(self):
-        return _Iterator(list(self))
+        return self.listIterator()
 
     def stream(self):
         return list(self)
@@ -746,36 +861,138 @@ CopyOnWriteArrayList = ArrayList
 
 
 class _Iterator:
-    def __init__(self, values):
+    def __init__(self, values, index=0, mutable=False):
+        if not 0 <= index <= len(values):
+            raise IndexError(index)
         self._values = values
-        self._index = 0
+        self._index = index
+        self._last = None
+        self._mutable = mutable
 
     def hasNext(self):
         return self._index < len(self._values)
 
+    def hasPrevious(self):
+        return self._index > 0
+
+    def nextIndex(self):
+        return self._index
+
+    def previousIndex(self):
+        return self._index - 1
+
     def next(self):
-        value = self._values[self._index]
+        if not self.hasNext():
+            raise StopIteration
+        self._last = self._index
         self._index += 1
-        return value
+        return self._values[self._last]
+
+    def previous(self):
+        if not self.hasPrevious():
+            raise StopIteration
+        self._index -= 1
+        self._last = self._index
+        return self._values[self._index]
+
+    def remove(self):
+        if not self._mutable or self._last is None:
+            raise RuntimeError("No mutable current element")
+        del self._values[self._last]
+        if self._last < self._index:
+            self._index -= 1
+        self._last = None
+
+    def set(self, value):
+        if not self._mutable or self._last is None:
+            raise RuntimeError("No mutable current element")
+        self._values[self._last] = value
+
+    def add(self, value):
+        if not self._mutable:
+            raise RuntimeError("Read-only iterator")
+        self._values.insert(self._index, value)
+        self._index += 1
+        self._last = None
+
+    def forEachRemaining(self, consumer):
+        for item in self:
+            _functional(consumer, "accept", item)
 
     def __iter__(self):
-        return iter(self._values[self._index:])
+        return self
+
+    __next__ = next
 
 
 class _Entry:
-    def __init__(self, key, value):
+    def __init__(self, key, value, mapping=None):
         self._key = key
         self._value = value
+        self._mapping = mapping
 
     def getKey(self):
         return self._key
 
     def getValue(self):
-        return self._value
+        return self._mapping.get(self._key, self._value) if self._mapping is not None else self._value
+
+    def setValue(self, value):
+        previous = self.getValue()
+        self._value = value
+        if self._mapping is not None:
+            self._mapping[self._key] = value
+        return previous
+
+
+class _MapValues:
+    def __init__(self, mapping):
+        self._mapping = mapping
+
+    def __iter__(self):
+        return iter(dict.values(self._mapping))
+
+    def __len__(self):
+        return len(self._mapping)
+
+    def size(self):
+        return len(self)
+
+    def isEmpty(self):
+        return not self._mapping
+
+    def contains(self, value):
+        return value in self
+
+    def iterator(self):
+        return _Iterator(list(self))
+
+    def toArray(self, target=None):
+        if target is None or len(target) < len(self):
+            return list(self)
+        for index, value in enumerate(self):
+            target[index] = value
+        if len(target) > len(self):
+            target[len(self)] = None
+        return target
+
+    def remove(self, value):
+        for key, item in self._mapping.items():
+            if item == value:
+                del self._mapping[key]
+                return True
+        return False
+
+    def clear(self):
+        self._mapping.clear()
 
 
 class HashMap(dict, JavaObject):
     _java_name = "java.util.HashMap"
+
+    @staticmethod
+    def newKeySet(*args):
+        return HashSet()
 
     def __init__(self, values=None):
         super().__init__(values if isinstance(values, dict) else {})
@@ -797,7 +1014,12 @@ class HashMap(dict, JavaObject):
     def containsValue(self, value):
         return value in self.values()
 
-    def remove(self, key):
+    def remove(self, key, *expected):
+        if expected:
+            if key not in self or self[key] != expected[0]:
+                return False
+            del self[key]
+            return True
         return self.pop(key, None)
 
     def size(self):
@@ -809,14 +1031,63 @@ class HashMap(dict, JavaObject):
     def keySet(self):
         return HashSet(self.keys())
 
+    def values(self):
+        return _MapValues(self)
+
     def entrySet(self):
-        return [_Entry(k, v) for k, v in self.items()]
+        return ArrayList([_Entry(k, v, self) for k, v in self.items()])
 
     def putAll(self, other):
         self.update(other)
 
     def putIfAbsent(self, key, value):
-        return self.setdefault(key, value)
+        old = self.get(key)
+        if old is None:
+            self[key] = value
+        return old
+
+    def replace(self, key, *args):
+        if len(args) == 2:
+            if key not in self or self[key] != args[0]:
+                return False
+            self[key] = args[1]
+            return True
+        return self.put(key, args[0]) if key in self else None
+
+    def compute(self, key, fn):
+        value = _functional(fn, "apply", key, self.get(key))
+        if value is None:
+            self.pop(key, None)
+        else:
+            self[key] = value
+        return value
+
+    def computeIfAbsent(self, key, fn):
+        if self.get(key) is None:
+            value = _functional(fn, "apply", key)
+            if value is not None:
+                self[key] = value
+        return self.get(key)
+
+    def computeIfPresent(self, key, fn):
+        return self.compute(key, fn) if self.get(key) is not None else None
+
+    def merge(self, key, value, fn):
+        if self.get(key) is None:
+            self[key] = value
+            return value
+        return self.compute(key, lambda k, old: _functional(fn, "apply", old, value))
+
+    def forEach(self, action):
+        for key, value in self.items():
+            _functional(action, "accept", key, value)
+
+    def replaceAll(self, fn):
+        for key, value in self.items():
+            self[key] = _functional(fn, "apply", key, value)
+
+    def clone(self):
+        return type(self)(self)
 
 
 LinkedHashMap = HashMap
@@ -859,8 +1130,25 @@ class HashSet(set, JavaObject):
         return _Iterator(list(self))
 
     def addAll(self, values):
+        size = len(self)
         self.update(values)
-        return True
+        return size != len(self)
+
+    def removeAll(self, values):
+        size = len(self)
+        self.difference_update(values)
+        return size != len(self)
+
+    def retainAll(self, values):
+        size = len(self)
+        self.intersection_update(values)
+        return size != len(self)
+
+    def containsAll(self, values):
+        return self.issuperset(values)
+
+    def clone(self):
+        return type(self)(self)
 
 
 LinkedHashSet = HashSet
@@ -1058,6 +1346,10 @@ class UUID(JavaObject):
 
 class Collections(JavaObject):
     _java_name = "java.util.Collections"
+
+    @staticmethod
+    def newSetFromMap(mapping=None):
+        return HashSet()
 
     @staticmethod
     def emptyList():
@@ -1533,6 +1825,21 @@ class Build(JavaObject):
     BOARD = "desktop"
     FINGERPRINT = "exDesktop/desktop"
     SUPPORTED_ABIS = ["x86_64"]
+    SUPPORTED_32_BIT_ABIS = []
+    SUPPORTED_64_BIT_ABIS = ["x86_64"]
+    CPU_ABI = "x86_64"
+    CPU_ABI2 = ""
+    SOC_MODEL = "desktop"
+    SOC_MANUFACTURER = "exDesktop"
+    ID = "exDesktop"
+    TYPE = "user"
+    TAGS = "release-keys"
+    USER = "exdesktop"
+    HOST = "exdesktop"
+    DISPLAY = "exDesktop"
+    BOOTLOADER = "unknown"
+    RADIO = "unknown"
+    SERIAL = "unknown"
 
 
 class Looper(JavaObject):
@@ -1628,6 +1935,20 @@ class Handler(JavaObject):
 class Bundle(HashMap):
     _java_name = "android.os.Bundle"
 
+    def getBoolean(self, key, default=False):
+        value = self.get(key)
+        return value if isinstance(value, bool) else default
+
+    def getInt(self, key, default=0):
+        value = self.get(key)
+        return value if type(value) is int else default
+
+    getLong = getInt
+
+    def getString(self, key, default=None):
+        value = self.get(key)
+        return value if isinstance(value, str) else default
+
     def __getattr__(self, item):
         if item.startswith("put"):
             return lambda key, value=None: self.put(key, value)
@@ -1693,6 +2014,73 @@ class MotionEvent(JavaObject):
     ACTION_HOVER_ENTER = 9
     ACTION_HOVER_EXIT = 10
     ACTION_MASK = 255
+
+    def __init__(self, action=0, x=0.0, y=0.0, down_time=0, event_time=0, meta_state=0):
+        self._action = int(action)
+        self._x = float(x)
+        self._y = float(y)
+        self._down = int(down_time)
+        self._time = int(event_time)
+        self._meta = int(meta_state)
+
+    @staticmethod
+    def obtain(down_time=0, event_time=0, action=0, x=0.0, y=0.0, *args):
+        if isinstance(down_time, MotionEvent):
+            source = down_time
+            copy = MotionEvent(source._action, source._x, source._y, source._down, source._time, source._meta)
+            copy._raw = (source.getRawX(), source.getRawY())
+            return copy
+        meta = args[-1] if args and isinstance(args[-1], int) else 0
+        return MotionEvent(action, x, y, down_time, event_time, meta)
+
+    def getAction(self):
+        return self._action
+
+    def getActionMasked(self):
+        return self._action & 255
+
+    def getActionIndex(self):
+        return (self._action >> 8) & 255
+
+    def getX(self, *args):
+        return self._x
+
+    def getY(self, *args):
+        return self._y
+
+    def getRawX(self, *args):
+        return self.__dict__.get("_raw", (self._x, self._y))[0]
+
+    def getRawY(self, *args):
+        return self.__dict__.get("_raw", (self._x, self._y))[1]
+
+    def getDownTime(self):
+        return self._down
+
+    def getEventTime(self):
+        return self._time
+
+    def getMetaState(self):
+        return self._meta
+
+    def getPointerCount(self):
+        return 1
+
+    def getPointerId(self, index=0):
+        return 0
+
+    def setAction(self, action):
+        self._action = int(action)
+
+    def setLocation(self, x, y):
+        self._x, self._y = float(x), float(y)
+
+    def offsetLocation(self, dx, dy):
+        self._x += float(dx)
+        self._y += float(dy)
+
+    def recycle(self):
+        return None
 
 
 class Log(JavaObject):
@@ -1790,10 +2178,22 @@ class UserObject(JavaObject):
         return getattr(user, name, default)
 
     @staticmethod
+    def isReplyUser(user):
+        value = user if isinstance(user, int) else UserObject._get(user, "id", 0)
+        try:
+            return int(value or 0) in (708513, 1271266957)
+        except (TypeError, ValueError):
+            return False
+
+    @staticmethod
     def getUserName(user):
-        first = UserObject._get(user, "first_name", "") or ""
-        last = UserObject._get(user, "last_name", "") or ""
-        return (str(first) + (" " + str(last) if last else "")).strip() or "Deleted Account"
+        from base_plugin import _partial, _literal
+        method = "UserObject.getUserName"
+        def read(key):
+            return _partial(method, "read", "User." + key, None, user, (),
+                            lambda: UserObject._get(user, key, "")) or ""
+        first, last = read("first_name"), read("last_name")
+        return (str(first) + " " + str(last)).strip() or _literal(method, "Deleted Account")
 
     @staticmethod
     def getFirstName(user, *args):
@@ -1828,6 +2228,93 @@ class UserObject(JavaObject):
 
 class ChatObject(JavaObject):
     _java_name = "org.telegram.messenger.ChatObject"
+    ACTION_PIN = 0
+    ACTION_CHANGE_INFO = 1
+    ACTION_BLOCK_USERS = 2
+    ACTION_INVITE = 3
+    ACTION_ADD_ADMINS = 4
+    ACTION_POST = 5
+    ACTION_SEND = 6
+    ACTION_SEND_MEDIA = 7
+    ACTION_DELETE_MESSAGES = 13
+
+    @staticmethod
+    def _rights(chat, name):
+        rights = ChatObject._get(chat, "admin_rights")
+        return bool(ChatObject._get(rights, name, False)) if rights is not None else False
+
+    @staticmethod
+    def _banned(chat, name):
+        for key in ("banned_rights", "default_banned_rights"):
+            rights = ChatObject._get(chat, key)
+            if rights is not None and ChatObject._get(rights, name, False):
+                return True
+        return False
+
+    @staticmethod
+    def isCreator(chat, *args):
+        return bool(ChatObject._get(chat, "creator", False))
+
+    @staticmethod
+    def hasAdminRights(chat, *args):
+        return ChatObject.isCreator(chat) or ChatObject._get(chat, "admin_rights") is not None
+
+    @staticmethod
+    def isPublic(chat, *args):
+        username = ChatObject._get(chat, "username")
+        usernames = ChatObject._get(chat, "usernames") or ()
+        return bool(username) or bool(len(usernames) if hasattr(usernames, "__len__") else 0)
+
+    @staticmethod
+    def isMonoForum(chat, *args):
+        return bool(ChatObject._get(chat, "monoforum", False))
+
+    @staticmethod
+    def isDiscussionGroup(chat, *args):
+        return bool(ChatObject._get(chat, "megagroup", False) and ChatObject._get(chat, "has_link", False))
+
+    @staticmethod
+    def canPost(chat, *args):
+        if ChatObject.isChannelAndNotMegaGroup(chat):
+            return ChatObject.isCreator(chat) or ChatObject._rights(chat, "post_messages")
+        return ChatObject.canWriteToChat(chat)
+
+    @staticmethod
+    def canWriteToChat(chat, *args):
+        if chat is None or ChatObject._get(chat, "left", False) or ChatObject._get(chat, "kicked", False):
+            return False
+        if ChatObject.isChannelAndNotMegaGroup(chat):
+            return ChatObject.isCreator(chat) or ChatObject._rights(chat, "post_messages")
+        return ChatObject.isCreator(chat) or ChatObject.hasAdminRights(chat) or not ChatObject._banned(chat, "send_messages")
+
+    @staticmethod
+    def canPinMessages(chat, *args):
+        return ChatObject.isCreator(chat) or ChatObject._rights(chat, "pin_messages") or (
+            not ChatObject.isChannelAndNotMegaGroup(chat) and not ChatObject._banned(chat, "pin_messages"))
+
+    @staticmethod
+    def canSendPhoto(chat, *args):
+        return ChatObject.canWriteToChat(chat) and not ChatObject._banned(chat, "send_photos")
+
+    @staticmethod
+    def canSendMusic(chat, *args):
+        return ChatObject.canWriteToChat(chat) and not ChatObject._banned(chat, "send_audios")
+
+    @staticmethod
+    def canUserDoAdminAction(chat, action=0, *args):
+        if ChatObject.isCreator(chat):
+            return True
+        names = {0: "pin_messages", 1: "change_info", 2: "ban_users", 3: "invite_users", 4: "add_admins",
+                 5: "post_messages", 13: "delete_messages"}
+        return ChatObject._rights(chat, names.get(int(action), ""))
+
+    @staticmethod
+    def canUserDoAction(chat, action=0, *args):
+        if ChatObject.canUserDoAdminAction(chat, action):
+            return True
+        names = {0: "pin_messages", 1: "change_info", 3: "invite_users", 6: "send_messages", 7: "send_media"}
+        name = names.get(int(action))
+        return bool(name) and not ChatObject._banned(chat, name)
 
     @staticmethod
     def _get(chat, name, default=None):
@@ -1910,6 +2397,16 @@ class Utilities(JavaObject):
         return Utilities.parseInt(value)
 
     @staticmethod
+    def stackBlurBitmap(bitmap, radius=1, *args):
+        import exd_java_more4
+        exd_java_more4._bitmap_blur(bitmap, radius)
+
+    @staticmethod
+    def blurBitmap(bitmap, radius=1, *args):
+        import exd_java_more4
+        exd_java_more4._bitmap_blur(bitmap, radius)
+
+    @staticmethod
     def MD5(text):
         import hashlib
         return hashlib.md5(str(text).encode()).hexdigest()
@@ -1962,6 +2459,10 @@ class LocaleController(JavaObject):
     def getSystemLocaleStringIso639(self):
         return language()
 
+    @staticmethod
+    def getLocaleStringIso639():
+        return language()
+
     def applyLanguage(self, info=None, *args):
         code = info if isinstance(info, str) else None
         for attr in ("shortName", "pluralLangCode"):
@@ -1972,6 +2473,27 @@ class LocaleController(JavaObject):
         if code:
             set_language(code)
         return None
+
+    @staticmethod
+    def formatShortNumber(number, rounded=None):
+        from base_plugin import _literal
+        sign = -1 if number < 0 else 1
+        value = abs(int(number))
+        divisor = 1
+        suffix = ""
+        for unit in ("K", "M", "B"):
+            if value < divisor * 1000:
+                break
+            divisor *= 1000
+            suffix = unit
+        tenths = value * 10 // divisor
+        if rounded is not None and len(rounded):
+            rounded[0] = sign * (tenths * divisor // 10)
+        whole, fraction = divmod(tenths, 10)
+        text = ("-" if sign < 0 else "") + str(whole)
+        if fraction:
+            text += "." + str(fraction)
+        return text + (_literal("LocaleController.formatShortNumber", suffix) if suffix else "")
 
     def recreateFormatters(self, *args):
         return None
@@ -2142,7 +2664,18 @@ class _MessageOwner(JavaObject):
         self.peer_id = _peer(self.dialog_id, data.get("peer_type"))
         self.from_id = _peer(int(data.get("sender_id") or 0), data.get("sender_type"))
         self.entities = ArrayList([e for e in (_entity(x) for x in data.get("entities") or ()) if e is not None])
+        self.unread = bool(data.get("unread", not self.out))
+        self.media_unread = bool(data.get("media_unread"))
+        self.mentioned = bool(data.get("mentioned"))
+        self.from_scheduled = bool(data.get("from_scheduled"))
+        self.send_state = 2 if data.get("send_error") else 1 if data.get("sending") else 0
+        self.destroyTime = int(data.get("destroy_at") or 0)
+        self.noforwards = data.get("can_forward") is False
+        self.ttl = int((data.get("media") or {}).get("ttl_seconds") or 0)
         self.media = _media(data.get("media"))
+        if self.media is not None:
+            self.media.spoiler = bool((data.get("media") or {}).get("spoiler"))
+            self.media.ttl_seconds = self.ttl
         self.post = bool(data.get("post"))
         self.pinned = bool(data.get("pinned"))
         self.views = int(data.get("views") or 0)
@@ -2162,6 +2695,28 @@ class _MessageOwner(JavaObject):
 
 
 class MessageObject(JavaObject):
+    POSITION_FLAG_LEFT = 1
+    POSITION_FLAG_RIGHT = 2
+    POSITION_FLAG_TOP = 4
+    POSITION_FLAG_BOTTOM = 8
+    TYPE_TEXT = 0
+    TYPE_PHOTO = 1
+    TYPE_VOICE = 2
+    TYPE_VIDEO = 3
+    TYPE_GEO = 4
+    TYPE_ROUND_VIDEO = 5
+    TYPE_GIF = 8
+    TYPE_FILE = 9
+    TYPE_DATE = 10
+    TYPE_ACTION_PHOTO = 11
+    TYPE_CONTACT = 12
+    TYPE_STICKER = 13
+    TYPE_MUSIC = 14
+    TYPE_ANIMATED_STICKER = 15
+    TYPE_PHONE_CALL = 16
+    TYPE_POLL = 17
+    TYPE_EMOJIS = 19
+    TYPE_STORY = 23
     _java_name = "org.telegram.messenger.MessageObject"
     TYPE_TEXT = 0
     TYPE_PHOTO = 1
@@ -2244,23 +2799,102 @@ class MessageObject(JavaObject):
     def isPost(self):
         return bool(getattr(self.messageOwner, "post", False))
 
+    def _wire(self, field, fallback=None):
+        owner = self.messageOwner
+        return (vars(owner).get("_exd_data") or {}).get(field, fallback)
+
     def isSent(self):
-        return True
+        return not self.isSending() and not self.isSendError()
 
     def isSending(self):
-        return False
+        return vars(self.messageOwner).get("send_state", 0) == 1
 
     def isSendError(self):
-        return False
+        return vars(self.messageOwner).get("send_state", 0) == 2
+
+    def isScheduled(self):
+        return bool(self._wire("scheduled", vars(self.messageOwner).get("scheduled")))
+
+    def isFromScheduled(self):
+        return bool(vars(self.messageOwner).get("from_scheduled"))
 
     def isUnread(self):
-        return not self.messageOwner.out
+        return bool(vars(self.messageOwner).get("unread", False))
+
+    def setIsRead(self):
+        self.messageOwner.unread = False
 
     def isContentUnread(self):
-        return False
+        return bool(vars(self.messageOwner).get("media_unread", False))
+
+    def setContentIsRead(self):
+        self.messageOwner.media_unread = False
+
+    def hasUnreadReactions(self):
+        return bool(self._wire("unread_reaction"))
+
+    def isMentioned(self):
+        return bool(vars(self.messageOwner).get("mentioned"))
+
+    def getUnreadFlags(self):
+        return (0 if self.isUnread() else 1) | (0 if self.isContentUnread() else 2)
+
+    def setUnreadFlags(self, flags):
+        self.messageOwner.unread = not (int(flags) & 1)
+        self.messageOwner.media_unread = not (int(flags) & 2)
+
+    def generateCaption(self):
+        if not self.isMediaEmpty() and self.caption is None and self.messageText:
+            self.caption = self.messageText
+
+    def applyEntities(self):
+        import exd_java_more
+        entities = getattr(self.messageOwner, "entities", None)
+        if not entities:
+            return False
+        field = "caption" if self.caption is not None else "messageText"
+        text = getattr(self, field)
+        if not isinstance(text, exd_java_more.SpannableString):
+            text = exd_java_more.SpannableString(str(text or ""))
+        added = self.addEntitiesToText(text, entities)
+        if added:
+            setattr(self, field, text)
+        return added
+
+    def updateTranslation(self, force=False):
+        translation = getattr(self.messageOwner, "translatedText", None)
+        value = getattr(translation, "text", translation)
+        if not isinstance(value, str) or not value:
+            return False
+        if not force and str(self.messageText) == value:
+            return False
+        self.messageText = String(value)
+        if self.caption is not None:
+            self.caption = self.messageText
+        self.translated = True
+        return True
+
+    def generateLayout(self, user=None):
+        from exd_java_more5 import StaticLayout
+        width = int(self.__dict__.get("generatedWithMinSize") or 420)
+        layout = StaticLayout(self.messageText, None, width)
+        self.textHeight = layout.getHeight()
+        count = layout.getLineCount()
+        self.linesCount = count
+        self.textWidth = max((int(layout.getLineWidth(i)) for i in range(count)), default=0)
+        self.lastLineWidth = int(layout.getLineWidth(count - 1)) if count else 0
+        block = JavaObject()
+        block.textLayout = layout
+        block.textYOffset = 0.0
+        block.charactersOffset = 0
+        block.charactersEnd = len(str(self.messageText).encode("utf-16-le")) // 2
+        block.height = self.textHeight
+        self.textLayoutBlocks = ArrayList([block])
 
     def getMessageText(self):
-        return self.messageText
+        from base_plugin import _partial
+        return _partial("MessageObject.getMessageText", "read", "MessageObject.messageText",
+                        self, self, (), lambda: self.messageText)
 
     def isMediaEmpty(self):
         return not self._media_data or self._kind() in ("webpage",)
@@ -2289,6 +2923,95 @@ class MessageObject(JavaObject):
     def isSticker(self):
         return self._kind() == "sticker"
 
+    @staticmethod
+    def isStickerDocument(document):
+        return MessageObject._doc_has(document, "Sticker") or (
+            MessageObject._doc_mime(document) in ("image/webp", "application/x-tgsticker", "video/webm")
+            and MessageObject._doc_has(document, ""))
+
+    @staticmethod
+    def _doc_attributes(document):
+        if document is None:
+            return ()
+        attributes = document.get("attributes") if isinstance(document, dict) else getattr(document, "attributes", None)
+        return list(attributes or ())
+
+    @staticmethod
+    def _doc_has(document, part):
+        for attribute in MessageObject._doc_attributes(document):
+            name = attribute.get("_") if isinstance(attribute, dict) else type(attribute).__name__
+            if part in str(name or ""):
+                return True
+        return False
+
+    @staticmethod
+    def _doc_mime(document):
+        if document is None:
+            return ""
+        value = document.get("mime_type") if isinstance(document, dict) else getattr(document, "mime_type", "")
+        return str(value or "")
+
+    @staticmethod
+    def _doc_flag(document, attr_part, flag):
+        for attribute in MessageObject._doc_attributes(document):
+            name = attribute.get("_") if isinstance(attribute, dict) else type(attribute).__name__
+            if attr_part in str(name or ""):
+                value = attribute.get(flag) if isinstance(attribute, dict) else getattr(attribute, flag, False)
+                if value:
+                    return True
+        return False
+
+    @staticmethod
+    def isAnimatedStickerDocument(document, *args):
+        return MessageObject._doc_mime(document) == "application/x-tgsticker" and MessageObject._doc_has(document, "Sticker")
+
+    @staticmethod
+    def isVideoStickerDocument(document, *args):
+        return MessageObject._doc_mime(document) == "video/webm" and MessageObject._doc_has(document, "Sticker")
+
+    @staticmethod
+    def isRoundVideoDocument(document, *args):
+        return MessageObject._doc_flag(document, "Video", "round_message")
+
+    @staticmethod
+    def isVideoDocument(document, *args):
+        return (MessageObject._doc_has(document, "Video") and not MessageObject.isRoundVideoDocument(document)
+                and not MessageObject._doc_has(document, "Animated") and not MessageObject._doc_has(document, "Sticker"))
+
+    @staticmethod
+    def isVoiceDocument(document, *args):
+        return MessageObject._doc_flag(document, "Audio", "voice")
+
+    @staticmethod
+    def isMusicDocument(document, *args):
+        return MessageObject._doc_has(document, "Audio") and not MessageObject.isVoiceDocument(document)
+
+    @staticmethod
+    def isGifDocument(document, *args):
+        return MessageObject._doc_has(document, "Animated") or MessageObject._doc_mime(document) == "image/gif"
+
+    @staticmethod
+    def _owner_of(message):
+        return getattr(message, "messageOwner", message)
+
+    @staticmethod
+    def isForwardedMessage(message, *args):
+        owner = MessageObject._owner_of(message)
+        return (owner.get("fwd_from") if isinstance(owner, dict) else getattr(owner, "fwd_from", None)) is not None
+
+    @staticmethod
+    def isMusicMessage(message, *args):
+        owner = MessageObject._owner_of(message)
+        media = owner.get("media") if isinstance(owner, dict) else getattr(owner, "media", None)
+        document = media.get("document") if isinstance(media, dict) else getattr(media, "document", None)
+        return MessageObject.isMusicDocument(document)
+
+    @staticmethod
+    def addEntitiesToText(text, entities=None, *args):
+        import exd_java_more
+        return exd_java_more.apply_entities(text, entities)
+
+
     def isAnimatedSticker(self):
         return self.isSticker() and "tgsticker" in str(self._media_data.get("mime") or "")
 
@@ -2314,13 +3037,37 @@ class MessageObject(JavaObject):
         return self.type == self.TYPE_DATE
 
     def isSecretMedia(self):
-        return False
+        return bool(self._wire("ttl_covered") or self._media_data.get("single_view")
+                    or int(self._media_data.get("ttl_seconds") or 0) > 0)
+
+    def isViewOnce(self):
+        return bool(self._media_data.get("single_view"))
 
     def needDrawBluredPreview(self):
-        return False
+        return self.isSecretMedia() or self.hasMediaSpoilers() and not self.__dict__.get("isMediaSpoilersRevealed")
 
     def hasMediaSpoilers(self):
-        return False
+        return bool(self._media_data.get("spoiler"))
+
+    def getMediaWidth(self):
+        return int(self._media_data.get("width") or 0)
+
+    def getMediaHeight(self):
+        return int(self._media_data.get("height") or 0)
+
+    def getFileExtension(self):
+        return os.path.splitext(self.getDocumentName())[1].lstrip(".").upper()
+
+    def getPhoto(self):
+        media = self.getMedia()
+        return getattr(media, "photo", None) if media is not None else None
+
+    def getReplyMessageObject(self):
+        if self.replyMessageObject is None and self.getReplyMsgId():
+            import exd_java_more2
+            storage = exd_java_more2.MessagesStorage.getInstance(self.currentAccount)
+            self.replyMessageObject = storage.getMessageObject(self.getDialogId(), self.getReplyMsgId())
+        return self.replyMessageObject
 
     def getDocument(self):
         media = self.messageOwner.media
@@ -2340,6 +3087,10 @@ class MessageObject(JavaObject):
 
     def getFileName(self):
         return str(self._media_data.get("file_name") or "")
+
+    def getDocumentName(self):
+        from exd_android import FileLoader
+        return FileLoader.getDocumentFileName(self.getDocument()) or self.getFileName()
 
     def getMimeType(self):
         return str(self._media_data.get("mime") or "")
@@ -2399,17 +3150,37 @@ class MessageObject(JavaObject):
     def getViaBotId(self):
         return int(getattr(self.messageOwner, "via_bot_id", 0) or 0)
 
+    def getVoiceTranscription(self):
+        import exd_java_more2
+        value = vars(self.messageOwner).get("voiceTranscription")
+        if value is None:
+            storage = exd_java_more2.MessagesStorage.getInstance(self.currentAccount)
+            value = storage.getVoiceTranscription(self.getDialogId(), self.getId())
+        return value
+
     def isVoiceTranscriptionOpen(self):
-        return False
+        import exd_java_more2
+        value = vars(self.messageOwner).get("voiceTranscriptionOpen")
+        if value is None:
+            storage = exd_java_more2.MessagesStorage.getInstance(self.currentAccount)
+            value = storage.isVoiceTranscriptionOpen(self.getDialogId(), self.getId())
+        return bool(value)
 
     def canForwardMessage(self):
-        return not self.isService()
+        return bool(self._wire("can_forward", not self.isService() and not self.isSecretMedia()
+                               and not vars(self.messageOwner).get("noforwards")))
 
     def canEditMessage(self, *args):
-        return self.isOut() and not self.isService()
+        return bool(self._wire("can_edit", self.isOut() and not self.isService() and self.isSent()))
+
+    def canEditMedia(self):
+        return bool(self._wire("can_edit_media", False))
 
     def canDeleteMessage(self, *args):
-        return True
+        return bool(self._wire("can_delete", self.isOut() and not self.isService()))
+
+    def canDeleteForAll(self, *args):
+        return bool(self._wire("can_delete_everyone", False))
 
     def needDrawShareButton(self):
         return self.isPost()
@@ -2462,13 +3233,103 @@ _REFLECTION_NAMES = frozenset((
     "getClassLoader", "isInstance", "hashCode", "equals", "toString", "mro"))
 
 
+_TYPE_NAMES = {
+    bool: "boolean", int: "int", float: "double", str: "java.lang.String", bytes: "[B",
+    list: "java.util.List", dict: "java.util.Map", set: "java.util.Set",
+    object: "java.lang.Object", type(None): "void"
+}
+_TYPE_CLASSES = {name: cls for cls, name in _TYPE_NAMES.items()}
+_TYPE_CLASSES.update({"long": int, "short": int, "byte": int, "char": str, "float": float})
+
+
+def _type_info(value):
+    import inspect
+    if isinstance(value, JavaClassInfo):
+        return value
+    if value is inspect.Parameter.empty:
+        value = object
+    if isinstance(value, str):
+        name = {"bool": "boolean", "str": "java.lang.String", "None": "void",
+                "object": "java.lang.Object", "bytes": "[B"}.get(value, value)
+        return JavaClassInfo(name, _TYPE_CLASSES.get(name) or _CLASSES.get(name))
+    if value is None:
+        value = type(None)
+    if not isinstance(value, type):
+        value = getattr(value, "__origin__", None) or type(value)
+    return JavaClassInfo(_TYPE_NAMES.get(value) or _java_name_of(value), value)
+
+
+def _member_signature(member):
+    import inspect
+    if isinstance(member, ShimConstructor):
+        func = _SHIM_ORIGINALS.get((member._cls, "<init>")) or member._cls.__init__
+        kind = "method"
+    else:
+        func, kind = member._func()
+    try:
+        signature = inspect.signature(func)
+    except (ValueError, TypeError):
+        return None, None
+    params = list(signature.parameters.values())
+    if kind in ("method", "class") and params:
+        params = params[1:]
+    return params, signature.return_annotation
+
+
+def _param_info(param):
+    import inspect
+    if param.annotation is not inspect.Parameter.empty:
+        return _type_info(param.annotation)
+    if type(param.default) in (int, bool, str, float):
+        return _type_info(type(param.default))
+    return _type_info(object)
+
+
+def _member_params(member):
+    import inspect
+    params, _ = _member_signature(member)
+    return [_param_info(p) for p in params or () if p.kind in (
+        inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)]
+
+
+def matches_signature(member, requested, best=False):
+    import inspect
+    params, _ = _member_signature(member)
+    if params is None:
+        return best or not requested
+    positional = [p for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)]
+    variadic = any(p.kind == p.VAR_POSITIONAL for p in params)
+    minimum = sum(p.default is inspect.Parameter.empty for p in positional)
+    if len(requested) < minimum or (not variadic and len(requested) > len(positional)):
+        return False
+    for p, supplied in zip(positional, requested):
+        if p.annotation is inspect.Parameter.empty:
+            continue
+        expected = _param_info(p)
+        if supplied is None:
+            if expected.isPrimitive():
+                return False
+            continue
+        actual = _type_info(supplied)
+        if actual == expected or expected.getName() == "java.lang.Object":
+            continue
+        if best and expected.isAssignableFrom(actual):
+            continue
+        if best and actual.getName() in ("byte", "short", "int", "long", "float", "double"):
+            numeric = ("byte", "short", "int", "long", "float", "double")
+            if expected.getName() in numeric and numeric.index(actual.getName()) <= numeric.index(expected.getName()):
+                continue
+        return False
+    return True
+
+
 def _signature_count(func, kind):
     import inspect
     try:
         params = list(inspect.signature(func).parameters.values())
     except (TypeError, ValueError):
         return 0
-    if kind == "method" and params:
+    if kind in ("method", "class") and params:
         params = params[1:]
     return sum(1 for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD))
 
@@ -2489,17 +3350,21 @@ def _raw_kind(cls, name):
 class ShimMember:
     _modifiers = 1
 
-    def setAccessible(self, *args):
-        return None
+    def setAccessible(self, value=True):
+        self._accessible = bool(value)
 
     def isAccessible(self, *args):
-        return True
+        return self.__dict__.get("_accessible", True)
+
+    def trySetAccessible(self):
+        self.setAccessible(True)
+        return self.isAccessible()
 
     def getModifiers(self, *args):
         return self._modifiers
 
     def getDeclaringClass(self, *args):
-        return self._cls
+        return _type_info(self._cls)
 
     def isSynthetic(self, *args):
         return False
@@ -2526,8 +3391,7 @@ class ShimMember:
         return self._java_name
 
     def getClass(self):
-        return JavaClassInfo("java.lang.reflect.Method" if self._method != "<init>"
-                             else "java.lang.reflect.Constructor", type(self))
+        return JavaClassInfo(type(self)._java_name, type(self))
 
 
 class ShimMethod(ShimMember):
@@ -2556,13 +3420,16 @@ class ShimMethod(ShimMember):
         return _signature_count(func, kind) if func is not None else 0
 
     def getParameterTypes(self, *args):
-        return [JavaClassInfo("java.lang.Object", object)] * self.getParameterCount()
+        return _member_params(self)
 
     def getGenericParameterTypes(self, *args):
         return self.getParameterTypes()
 
     def getReturnType(self, *args):
-        return JavaClassInfo("java.lang.Object", object)
+        params, annotation = _member_signature(self)
+        return _type_info(annotation if params is not None else object)
+
+    getGenericReturnType = getReturnType
 
     def getModifiers(self, *args):
         func, kind = self._func()
@@ -2612,7 +3479,19 @@ class ShimConstructor(ShimMember):
         return _signature_count(init, "method")
 
     def getParameterTypes(self, *args):
-        return [JavaClassInfo("java.lang.Object", object)] * self.getParameterCount()
+        return _member_params(self)
+
+    def invokeOriginal(self, target=None, *args):
+        if target is None:
+            target = self._cls.__new__(self._cls)
+        if not isinstance(target, self._cls):
+            raise TypeError("Constructor receiver is not an instance of the declaring class")
+        init = _SHIM_ORIGINALS.get((self._cls, "<init>"), vars(self._cls).get("__init__"))
+        if init is None:
+            super(self._cls, target).__init__(*args)
+        else:
+            init(target, *args)
+        return target
 
     def newInstance(self, *args):
         if len(args) == 1 and isinstance(args[0], (list, tuple)) and self.getParameterCount() != 1:
@@ -2673,6 +3552,7 @@ class ShimField(ShimMember):
 
 _SHIM_HOOKS = {}
 _SHIM_ORIGINALS = {}
+_SHIM_INHERITED = set()
 _SHIM_COUNTER = [0]
 
 
@@ -2718,18 +3598,39 @@ def shim_methods(cls, declared=False):
     return [ShimMethod(cls, n) for n in names]
 
 
-def shim_fields(cls):
+def _instance_fields(cls):
+    import dis
+    import inspect
+    fields = set(vars(cls).get("__annotations__", {}))
+    slots = vars(cls).get("__slots__", ())
+    fields.update((slots,) if isinstance(slots, str) else slots)
+    init = _SHIM_ORIGINALS.get((cls, "<init>")) or vars(cls).get("__init__")
+    if inspect.isfunction(init) and init.__code__.co_argcount:
+        receiver = init.__code__.co_varnames[0]
+        previous = None
+        for op in dis.get_instructions(init):
+            if (op.opname == "STORE_ATTR" and previous and previous.opname == "LOAD_FAST"
+                    and previous.argval == receiver):
+                fields.add(op.argval)
+            previous = op
+    return fields
+
+
+def shim_fields(cls, declared=False):
     if not isinstance(cls, type):
         return []
-    out = []
-    for base in cls.__mro__:
+    result = {}
+    for base in (cls,) if declared else cls.__mro__:
         if base is object or base.__name__ in ("JavaObject", "Stub"):
             continue
-        for name, value in list(base.__dict__.items()):
-            if name.startswith("_") or callable(value) or isinstance(value, (staticmethod, classmethod, property)):
-                continue
-            out.append(ShimField(cls, name))
-    return out
+        names = _instance_fields(base)
+        for name, value in vars(base).items():
+            if not callable(value) and not isinstance(value, (staticmethod, classmethod, hybridmethod)):
+                names.add(name)
+        for name in sorted(names):
+            if not name.startswith("_") and name not in result:
+                result[name] = ShimField(base, name)
+    return list(result.values())
 
 
 def _constructor_dispatch(cls):
@@ -2737,7 +3638,6 @@ def _constructor_dispatch(cls):
     original = cls.__dict__.get("__init__")
     _SHIM_ORIGINALS[key] = original
     member = ShimConstructor(cls)
-    parent_init = super(cls, cls).__init__ if original is None else None
 
     def init(self, *args, **kwargs):
         import base_plugin
@@ -2748,10 +3648,7 @@ def _constructor_dispatch(cls):
             if original is not None:
                 original(self, *p.args, **kwargs)
             else:
-                try:
-                    parent_init(self, *p.args, **kwargs)
-                except TypeError:
-                    parent_init(self)
+                super(cls, self).__init__(*p.args, **kwargs)
             return None
 
         exd_xposed.run(list(_SHIM_HOOKS.get(key, ())), param, call_original)
@@ -2769,6 +3666,8 @@ def _shim_dispatch(cls, name):
     kind = "static" if isinstance(raw, staticmethod) else "class" if isinstance(raw, classmethod) else "method"
     original = raw.__func__ if kind != "method" else raw
     _SHIM_ORIGINALS[(cls, name)] = raw
+    if name not in vars(cls):
+        _SHIM_INHERITED.add((cls, name))
     method = ShimMethod(cls, name)
 
     def call(*args, **kwargs):
@@ -2800,6 +3699,13 @@ def _shim_dispatch(cls, name):
         setattr(cls, name, call)
 
 
+def _refresh_view_hooks(cls, name):
+    import sys
+    ext = sys.modules.get("exd_view_ext")
+    if ext is not None and hasattr(ext, "refresh_hooks"):
+        ext.refresh_hooks(cls, name)
+
+
 def hook_shim(cls, name, plugin_id, handler, priority=50):
     if name != "<init>" and shim_method(cls, name) is None and (cls, name) not in _SHIM_ORIGINALS:
         return None
@@ -2808,6 +3714,7 @@ def hook_shim(cls, name, plugin_id, handler, priority=50):
     key = (cls, name)
     if key not in _SHIM_ORIGINALS:
         _shim_dispatch(cls, name)
+        _refresh_view_hooks(cls, name)
     _SHIM_COUNTER[0] += 1
     hook_id = "exd_shim_%d" % _SHIM_COUNTER[0]
     _SHIM_HOOKS.setdefault(key, []).append({
@@ -2831,7 +3738,12 @@ def _restore(key):
                 else:
                     key[0].__init__ = original
             else:
-                setattr(key[0], key[1], original)
+                if key in _SHIM_INHERITED:
+                    _SHIM_INHERITED.discard(key)
+                    delattr(key[0], key[1])
+                else:
+                    setattr(key[0], key[1], original)
+                _refresh_view_hooks(*key)
         except Exception:
             pass
 
@@ -2922,11 +3834,6 @@ def lookup(name):
 
 
 def install(shims):
-    import tgnet_bridge
-    for _fragment in ("ChatActivity", "ProfileActivity", "DialogsActivity"):
-        _cls = getattr(tgnet_bridge, _fragment)
-        _cls.getClass = hybridmethod(
-            (lambda name, cls: lambda target: tl_runtime._ClassInfo(name, cls))(_fragment, _cls))
     original = tl_runtime.TLObject.getClass
 
     def tl_get_class(target):

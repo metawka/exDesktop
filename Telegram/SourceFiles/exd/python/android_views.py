@@ -297,12 +297,46 @@ class Drawable:
 class LayerDrawable:
     def __init__(self, layers=None):
         self.layers = list(layers or [])
+        self._insets = {}
 
     def setLayerInset(self, index, left, top, right, bottom):
+        self._insets[int(index)] = (int(left), int(top), int(right), int(bottom))
         return self
 
+    def getNumberOfLayers(self):
+        return len(self.layers)
+
+    def getDrawable(self, index):
+        return self.layers[index]
+
+    @staticmethod
+    def _layer_color(data):
+        colors = data.get("gradient") or []
+        if colors:
+            parts = [int(c) & 0xFFFFFFFF for c in colors]
+            channel = lambda shift: sum((c >> shift) & 0xFF for c in parts) // len(parts)
+            value = (channel(24) << 24) | (channel(16) << 16) | (channel(8) << 8) | channel(0)
+            return value - (1 << 32) if value >= (1 << 31) else value
+        return data.get("color")
+
     def _data(self):
-        base = self.layers[0]._data() if self.layers else {"kind": "flat", "color": 0}
+        if not self.layers:
+            return {"kind": "flat", "color": 0}
+        datas = [layer._data() if hasattr(layer, "_data") else {} for layer in self.layers]
+        top = len(datas) - 1
+        base = dict(datas[top])
+        inset = self._insets.get(top, (0, 0, 0, 0))
+        border = max(inset) if inset else 0
+        if top > 0 and border > 0 and "stroke" not in base:
+            under = datas[top - 1]
+            color = self._layer_color(under)
+            if color is not None:
+                base["stroke"] = [border, color]
+            for key in ("radius", "radii"):
+                if key in under and key not in base:
+                    base[key] = under[key]
+            if "radius" in under and "radius" in base:
+                base["radius"] = under["radius"]
         return base
 
 
@@ -330,6 +364,12 @@ class RectF:
 
 class Paint(metaclass=_compat.LenientMeta):
     ANTI_ALIAS_FLAG = 1
+    FILTER_BITMAP_FLAG = 2
+    DITHER_FLAG = 4
+    UNDERLINE_TEXT_FLAG = 8
+    STRIKE_THRU_TEXT_FLAG = 16
+    FAKE_BOLD_TEXT_FLAG = 32
+    SUBPIXEL_TEXT_FLAG = 128
 
     def __getattr__(self, item):
         if item.startswith("__"):
@@ -345,6 +385,30 @@ class Paint(metaclass=_compat.LenientMeta):
         LEFT = 0
         CENTER = 1
         RIGHT = 2
+
+    class Cap:
+        BUTT = 0
+        ROUND = 1
+        SQUARE = 2
+
+    class Join:
+        MITER = 0
+        ROUND = 1
+        BEVEL = 2
+
+    def setStrokeCap(self, cap):
+        self.stroke_cap = cap
+        return self
+
+    def getStrokeCap(self):
+        return getattr(self, "stroke_cap", Paint.Cap.BUTT)
+
+    def setStrokeJoin(self, join):
+        self.stroke_join = join
+        return self
+
+    def getStrokeJoin(self):
+        return getattr(self, "stroke_join", Paint.Join.MITER)
 
     def __init__(self, flags=0):
         self.style = Paint.Style.FILL
@@ -480,7 +544,7 @@ class Canvas:
 
 class _UiClassMeta(type):
     def __getattr__(cls, item):
-        if item.startswith("__"):
+        if item.startswith("_"):
             raise AttributeError(item)
         created = _compat.LenientMeta(item, (), {})
         setattr(cls, item, created)
@@ -750,9 +814,56 @@ class ViewPropertyAnimator:
 
 
 class View(metaclass=_UiClassMeta):
+    FOCUS_BACKWARD = 1
+    FOCUS_FORWARD = 2
+    FOCUS_LEFT = 17
+    FOCUS_UP = 33
+    FOCUS_RIGHT = 66
+    FOCUS_DOWN = 130
+    SCROLLBARS_INSIDE_OVERLAY = 0
+    SCROLLBARS_INSIDE_INSET = 0x01000000
+    SCROLLBARS_OUTSIDE_OVERLAY = 0x02000000
+    SCROLLBARS_OUTSIDE_INSET = 0x03000000
+    SYSTEM_UI_FLAG_VISIBLE = 0
+    SYSTEM_UI_FLAG_LOW_PROFILE = 1
+    SYSTEM_UI_FLAG_HIDE_NAVIGATION = 2
+    SYSTEM_UI_FLAG_FULLSCREEN = 4
+    SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR = 16
+    SYSTEM_UI_FLAG_LAYOUT_STABLE = 256
+    SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION = 512
+    SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN = 1024
+    SYSTEM_UI_FLAG_IMMERSIVE = 2048
+    SYSTEM_UI_FLAG_IMMERSIVE_STICKY = 4096
+    SYSTEM_UI_FLAG_LIGHT_STATUS_BAR = 8192
+    ALPHA = "alpha"
+    TRANSLATION_X = "translationX"
+    TRANSLATION_Y = "translationY"
+    TRANSLATION_Z = "translationZ"
+    SCALE_X = "scaleX"
+    SCALE_Y = "scaleY"
+    ROTATION = "rotation"
+    ROTATION_X = "rotationX"
+    ROTATION_Y = "rotationY"
+    X = "x"
+    Y = "y"
     VISIBLE = 0
     INVISIBLE = 4
     GONE = 8
+    OVER_SCROLL_ALWAYS = 0
+    OVER_SCROLL_IF_CONTENT_SCROLLS = 1
+    OVER_SCROLL_NEVER = 2
+    IMPORTANT_FOR_ACCESSIBILITY_AUTO = 0
+    IMPORTANT_FOR_ACCESSIBILITY_YES = 1
+    IMPORTANT_FOR_ACCESSIBILITY_NO = 2
+    IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS = 4
+    LAYER_TYPE_NONE = 0
+    LAYER_TYPE_SOFTWARE = 1
+    LAYER_TYPE_HARDWARE = 2
+    TEXT_ALIGNMENT_CENTER = 4
+    TEXT_ALIGNMENT_VIEW_START = 5
+    TEXT_ALIGNMENT_VIEW_END = 6
+    LAYOUT_DIRECTION_LTR = 0
+    LAYOUT_DIRECTION_RTL = 1
 
     def __getattr__(self, item):
         if item.startswith("__") or item.startswith("_"):
@@ -763,8 +874,9 @@ class View(metaclass=_UiClassMeta):
         def onClick(self, view):
             pass
 
-    def __init__(self, context=None):
+    def __init__(self, context=None, attrs=None, defStyleAttr=0, defStyleRes=0):
         self._id = _nid()
+        self._context = context
         try:
             import extera_host
             _owners[self._id] = extera_host.owner_now()
@@ -805,6 +917,13 @@ class View(metaclass=_UiClassMeta):
 
     def setAlpha(self, alpha):
         self._apply({"op": "alpha", "value": float(alpha)})
+
+    def setRenderEffect(self, effect=None):
+        self._render_effect = effect
+        self._apply({"op": "blur", "value": float(getattr(effect, "radius", 0.0) or 0.0)})
+
+    def getRenderEffect(self):
+        return getattr(self, "_render_effect", None)
 
     def setTranslationX(self, value):
         self._apply({"op": "translation_x", "value": float(value)})
@@ -892,16 +1011,29 @@ class View(metaclass=_UiClassMeta):
         return getattr(self, "_tag", None)
 
     def getId(self):
-        return self._id
+        return self.__dict__.get("_android_id", self._id)
 
     def setId(self, view_id):
-        pass
+        self._android_id = int(view_id)
+
+    def findViewById(self, view_id):
+        if view_id < 0:
+            return None
+        if self.getId() == view_id:
+            return self
+        for entry in self._children:
+            result = entry["view"].findViewById(view_id)
+            if result is not None:
+                return result
+        return None
 
     def setEnabled(self, enabled):
         self._props["enabled"] = bool(enabled)
         self._apply({"op": "enabled", "value": bool(enabled)})
 
     def getContext(self):
+        if self._context is not None:
+            return self._context
         from android_utils import get_context
         return get_context()
 
@@ -942,6 +1074,7 @@ class ViewGroup(View):
                 "parent": self._id,
                 "index": self._children.index(entry),
                 "view": _node(child, entry["params"]),
+                "params": _params(entry["params"]),
             }
             _send_update(payload)
 
@@ -1300,7 +1433,12 @@ def _show_sheet(root, style, title=""):
         _ids[0] += 1
         sheet_id = _ids[0]
     tree = _node(root)
-    payload = {"id": sheet_id, "style": style, "root": tree, "title": str(title or "")}
+    try:
+        import extera_host
+        owner = extera_host.current_plugin_id() or ""
+    except Exception:
+        owner = ""
+    payload = {"id": sheet_id, "style": style, "root": tree, "title": str(title or ""), "plugin": owner}
     _mark_live(root, sheet_id)
     native = _native("views_show_sheet")
     if native is None:
@@ -1712,17 +1850,23 @@ class AlertDialog(metaclass=_UiClassMeta):
 
 class _Theme(metaclass=_ThemeMeta):
     key_windowBackgroundWhiteBlackText = "windowFg"
-    key_windowBackgroundWhiteGrayText = "windowSubFg"
-    key_windowBackgroundWhiteValueText = "windowFg"
+    key_windowBackgroundWhiteGrayText = "windowSubTextFg"
+    key_windowBackgroundWhiteValueText = "windowActiveTextFg"
     key_windowBackgroundWhiteBlueText = "windowActiveTextFg"
     key_windowBackgroundWhiteBlueText4 = "windowActiveTextFg"
-    key_featuredStickers_addButton = "windowActiveTextFg"
-    key_chats_actionBackground = "windowActiveTextFg"
+    key_featuredStickers_addButton = "activeButtonBg"
+    key_chats_actionBackground = "activeButtonBg"
     key_windowBackgroundWhite = "windowBg"
-    key_actionBarDefault = "titleFg"
+    key_actionBarDefault = "windowBg"
 
     @staticmethod
-    def getColor(key):
+    def getColor(key, resourcesProvider=None, *args):
+        if resourcesProvider is not None and not isinstance(resourcesProvider, _compat.Stub):
+            getter = getattr(type(resourcesProvider), "getColor", None)
+            if callable(getter) and getter is not _Theme.getColor:
+                color = resourcesProvider.getColor(key)
+                if isinstance(color, int):
+                    return color
         try:
             return theme_color(key)
         except Exception:

@@ -33,7 +33,12 @@ TERMINAL = {
 }
 
 
+_STUB_DEPTH = 24
+
+
 def lenient(name, item):
+    if item == "_java_name" or item.startswith("_exd") or str(name).count(".") > _STUB_DEPTH:
+        raise AttributeError(item)
     if item in ("getName", "getCanonicalName", "getTypeName"):
         return lambda *args, **kwargs: str(name)
     if item == "getSimpleName":
@@ -203,7 +208,9 @@ class _Uri:
         return self._value
 
 
-class _Intent(Stub):
+class _Intent:
+    _java_name = "android.content.Intent"
+    ACTION_MAIN = "android.intent.action.MAIN"
     ACTION_VIEW = "android.intent.action.VIEW"
     ACTION_SEND = "android.intent.action.SEND"
     ACTION_SEND_MULTIPLE = "android.intent.action.SEND_MULTIPLE"
@@ -218,18 +225,71 @@ class _Intent(Stub):
     EXTRA_TEXT = "android.intent.extra.TEXT"
     EXTRA_STREAM = "android.intent.extra.STREAM"
     FLAG_GRANT_READ_URI_PERMISSION = 1
+    FLAG_GRANT_WRITE_URI_PERMISSION = 2
+    FLAG_GRANT_PERSISTABLE_URI_PERMISSION = 64
+    FLAG_GRANT_PREFIX_URI_PERMISSION = 128
+    FLAG_ACTIVITY_NO_ANIMATION = 0x00010000
+    FLAG_ACTIVITY_REORDER_TO_FRONT = 0x00020000
+    FLAG_ACTIVITY_RESET_TASK_IF_NEEDED = 0x00200000
+    FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS = 0x00800000
+    ACTION_MEDIA_BUTTON = "android.intent.action.MEDIA_BUTTON"
+    ACTION_MEDIA_SCANNER_SCAN_FILE = "android.intent.action.MEDIA_SCANNER_SCAN_FILE"
+    EXTRA_KEY_EVENT = "android.intent.extra.KEY_EVENT"
+
+    @staticmethod
+    def makeRestartActivityTask(component=None, *args):
+        return _Intent("restart")
     FLAG_ACTIVITY_NEW_TASK = 0x10000000
 
     def __init__(self, action=None, uri=None, *args):
-        Stub.__init__(self, "Intent")
-        object.__setattr__(self, "action", action)
-        object.__setattr__(self, "uri", uri)
+        from exd_java import Bundle
+        source = action if isinstance(action, _Intent) else None
+        self.action = source.action if source else action
+        self.uri = source.uri if source else uri
+        self._flags = source._flags if source else 0
+        self._type = source._type if source else None
+        self._categories = set(source._categories) if source else set()
+        self._extras = Bundle(source._extras) if source else Bundle()
+        self._clip = source._clip if source else None
+
+    def getClass(self):
+        import exd_java
+        return exd_java.JavaClassInfo(self._java_name, type(self))
 
     def addFlags(self, flags):
+        self._flags |= int(flags)
         return self
 
     def setFlags(self, flags):
+        self._flags = int(flags)
         return self
+
+    def getFlags(self):
+        return self._flags
+
+    def getType(self):
+        return self._type
+
+    def getDataString(self):
+        return str(self.uri) if self.uri is not None else None
+
+    def getExtras(self):
+        from exd_java import Bundle
+        return Bundle(self._extras) if self._extras else None
+
+    def hasExtra(self, key):
+        return str(key) in self._extras
+
+    def removeExtra(self, key):
+        self._extras.pop(str(key), None)
+
+    def getBooleanExtra(self, key, fallback):
+        return self._extras.getBoolean(str(key), fallback)
+
+    def getIntExtra(self, key, fallback):
+        return self._extras.getInt(str(key), fallback)
+
+    getLongExtra = getIntExtra
 
     def setData(self, uri):
         object.__setattr__(self, "uri", uri)
@@ -244,14 +304,21 @@ class _Intent(Stub):
         return self
 
     def addCategory(self, category):
+        self._categories.add(str(category))
         return self
 
+    def hasCategory(self, category):
+        return str(category) in self._categories
+
+    def removeCategory(self, category):
+        self._categories.discard(str(category))
+
+    def getCategories(self):
+        from exd_java import HashSet
+        return HashSet(self._categories) if self._categories else None
+
     def putExtra(self, key, value=None):
-        extras = self.__dict__.get("_extras")
-        if extras is None:
-            extras = {}
-            object.__setattr__(self, "_extras", extras)
-        extras[str(key)] = value
+        self._extras[str(key)] = value
         return self
 
     def getData(self):
@@ -267,7 +334,7 @@ class _Intent(Stub):
         return _ClipData(clip)
 
     def getStringExtra(self, key):
-        return (self.__dict__.get("_extras") or {}).get(str(key))
+        return self._extras.getString(str(key))
 
 
 def _plugin_files_dir(kind="files"):
@@ -308,7 +375,21 @@ class _ClipData:
         return _ClipItem(self._uris[int(index)])
 
 
-class _Context(Stub):
+class _Context:
+    _java_name = "android.content.Context"
+
+    def __init__(self, name="Context"):
+        self._name = name
+
+    def getClass(self):
+        import exd_java
+        return exd_java.JavaClassInfo(self._java_name, type(self))
+
+    def __getattr__(self, item):
+        if item.startswith("_"):
+            raise AttributeError(item)
+        return lenient(self._name, item)
+
     def getContentResolver(self, *args):
         import exd_picker
         return exd_picker.ContentResolver()
@@ -385,6 +466,39 @@ def _attach_class_getters(exd_java):
             setattr(cls, "getClass", _ClassAccessor(getattr(cls, "_java_name", None) or name))
         except Exception:
             pass
+    targets = [cls for cls in exd_java._CLASSES.values() if isinstance(cls, type)]
+    for shims in SHIMS.values():
+        for value in shims.values():
+            klass = value if isinstance(value, type) else type(value)
+            if klass.__module__ not in ("builtins",) and klass not in (Stub, Missing) and not klass.__dict__.get("_exd_stub"):
+                targets.append(klass)
+    for cls in set(targets):
+        if "_java_name" in vars(cls) and "class_" not in vars(cls):
+            name = vars(cls)["_java_name"]
+            if isinstance(name, str):
+                cls.class_ = exd_java.JavaClassInfo(name, cls)
+        try:
+            inspect.getattr_static(cls, "getClass")
+        except AttributeError:
+            try:
+                name = cls.__dict__.get("_java_name") or cls.__name__.lstrip("_")
+                setattr(cls, "getClass", _ClassAccessor(name))
+            except Exception:
+                pass
+        for method in _REFLECTION:
+            try:
+                inspect.getattr_static(cls, method)
+                continue
+            except AttributeError:
+                pass
+            try:
+                setattr(cls, method, exd_java.JavaObject.__dict__[method])
+            except Exception:
+                pass
+
+
+_REFLECTION = ("getDeclaredMethod", "getMethod", "getDeclaredField", "getField", "getDeclaredConstructor",
+               "getDeclaredConstructors", "getDeclaredMethods", "getMethods", "getDeclaredFields")
 
 
 _BROWSER_EXTERNAL = [True]
@@ -434,6 +548,32 @@ class Missing(Stub):
         return False
 
 
+class MissingMember(Missing):
+    def setAccessible(self, *args):
+        return None
+
+    def isAccessible(self, *args):
+        return True
+
+    def getName(self, *args):
+        return str(self._name).rsplit(".", 1)[-1]
+
+    def getParameterTypes(self, *args):
+        return []
+
+    def getParameterCount(self, *args):
+        return 0
+
+    def getModifiers(self, *args):
+        return 1
+
+    def getReturnType(self, *args):
+        return None
+
+    def getDeclaringClass(self, *args):
+        return Missing(str(self._name).rsplit(".", 1)[0])
+
+
 class _ApplicationLoader(metaclass=LenientMeta):
     applicationContext = _Context("applicationContext")
 
@@ -446,8 +586,18 @@ class _ApplicationLoader(metaclass=LenientMeta):
         return _plugin_files_dir("cache")
 
 
-class _LaunchActivity:
-    instance = _Context("LaunchActivity")
+class _LaunchActivity(_Context):
+    _java_name = "org.telegram.ui.LaunchActivity"
+
+    def getIntent(self):
+        import extera_host
+        return getattr(extera_host._plugin_local, "intent", None) or _Intent(_Intent.ACTION_MAIN)
+
+
+_LaunchActivity.instance = _LaunchActivity("LaunchActivity")
+
+
+_UI_PENDING = {}
 
 
 class _AndroidUtilities(Stub):
@@ -459,7 +609,20 @@ class _AndroidUtilities(Stub):
     @staticmethod
     def runOnUIThread(runnable, delay=0):
         run = getattr(runnable, "run", runnable)
-        _extera.run_on_main(run, int(delay or 0))
+        key = id(runnable)
+        token = object()
+        _UI_PENDING.setdefault(key, []).append(token)
+
+        def call():
+            tokens = _UI_PENDING.get(key)
+            if not tokens or token not in tokens:
+                return
+            tokens.remove(token)
+            if not tokens:
+                _UI_PENDING.pop(key, None)
+            run()
+
+        _extera.run_on_main(call, int(delay or 0))
 
     @staticmethod
     def dp(value):
@@ -655,6 +818,8 @@ def install():
         exd_pickers.install(SHIMS)
         import exd_misc
         exd_misc.install(SHIMS)
+        import exd_view_ext
+        exd_view_ext.install(SHIMS)
         import exd_player
         exd_player.install(SHIMS)
         import exd_profile

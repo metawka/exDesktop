@@ -26,62 +26,164 @@
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Storage.h>
 #include <winrt/Windows.Storage.Streams.h>
+#elif defined Q_OS_MAC
+#include "exd/exd_pdf_mac.h"
+#else
+#include <QtCore/QProcess>
+#include <QtCore/QStandardPaths>
 #endif
+
+#include <mutex>
 
 namespace Exd::PdfViewer {
 namespace {
 
 constexpr auto kMaxPages = 200;
 
-struct Page {
-	int index = 0;
-	QImage image;
+class Document {
+public:
+	virtual ~Document() = default;
+
+	[[nodiscard]] virtual int count() = 0;
+	[[nodiscard]] virtual QImage render(int index, int width) = 0;
+
 };
 
-#ifdef Q_OS_WIN
-void Render(
-		const QString &path,
-		int width,
-		Fn<void(int count)> counted,
-		Fn<void(Page page)> rendered) {
-	crl::async([=] {
-		base::WinRT::Try([] { winrt::init_apartment(); });
+#if defined Q_OS_WIN
+class WinDocument final : public Document {
+public:
+	explicit WinDocument(const QString &path) {
 		using namespace winrt::Windows::Data::Pdf;
 		using namespace winrt::Windows::Storage;
-		using namespace winrt::Windows::Storage::Streams;
 		const auto native = QDir::toNativeSeparators(path).toStdWString();
-		auto document = std::optional<PdfDocument>();
 		base::WinRT::Try([&] {
 			const auto file = StorageFile::GetFileFromPathAsync(
 				winrt::hstring(native)).get();
-			document = PdfDocument::LoadFromFileAsync(file).get();
+			_document = PdfDocument::LoadFromFileAsync(file).get();
 		});
-		const auto count = document
-			? std::min(int(document->PageCount()), kMaxPages)
-			: 0;
-		crl::on_main([=] { counted(count); });
-		for (auto i = 0; i != count; ++i) {
-			auto image = QImage();
-			base::WinRT::Try([&] {
-				const auto page = document->GetPage(uint32_t(i));
-				auto stream = InMemoryRandomAccessStream();
-				auto options = PdfPageRenderOptions();
-				options.DestinationWidth(uint32_t(width));
-				page.RenderToStreamAsync(stream, options).get();
-				const auto size = uint32_t(stream.Size());
-				auto reader = DataReader(stream.GetInputStreamAt(0));
-				reader.LoadAsync(size).get();
-				auto bytes = std::vector<uint8_t>(size);
-				reader.ReadBytes(bytes);
-				image = QImage::fromData(
-					reinterpret_cast<const uchar*>(bytes.data()),
-					int(bytes.size()));
-			});
-			crl::on_main([=] { rendered({ i, image }); });
+	}
+
+	int count() override {
+		return _document ? int(_document->PageCount()) : 0;
+	}
+
+	QImage render(int index, int width) override {
+		using namespace winrt::Windows::Data::Pdf;
+		using namespace winrt::Windows::Storage::Streams;
+		auto image = QImage();
+		if (!_document) {
+			return image;
 		}
-	});
+		base::WinRT::Try([] { winrt::init_apartment(); });
+		base::WinRT::Try([&] {
+			const auto page = _document->GetPage(uint32_t(index));
+			auto stream = InMemoryRandomAccessStream();
+			auto options = PdfPageRenderOptions();
+			options.DestinationWidth(uint32_t(width));
+			page.RenderToStreamAsync(stream, options).get();
+			const auto size = uint32_t(stream.Size());
+			auto reader = DataReader(stream.GetInputStreamAt(0));
+			reader.LoadAsync(size).get();
+			auto bytes = std::vector<uint8_t>(size);
+			reader.ReadBytes(bytes);
+			image = QImage::fromData(
+				reinterpret_cast<const uchar*>(bytes.data()),
+				int(bytes.size()));
+		});
+		return image;
+	}
+
+private:
+	std::optional<winrt::Windows::Data::Pdf::PdfDocument> _document;
+
+};
+#elif defined Q_OS_MAC
+class AppleDocument final : public Document {
+public:
+	explicit AppleDocument(const QString &path) : _pdf(path) {
+	}
+
+	int count() override {
+		return _pdf.count();
+	}
+
+	QImage render(int index, int width) override {
+		return _pdf.render(index, width);
+	}
+
+private:
+	MacPdf _pdf;
+
+};
+#else
+[[nodiscard]] QString Tool(const QString &name) {
+	return QStandardPaths::findExecutable(name);
 }
+
+class PopplerDocument final : public Document {
+public:
+	explicit PopplerDocument(const QString &path) : _path(path) {
+	}
+
+	int count() override {
+		auto process = QProcess();
+		process.start(Tool(u"pdfinfo"_q), { _path });
+		if (!process.waitForFinished(30000)) {
+			process.kill();
+			return 0;
+		}
+		const auto output = QString::fromUtf8(process.readAllStandardOutput());
+		for (const auto &line : output.split('\n')) {
+			if (line.startsWith(u"Pages:"_q)) {
+				return line.mid(6).trimmed().toInt();
+			}
+		}
+		return 0;
+	}
+
+	QImage render(int index, int width) override {
+		auto process = QProcess();
+		process.start(Tool(u"pdftoppm"_q), {
+			u"-f"_q,
+			QString::number(index + 1),
+			u"-l"_q,
+			QString::number(index + 1),
+			u"-scale-to-x"_q,
+			QString::number(width),
+			u"-scale-to-y"_q,
+			u"-1"_q,
+			u"-png"_q,
+			u"-singlefile"_q,
+			_path,
+		});
+		if (!process.waitForFinished(60000)) {
+			process.kill();
+			return QImage();
+		}
+		return QImage::fromData(process.readAllStandardOutput(), "PNG");
+	}
+
+private:
+	QString _path;
+
+};
 #endif
+
+[[nodiscard]] std::unique_ptr<Document> Open(const QString &path) {
+#if defined Q_OS_WIN
+	base::WinRT::Try([] { winrt::init_apartment(); });
+	return std::make_unique<WinDocument>(path);
+#elif defined Q_OS_MAC
+	return std::make_unique<AppleDocument>(path);
+#else
+	return std::make_unique<PopplerDocument>(path);
+#endif
+}
+
+struct Shared {
+	std::mutex mutex;
+	std::unique_ptr<Document> document;
+};
 
 [[nodiscard]] QColor Mix(QColor a, QColor b, float64 k) {
 	return QColor(
@@ -247,10 +349,10 @@ not_null<Ui::RpWidget*> AddMd3Header(
 } // namespace
 
 bool Supported() {
-#ifdef Q_OS_WIN
+#if defined Q_OS_WIN || defined Q_OS_MAC
 	return true;
 #else
-	return false;
+	return !Tool(u"pdftoppm"_q).isEmpty() && !Tool(u"pdfinfo"_q).isEmpty();
 #endif
 }
 
@@ -258,7 +360,10 @@ void Show(
 		not_null<Window::SessionController*> controller,
 		const QString &path,
 		const QString &title) {
-#ifdef Q_OS_WIN
+	if (!Supported()) {
+		File::Launch(path);
+		return;
+	}
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto md3 = style::Md3Enabled();
 		const auto pagesCount = box->lifetime().make_state<
@@ -286,6 +391,9 @@ void Show(
 		struct State {
 			std::vector<Ui::RpWidget*> pages;
 			std::vector<QImage> images;
+			std::vector<bool> requested;
+			std::shared_ptr<Shared> shared = std::make_shared<Shared>();
+			Fn<void()> load;
 		};
 		const auto state = box->lifetime().make_state<State>();
 		const auto boxWidth = st::boxWideWidth * 3 / 2;
@@ -304,7 +412,64 @@ void Show(
 				+ QMargins(0, 0, 0, st::boxRowPadding.left() / 2));
 		const auto ratio = style::DevicePixelRatio();
 		const auto guard = base::make_weak(box.get());
-		Render(path, pageWidth * ratio, [=](int count) {
+		const auto shared = state->shared;
+		const auto width = pageWidth * ratio;
+		const auto rendered = [=](int index, QImage image) {
+			if (!guard || index >= int(state->pages.size())) {
+				return;
+			}
+			if (!state->requested[index]) {
+				return;
+			}
+			const auto widget = state->pages[index];
+			if (!image.isNull()) {
+				widget->resize(
+					pageWidth,
+					pageWidth * image.height() / std::max(image.width(), 1));
+			}
+			state->images[index] = std::move(image);
+			widget->update();
+		};
+		state->load = [=] {
+			const auto count = int(state->pages.size());
+			if (!count) {
+				return;
+			}
+			const auto top = box->scrollTop();
+			const auto height = std::max(box->scrollHeight(), 1);
+			const auto from = top - height;
+			const auto till = top + 2 * height;
+			const auto keepFrom = top - 4 * height;
+			const auto keepTill = top + 5 * height;
+			for (auto i = 0; i != count; ++i) {
+				const auto page = state->pages[i];
+				const auto y = page->y();
+				const auto bottom = y + page->height();
+				if (bottom >= from && y <= till) {
+					if (state->requested[i]) {
+						continue;
+					}
+					state->requested[i] = true;
+					crl::async([=] {
+						auto image = QImage();
+						{
+							const auto lock = std::lock_guard(shared->mutex);
+							if (shared->document) {
+								image = shared->document->render(i, width);
+							}
+						}
+						crl::on_main([=, image = std::move(image)]() mutable {
+							rendered(i, std::move(image));
+						});
+					});
+				} else if ((bottom < keepFrom || y > keepTill)
+					&& state->requested[i]) {
+					state->requested[i] = false;
+					state->images[i] = QImage();
+				}
+			}
+		};
+		const auto counted = [=](int count) {
 			if (!guard) {
 				return;
 			}
@@ -315,6 +480,7 @@ void Show(
 			status->hide();
 			*pagesCount = count;
 			state->images.resize(count);
+			state->requested.resize(count, false);
 			for (auto i = 0; i != count; ++i) {
 				const auto page = content->add(
 					object_ptr<Ui::RpWidget>(content),
@@ -340,20 +506,23 @@ void Show(
 				}, page->lifetime());
 				state->pages.push_back(page);
 			}
-		}, [=](Page page) {
-			if (!guard || page.index >= int(state->pages.size())) {
-				return;
+			crl::on_main(box.get(), [=] { state->load(); });
+		};
+		crl::async([=] {
+			auto document = Open(path);
+			const auto count = std::min(document->count(), kMaxPages);
+			{
+				const auto lock = std::lock_guard(shared->mutex);
+				shared->document = std::move(document);
 			}
-			const auto widget = state->pages[page.index];
-			if (!page.image.isNull()) {
-				widget->resize(
-					pageWidth,
-					pageWidth * page.image.height()
-						/ std::max(page.image.width(), 1));
-			}
-			state->images[page.index] = std::move(page.image);
-			widget->update();
+			crl::on_main([=] { counted(count); });
 		});
+		box->scrolls() | rpl::on_next([=] {
+			state->load();
+		}, box->lifetime());
+		box->sizeValue() | rpl::on_next([=] {
+			state->load();
+		}, box->lifetime());
 		if (md3) {
 			const auto counter = Ui::CreateChild<Ui::RpWidget>(box.get());
 			counter->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -417,9 +586,6 @@ void Show(
 			});
 		}
 	}));
-#else
-	File::Launch(path);
-#endif
 }
 
 } // namespace Exd::PdfViewer

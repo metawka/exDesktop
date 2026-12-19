@@ -62,6 +62,14 @@ class ClipData(JavaObject):
         return ClipData(label, text)
 
     @staticmethod
+    def newUri(resolver=None, label="", uri=None):
+        return ClipData(label, str(uri or ""))
+
+    @staticmethod
+    def newRawUri(label="", uri=None):
+        return ClipData(label, str(uri or ""))
+
+    @staticmethod
     def newHtmlText(label, text, html=None):
         return ClipData(label, text)
 
@@ -171,14 +179,12 @@ def get_system_service(name):
 def _context_class():
     import _compat
 
-    class Context(_compat._Context):
-        _java_name = "android.content.Context"
+    Context = _compat._Context
 
     for key, value in _CONTEXT_CONSTANTS.items():
         setattr(Context, key, value)
-        setattr(_compat._Context, key, value)
     _compat._Context.getSystemService = lambda self, name, *args: get_system_service(name)
-    _compat._Context.getApplicationContext = lambda self, *args: self
+    _compat._Context.getApplicationContext = lambda self, *args: _compat._ApplicationLoader.applicationContext
     return Context
 
 
@@ -258,47 +264,6 @@ def _owner_of(delegate):
         return None
 
 
-class _Center(JavaObject):
-    _java_name = "org.telegram.messenger.NotificationCenter"
-
-    def __init__(self, account):
-        self.account = account
-
-    def addObserver(self, delegate, notification_id):
-        host = _host()
-        plugin_id = host.current_plugin_id()
-        if plugin_id and _owner_of(delegate) is None:
-            try:
-                delegate._extera_plugin_id = plugin_id
-            except Exception:
-                pass
-        if delegate not in host._observers.get(int(notification_id), []):
-            host.add_observer(delegate, int(notification_id))
-
-    def removeObserver(self, delegate, notification_id):
-        _host().remove_observer(delegate, int(notification_id))
-
-    def hasObservers(self, notification_id):
-        return bool(_host()._observers.get(int(notification_id)))
-
-    def postNotificationName(self, notification_id, *args):
-        post(int(notification_id), self.account, *args)
-
-    def postNotificationNameOnUIThread(self, notification_id, *args):
-        notification_id = int(notification_id)
-        account = self.account
-        _extera.run_on_main(lambda: post(notification_id, account, *args), 0)
-
-    def isAnimationInProgress(self, *args):
-        return False
-
-    def setAnimationInProgress(self, *args):
-        return 0
-
-    def onAnimationFinish(self, *args):
-        return None
-
-
 class NotificationCenter(JavaObject, metaclass=_NotificationMeta):
     _java_name = "org.telegram.messenger.NotificationCenter"
     NotificationCenterDelegate = NotificationCenterDelegate
@@ -319,36 +284,148 @@ class NotificationCenter(JavaObject, metaclass=_NotificationMeta):
     def getGlobalInstance():
         return NotificationCenter.getInstance(-1)
 
+    def addObserver(self, delegate, notification_id):
+        _host().add_observer(delegate, int(notification_id), self.account)
+
+    def removeObserver(self, delegate, notification_id):
+        _host().remove_observer(delegate, int(notification_id), self.account)
+
+    def hasObservers(self, notification_id):
+        return bool(_host().observers_for(self.account, notification_id))
+
+    def postNotificationName(self, notification_id, *args):
+        self.postNotificationNameInternal(notification_id, False, *args)
+
+    def postNotificationNameInternal(self, notification_id, allowDuringAnimation, *args):
+        event = int(notification_id)
+        if not allowDuringAnimation and any(event not in allowed for _, allowed in self._animations.values()):
+            self._delayed.append((_host().owner_now(), event, args))
+            return
+        post(event, self.account, *args)
+
+    def postNotificationNameOnUIThread(self, notification_id, *args):
+        notification_id = int(notification_id)
+        _extera.run_on_main(lambda: self.postNotificationName(notification_id, *args), 0)
+
+    def isAnimationInProgress(self, *args):
+        return bool(self._animations)
+
+    def setAnimationInProgress(self, oldIndex=0, allowedNotifications=None, *args):
+        owner = _host().owner_now()
+        old = self._animations.get(int(oldIndex or 0))
+        if old and old[0] == owner:
+            del self._animations[int(oldIndex)]
+        self._next_token += 1
+        self._animations[self._next_token] = (owner, frozenset(map(int, allowedNotifications or ())))
+        return self._next_token
+
+    def onAnimationFinish(self, token):
+        token = int(token)
+        entry = self._animations.get(token)
+        if entry and entry[0] == _host().owner_now():
+            del self._animations[token]
+            self._flush()
+
+    def doOnIdle(self, runnable):
+        if self.isAnimationInProgress():
+            self._idle.append((_host().owner_now(), runnable))
+        else:
+            _later(runnable if callable(runnable) else runnable.run)
+
+    def removeDelayed(self, runnable):
+        self._idle[:] = [(o, task) for o, task in self._idle if task is not runnable]
+
+    def _clear_owner(self, owner):
+        self._animations = {k: v for k, v in self._animations.items() if v[0] != owner}
+        self._idle[:] = [(o, task) for o, task in self._idle if o != owner]
+        self._delayed[:] = [entry for entry in self._delayed if entry[0] != owner]
+        self._flush()
+
+    def _flush(self):
+        if self._animations:
+            return
+        delayed, self._delayed = self._delayed, []
+        idle, self._idle = self._idle, []
+        for owner, event, args in delayed:
+            with _host()._plugin_context(owner):
+                self.postNotificationName(event, *args)
+        for owner, task in idle:
+            with _host()._plugin_context(owner):
+                self.doOnIdle(task)
+
+
+class _Center(NotificationCenter):
+    _java_name = "org.telegram.messenger.NotificationCenter"
+
+    def __init__(self, account):
+        self.account = account
+        self._next_token = 0
+        self._animations = {}
+        self._delayed = []
+        self._idle = []
+
 
 for _index, _name in enumerate(_NOTIFICATION_NAMES, start=1):
     setattr(NotificationCenter, _name, _index)
 
 
+NATIVE_EVENTS = {
+    NotificationCenter.messagesDeleted: "messages_deleted",
+    NotificationCenter.didSetNewTheme: "theme_changed",
+    NotificationCenter.messagePlayingDidStart: "player_progress",
+    NotificationCenter.messagePlayingDidReset: "player_progress",
+    NotificationCenter.messagePlayingProgressDidChanged: "player_progress",
+    NotificationCenter.messagePlayingPlayStateChanged: "player_progress",
+}
+MESSAGE_EVENTS = frozenset((NotificationCenter.didReceiveNewMessages, NotificationCenter.messagesDeleted,
+                            NotificationCenter.messagesDidLoad, NotificationCenter.messagePlayingDidStart,
+                            NotificationCenter.mediaDidLoad, NotificationCenter.mediaCountDidLoad,
+                            NotificationCenter.mediaCountsDidLoad, NotificationCenter.musicDidLoad,
+                            NotificationCenter.messagePlayingProgressDidChanged))
+
+
 def post(notification_id, account, *args):
+    import inspect
+    import client_utils
     host = _host()
-    for delegate in list(host._observers.get(int(notification_id), [])):
-        plugin_id = _owner_of(delegate)
+    if account >= 0 and notification_id in (
+            NotificationCenter.mediaDidLoad, NotificationCenter.musicDidLoad,
+            NotificationCenter.messagePlayingDidStart, NotificationCenter.messagePlayingDidReset,
+            NotificationCenter.messagePlayingPlayStateChanged, NotificationCenter.messagePlayingProgressDidChanged):
         try:
-            if plugin_id:
-                with host._plugin_context(plugin_id):
-                    delegate.didReceivedNotification(int(notification_id), account, *args)
-            else:
-                delegate.didReceivedNotification(int(notification_id), account, *args)
-        except TypeError:
-            try:
-                delegate.didReceivedNotification(int(notification_id), account, list(args))
-            except Exception as e:
-                _log("notification %d delegate failed: %r" % (notification_id, e))
+            player = host._media_controller(account)
+            host._run_virtual("player_notification", player, "MediaController.didReceivedNotification",
+                              [notification_id, account, list(args)], account=account,
+                              original=lambda p: player.didReceivedNotification(*p.args),
+                              always_original=True, exact=True)
+        except Exception as error:
+            _log("player notification %d failed: %r" % (notification_id, error))
+    for plugin_id, delegate in host.observers_for(account, notification_id):
+        if plugin_id and notification_id in MESSAGE_EVENTS and not host._perm(plugin_id, "messages.read"):
+            continue
+        try:
+            with host._plugin_context(plugin_id), client_utils.hook_scope(account):
+                callback = delegate.didReceivedNotification
+                values = args
+                if isinstance(delegate, client_utils.NotificationCenterDelegate):
+                    values = (list(args),)
+                else:
+                    try:
+                        inspect.signature(callback).bind(notification_id, account, *args)
+                    except TypeError:
+                        values = (list(args),)
+                    except ValueError:
+                        pass
+                callback(notification_id, account, *values)
         except Exception as e:
             _log("notification %d delegate failed: %r" % (notification_id, e))
 
 
 def post_new_message(account, update, message):
-    if not _host()._observers.get(NotificationCenter.didReceiveNewMessages):
-        return
     import exd_java
     dialog_id = int((update or {}).get("dialog_id") or 0)
-    post(NotificationCenter.didReceiveNewMessages, account, dialog_id, exd_java.ArrayList([message]), False)
+    NotificationCenter.getInstance(account).postNotificationName(
+        NotificationCenter.didReceiveNewMessages, dialog_id, exd_java.ArrayList([message]), False)
 
 
 # Files
@@ -358,6 +435,128 @@ def _later(fn):
         _extera.run_on_main(fn, 0)
     except Exception:
         fn()
+
+
+class FileLoadOperation(JavaObject):
+    _java_name = "org.telegram.messenger.FileLoadOperation"
+    STATE_IDLE = 0
+    STATE_DOWNLOADING = 1
+    STATE_FAILED = 2
+    STATE_FINISHED = 3
+    STATE_CANCELLED = 4
+
+    def __init__(self, loader, document, parent, target, priority):
+        self.loader = loader
+        self.document = document
+        self.parentObject = parent if parent is not None else document
+        self.target = target
+        self.name = loader.getAttachFileName(document)
+        self.path = target.getAbsolutePath()
+        self.owner = _host().owner_now()
+        self.key = (self.owner, self.name)
+        self.priority = int(priority)
+        self.state = self.STATE_IDLE
+        self.downloadedBytes = 0
+        self.totalBytesCount = int(getattr(document, "size", 0) or 0)
+        self._deadline = 0
+        self._last_report = -1
+
+    def getCurrentFile(self):
+        return self.target
+
+    def getState(self):
+        return self.state
+
+    def getPriority(self):
+        return self.priority
+
+    def setPriority(self, priority):
+        self.priority = int(priority)
+        self.loader._pump(self.owner)
+
+    def getDownloadedLengthFromOffset(self, offset, length):
+        return max(0, min(int(length), self.downloadedBytes - int(offset)))
+
+    def getCurrentDownloadProgress(self):
+        if self.state == self.STATE_FINISHED:
+            return 1.0
+        return min(1.0, self.downloadedBytes / max(1, self.totalBytesCount))
+
+    def _notify(self, event, *args):
+        NotificationCenter.getInstance(self.loader.account).postNotificationName(event, self.name, *args)
+
+    def _report(self):
+        if self.downloadedBytes != self._last_report:
+            self._last_report = self.downloadedBytes
+            self._notify(NotificationCenter.fileLoadProgressChanged, self.downloadedBytes, self.totalBytesCount)
+
+    def _finish(self, state):
+        if self.loader._loading.get(self.key) is not self:
+            return
+        self.state = state
+        self.loader._loading.pop(self.key, None)
+        try:
+            if state == self.STATE_FINISHED:
+                self.downloadedBytes = self.totalBytesCount or os.path.getsize(self.path)
+                self._report()
+                self._notify(NotificationCenter.fileLoaded, self.target)
+            else:
+                self._notify(NotificationCenter.fileLoadFailed, int(state == self.STATE_CANCELLED))
+        finally:
+            self.loader._pump(self.owner)
+
+    def cancel(self, *args):
+        if self.state == self.STATE_DOWNLOADING:
+            shared = any(op is not self and op.document.id == self.document.id
+                         and op.state == self.STATE_DOWNLOADING for op in self.loader._loading.values())
+            if not shared:
+                _extera.document_state(int(self.document.id), 1)
+        self._finish(self.STATE_CANCELLED)
+
+    def start(self):
+        if self.state != self.STATE_IDLE or self.loader._loading.get(self.key) is not self:
+            return False
+        self.state = self.STATE_DOWNLOADING
+        try:
+            if os.path.isfile(self.path) and os.path.getsize(self.path) == self.totalBytesCount > 0:
+                _later(lambda: self._finish(self.STATE_FINISHED))
+                return True
+            if not _extera.download_document(int(self.document.id), self.path):
+                self._finish(self.STATE_FAILED)
+                return False
+            self._deadline = time.monotonic() + 900
+            _extera.run_on_main(self._poll, 250)
+            return True
+        except Exception as error:
+            _log("download start failed: %r" % error)
+            self._finish(self.STATE_FAILED)
+            return False
+
+    def _poll(self):
+        if self.loader._loading.get(self.key) is not self:
+            return
+        with _host()._plugin_context(self.owner):
+            try:
+                info = _extera.document_progress(int(self.document.id))
+                if not info or time.monotonic() >= self._deadline:
+                    self._finish(self.STATE_FAILED)
+                    return
+                offset, size, active, cancelled = info
+                self.totalBytesCount = int(size or self.totalBytesCount)
+                self.downloadedBytes = max(self.downloadedBytes, int(offset))
+                if not active and os.path.isfile(self.path):
+                    actual = os.path.getsize(self.path)
+                    if actual > 0 and (not self.totalBytesCount or actual == self.totalBytesCount):
+                        self._finish(self.STATE_FINISHED)
+                        return
+                if cancelled:
+                    self._finish(self.STATE_CANCELLED)
+                    return
+                self._report()
+                _extera.run_on_main(self._poll, 250)
+            except Exception as error:
+                _log("download observation failed: %r" % error)
+                self._finish(self.STATE_FAILED)
 
 
 class FileLoader(JavaObject):
@@ -381,6 +580,8 @@ class FileLoader(JavaObject):
 
     def __init__(self, account=0):
         self.account = account
+        self._loading = {}
+        self._pumping = set()
 
     @staticmethod
     def getInstance(account=0):
@@ -469,6 +670,9 @@ class FileLoader(JavaObject):
 
     def getPathToAttach(self, obj=None, *args):
         import exd_java
+        local = getattr(obj, "_exd_path", None)
+        if local:
+            return exd_java.File(str(local))
         return exd_java.File(FileLoader.getDirectory(), FileLoader.getAttachFileName(obj))
 
     def getPathToMessage(self, message=None, *args):
@@ -476,7 +680,7 @@ class FileLoader(JavaObject):
         document = getattr(media, "document", None) or getattr(media, "photo", None)
         return self.getPathToAttach(document or message)
 
-    _loading = {}
+
 
     @staticmethod
     def _document_of(obj):
@@ -500,74 +704,78 @@ class FileLoader(JavaObject):
         except Exception:
             return None
 
-    def loadFile(self, obj=None, *args):
-        import exd_java
-        document = FileLoader._document_of(obj)
-        if document is None:
-            return None
-        name = FileLoader.getAttachFileName(document)
-        target = self.getPathToAttach(document)
-        path = target.getAbsolutePath()
-        expected = int(getattr(document, "size", 0) or 0)
-        if os.path.isfile(path) and (not expected or os.path.getsize(path) == expected):
-            _later(lambda: post(NotificationCenter.fileLoaded, self.account, name, target))
-            return None
-        if name in FileLoader._loading:
-            return None
+    def _pump(self, owner):
+        if owner in self._pumping:
+            return
+        self._pumping.add(owner)
         try:
-            started = bool(_extera.download_document(int(document.id), path))
-        except Exception:
-            started = False
-        if not started:
-            _later(lambda: post(NotificationCenter.fileLoadFailed, self.account, name, 0))
-            return None
-        FileLoader._loading[name] = int(document.id)
-        account = self.account
-
-        def watch():
-            deadline = time.monotonic() + 900
-            while time.monotonic() < deadline:
-                time.sleep(0.5)
-                if name not in FileLoader._loading:
+            while True:
+                jobs = [op for op in self._loading.values() if op.owner == owner]
+                if sum(op.state == op.STATE_DOWNLOADING for op in jobs) >= 3:
                     return
-                try:
-                    state = int(_extera.document_state(int(document.id)) or 0)
-                except Exception:
-                    state = 0
-                ready = os.path.isfile(path) and (not expected or os.path.getsize(path) >= expected)
-                if ready and state != 1:
-                    FileLoader._loading.pop(name, None)
-                    _later(lambda: post(NotificationCenter.fileLoaded, account, name, exd_java.File(path)))
+                waiting = [op for op in jobs if op.state == op.STATE_IDLE]
+                if not waiting:
                     return
-                if state == 2:
-                    break
-            FileLoader._loading.pop(name, None)
-            _later(lambda: post(NotificationCenter.fileLoadFailed, account, name, 0))
+                op = max(waiting, key=lambda entry: entry.priority)
+                with _host()._plugin_context(owner):
+                    op.start()
+                if op.state == op.STATE_IDLE:
+                    return
+        finally:
+            self._pumping.discard(owner)
 
-        threading.Thread(target=watch, name="exd-file-loader", daemon=True).start()
-        return None
+    def _clear_owner(self, owner):
+        for key, op in list(self._loading.items()):
+            if key[0] == owner:
+                op.state = op.STATE_CANCELLED
+                self._loading.pop(key, None)
+
+    def loadFile(self, obj=None, parent=None, priority=2, *args):
+        document = self._document_of(obj)
+        if document is None:
+            return
+        name = self.getAttachFileName(document)
+        key = (_host().owner_now(), name)
+        if key in self._loading:
+            self._loading[key].setPriority(priority)
+            return
+        target = self.getPathToAttach(document)
+        op = FileLoadOperation(self, document, parent, target, priority)
+        self._loading[key] = op
+        self._pump(op.owner)
+
+    def getFileLoadOperation(self, value):
+        if not isinstance(value, str):
+            document = self._document_of(value)
+            if document is None:
+                return None
+            value = self.getAttachFileName(document)
+        return self._loading.get((_host().owner_now(), value))
+
+    def changePriority(self, priority, value, *args):
+        if not isinstance(priority, int):
+            priority, value = value, priority
+        operation = self.getFileLoadOperation(value)
+        if operation is not None:
+            operation.setPriority(priority)
 
     def cancelLoadFile(self, obj=None, *args):
-        document = FileLoader._document_of(obj)
-        name = FileLoader.getAttachFileName(document) if document is not None else str(obj or "")
-        ident = FileLoader._loading.pop(name, None)
-        if ident is None and document is not None:
-            ident = int(document.id)
-        if ident:
-            try:
-                _extera.document_state(int(ident), 1)
-            except Exception:
-                pass
-        return None
+        operation = self.getFileLoadOperation(obj)
+        if operation is not None:
+            operation.cancel()
 
     def isLoadingFile(self, name=None, *args):
-        if not isinstance(name, str):
-            document = FileLoader._document_of(name)
-            name = FileLoader.getAttachFileName(document) if document is not None else ""
-        return name in FileLoader._loading
+        return self.getFileLoadOperation(name) is not None
 
-    def getBufferedProgressFromPosition(self, *args):
-        return 0.0
+    def getFileProgress(self, name):
+        operation = self.getFileLoadOperation(name)
+        return operation.getCurrentDownloadProgress() if operation else None
+
+    def getBufferedProgressFromPosition(self, position, file_name, *args):
+        progress = self.getFileProgress(file_name)
+        if progress is None:
+            return 0.0
+        return max(0.0, progress - max(0.0, float(position)))
 
 
 class FileOutputStream(JavaObject):
@@ -988,34 +1196,118 @@ class Callback(JavaObject):
         return self.run(*args)
 
 
+# Each worker keeps the sandbox identity inherited at thread creation.
+class _QueueWorker:
+    def __init__(self, key):
+        import threading
+        self.key = key
+        self.pending = []
+        self.closed = False
+        self.serial = 0
+        self.wake = threading.Condition(_queue_lock)
+        self.thread = threading.Thread(target=self.run, name=str(key[0].name), daemon=True)
+
+    def run(self):
+        import client_utils
+        import extera_host
+        from android_utils import safe_call
+        try:
+            while True:
+                with self.wake:
+                    if self.closed:
+                        return
+                    if not self.pending:
+                        if not self.wake.wait(timeout=5) and not self.pending:
+                            self.close()
+                            return
+                        continue
+                    wait = self.pending[0][0] - _monotonic()
+                    if wait > 0:
+                        self.wake.wait(min(wait, 3600))
+                        continue
+                    _, _, runnable, account = _heapq.heappop(self.pending)
+                with extera_host._plugin_context(self.key[1]), client_utils.hook_scope(account):
+                    safe_call(runnable if callable(runnable) else runnable.run)
+                del runnable
+        finally:
+            with self.wake:
+                self.close()
+
+    def close(self):
+        self.closed = True
+        self.pending.clear()
+        if _workers.get(self.key) is self:
+            del _workers[self.key]
+        self.wake.notify_all()
+
+
+import heapq as _heapq
+from threading import RLock as _QueueLock
+from time import monotonic as _monotonic
+_queue_lock = _QueueLock()
+_workers = {}
+
+
+def _clear_queues(owner):
+    with _queue_lock:
+        for key, worker in list(_workers.items()):
+            if key[1] == owner:
+                worker.close()
+
+
 class _DispatchQueue(JavaObject):
     _java_name = "org.telegram.messenger.DispatchQueue"
 
     def __init__(self, name):
-        self.name = name
+        self.name = str(name)
+
+    def _key(self):
+        import extera_host
+        return self, extera_host.owner_now()
 
     def postRunnable(self, runnable, delay=0):
         import client_utils
-        run = getattr(runnable, "run", None)
-        if not callable(run):
-            run = runnable if callable(runnable) else None
-        if run is None:
+        if not callable(runnable) and not callable(getattr(runnable, "run", None)):
             return False
-        if delay:
-            import threading
-            threading.Timer(float(delay) / 1000.0, run).start()
-        else:
-            client_utils.run_on_queue(run)
+        key = self._key()
+        with _queue_lock:
+            due = _monotonic() + max(0, float(delay or 0)) / 1000
+            worker = _workers.get(key)
+            if worker is None:
+                worker = _QueueWorker(key)
+                worker.thread.start()
+                _workers[key] = worker
+            worker.serial += 1
+            _heapq.heappush(worker.pending, (due, worker.serial, runnable, client_utils.get_hook_account()))
+            worker.wake.notify()
         return True
 
-    def cancelRunnable(self, *args):
-        return None
+    def cancelRunnable(self, runnable):
+        key = self._key()
+        with _queue_lock:
+            worker = _workers.get(key)
+            if worker:
+                worker.pending[:] = [job for job in worker.pending if job[2] is not runnable]
+                _heapq.heapify(worker.pending)
+                worker.wake.notify()
+
+    def cleanupQueue(self):
+        key = self._key()
+        with _queue_lock:
+            worker = _workers.get(key)
+            if worker:
+                worker.pending.clear()
+                worker.wake.notify()
 
     def isAlive(self):
-        return True
+        key = self._key()
+        with _queue_lock:
+            worker = _workers.get(key)
+            return worker is not None and worker.thread.is_alive()
 
 
 def _patch_utilities():
+    import client_utils
     import exd_java
     utilities = exd_java.Utilities
     utilities.Callback = Callback
@@ -1023,11 +1315,10 @@ def _patch_utilities():
         setattr(utilities, "Callback" + suffix, Callback)
     for name in ("stageQueue", "globalQueue", "searchQueue", "pluginsQueue", "phoneBookQueue",
                  "themeQueue", "externalNetworkQueue", "videoPlayerQueue"):
-        setattr(utilities, name, _DispatchQueue(name))
+        setattr(utilities, name, client_utils.get_queue_by_name(name))
     utilities.dp = staticmethod(lambda value: __import__("android_views").dp(value))
     utilities.generateRandomString = staticmethod(
         lambda length=16: "".join(random.choice(string.ascii_letters + string.digits) for _ in range(int(length))))
-    utilities.stackBlurBitmap = staticmethod(lambda *args: None)
     utilities.clamp = staticmethod(lambda value, top, bottom: max(bottom, min(top, value)))
     utilities.isNullOrEmpty = staticmethod(lambda value: not value)
 
@@ -1237,6 +1528,9 @@ class Plugin(JavaObject):
     def getError(self):
         return self.error
 
+    def setError(self, value=None):
+        self.error = None if value is None else str(value)
+
     def setEnabled(self, value):
         PluginsController.getInstance().setPluginEnabled(self.id, bool(value))
 
@@ -1264,11 +1558,9 @@ class PluginsController(JavaObject):
     def getPluginsDir(self):
         return self.pluginsDir
 
-    def openPluginSettings(self, plugin_id, *args):
-        try:
-            _extera.open_plugin_settings(str(plugin_id))
-        except Exception:
-            pass
+    @staticmethod
+    def openPluginSettings(plugin_id, *args):
+        _extera.open_plugin_settings(str(plugin_id))
 
     def getPlugin(self, plugin_id):
         record = _host()._records.get(str(plugin_id))
@@ -1297,15 +1589,73 @@ class PluginsController(JavaObject):
             run(bool(result))
         return result
 
-    def loadPluginSettings(self, plugin_id, *args):
-        return None
+    def loadPluginSettings(self, plugin_id=None, *args):
+        import extera_host
+        ids = [plugin_id] if plugin_id else [r.id for r in extera_host._records.values() if r.instance]
+        for value in ids:
+            try:
+                extera_host.reload_settings(str(value))
+            except Exception:
+                pass
 
     def getPluginSetting(self, plugin_id, key, default=None):
         import plugin_settings
         try:
-            return plugin_settings.get(str(plugin_id), key, default)
+            return plugin_settings.get_setting(str(plugin_id), key, default)
         except Exception:
             return default
+
+    def getPluginSettingString(self, plugin_id, key, default=None):
+        value = self.getPluginSetting(plugin_id, key, default)
+        return None if value is None else str(value)
+
+    def getPluginSettingInt(self, plugin_id, key, default=0):
+        try:
+            return int(self.getPluginSetting(plugin_id, key, default))
+        except (TypeError, ValueError):
+            return int(default or 0)
+
+    def getPluginSettingBoolean(self, plugin_id, key, default=False):
+        value = self.getPluginSetting(plugin_id, key, default)
+        if isinstance(value, str):
+            return value.lower() in ("1", "true", "yes", "on")
+        return bool(value)
+
+    def setPluginSetting(self, plugin_id, key, value=None, *args):
+        import extera_host
+        import plugin_settings
+        if str(plugin_id) != str(extera_host.current_plugin_id() or extera_host.owner_now() or ""):
+            return False
+        plugin_settings.set_setting(str(plugin_id), key, value)
+        return True
+
+    def hasPluginSettingsPreferences(self, plugin_id, *args):
+        import plugin_settings
+        try:
+            return bool(plugin_settings.get_all_settings(str(plugin_id)))
+        except Exception:
+            return False
+
+    def getPluginPath(self, plugin_id, *args):
+        import extera_host
+        record = extera_host._records.get(str(plugin_id))
+        return record.path if record is not None else None
+
+    def runOnPluginsQueue(self, runnable, *args):
+        import client_utils
+        client_utils.run_on_queue(getattr(runnable, "run", runnable))
+
+    def reloadPlugin(self, plugin_id, *args):
+        import extera_host
+        record = extera_host._records.get(str(plugin_id))
+        if record is None:
+            return False
+        extera_host._deactivate(record)
+        extera_host._activate(record)
+        return record.instance is not None
+
+    def getEngines(self, *args):
+        return exd_java.ArrayList([PythonPluginsEngine])
 
     def getPluginEngine(self, *args):
         return PythonPluginsEngine
@@ -1472,7 +1822,8 @@ def install(shims):
         "java.io": {"FileOutputStream": FileOutputStream, "FileInputStream": FileInputStream,
                     "ByteArrayOutputStream": ByteArrayOutputStream, "ByteArrayInputStream": ByteArrayInputStream},
         "org.telegram.messenger": {"R": R, "NotificationCenter": NotificationCenter, "FileLoader": FileLoader,
-                                   "SendMessagesHelper": SendMessagesHelper},
+                                   "FileLoadOperation": FileLoadOperation,
+                                   "SendMessagesHelper": SendMessagesHelper, "DispatchQueue": _DispatchQueue},
         "com.exteragram.messenger": {"ExteraConfig": ExteraConfig},
         "com.exteragram.messenger.plugins": {"PluginsController": PluginsController, "Plugin": Plugin,
                                              "PythonPluginsEngine": PythonPluginsEngine},

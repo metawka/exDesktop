@@ -1,10 +1,13 @@
 import ast
 import base64
+import bz2
 import io
+import lzma
 import os
 import re
 import struct
 import zipfile
+import zlib
 
 # Opcodes
 
@@ -324,37 +327,96 @@ _TEXT_EXT = (".py", ".json", ".txt", ".md", ".xml", ".yml", ".yaml", ".propertie
              ".toml", ".cfg", ".ini")
 
 
-def _embedded(source):
-    found = []
+_B64 = re.compile(r"[A-Za-z0-9+/=_-]+")
+
+
+def _decode64(text):
+    compact = re.sub(r"\s+", "", text)
+    if len(compact) < 200 or not _B64.fullmatch(compact):
+        return None
     try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return found
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Constant) or not isinstance(node.value, (str, bytes)) or len(node.value) < 200:
-            continue
-        value = node.value
-        if isinstance(value, bytes) and value[:4] == b"dex\n":
-            found.append(value)
-            continue
-        text = value.decode("latin-1") if isinstance(value, bytes) else value
-        compact = re.sub(r"\s+", "", text)
-        if not re.fullmatch(r"[A-Za-z0-9+/=_-]+", compact or "-"):
-            continue
+        return base64.b64decode(compact + "=" * (-len(compact) % 4),
+                                altchars=b"-_" if "-" in compact or "_" in compact else None)
+    except Exception:
+        return None
+
+
+def _unwrap(raw, found, depth=0):
+    if not raw or depth > 4:
+        return
+    if raw[:4] == b"dex\n":
+        found.append(raw)
+        return
+    if raw[:2] == b"PK":
         try:
-            raw = base64.b64decode(compact + "=" * (-len(compact) % 4), altchars=b"-_" if "-" in compact or "_" in compact else None)
+            archive = zipfile.ZipFile(io.BytesIO(raw))
+            for name in archive.namelist():
+                if name.endswith(".dex"):
+                    found.append(archive.read(name))
+            return
+        except Exception:
+            pass
+    for unpack in (lambda d: zlib.decompress(d), lambda d: zlib.decompress(d, 31),
+                   lambda d: zlib.decompress(d, -15), bz2.decompress, lzma.decompress):
+        try:
+            data = unpack(raw)
         except Exception:
             continue
-        if raw[:4] == b"dex\n":
-            found.append(raw)
-        elif raw[:2] == b"PK":
-            try:
-                archive = zipfile.ZipFile(io.BytesIO(raw))
-                for name in archive.namelist():
-                    if name.endswith(".dex"):
-                        found.append(archive.read(name))
-            except Exception:
-                pass
+        if data:
+            _unwrap(data, found, depth + 1)
+            return
+    key = raw[0] ^ 0x64
+    if key and bytes(b ^ key for b in raw[:4]) == b"dex\n":
+        found.append(bytes(b ^ key for b in raw))
+
+
+def _string_blobs(tree):
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)) and len(node.value) >= 200:
+            yield node.value
+        elif isinstance(node, (ast.List, ast.Tuple)) and node.elts \
+                and all(isinstance(e, ast.Constant) and isinstance(e.value, str) for e in node.elts):
+            joined = "".join(e.value for e in node.elts)
+            if len(joined) >= 200:
+                yield joined
+
+
+def _comment_blobs(source):
+    block = []
+    for line in source.splitlines() + [""]:
+        text = line.strip()
+        body = text[1:].strip() if text.startswith("#") else None
+        if body and _B64.fullmatch(body) and (block or len(body) >= 40):
+            block.append(body)
+            continue
+        if block and sum(len(part) for part in block) >= 200:
+            yield "".join(block)
+        block = []
+
+
+def _embedded(source):
+    found = []
+    blobs = list(_comment_blobs(source))
+    try:
+        blobs.extend(_string_blobs(ast.parse(source)))
+    except SyntaxError:
+        pass
+    seen = set()
+    for value in blobs:
+        if isinstance(value, bytes) and value[:4] == b"dex\n":
+            raw = value
+        else:
+            text = value.decode("latin-1") if isinstance(value, bytes) else value
+            raw = _decode64(text)
+        if raw is None:
+            continue
+        before = len(found)
+        _unwrap(raw, found)
+        for item in found[before:]:
+            digest = zlib.crc32(item)
+            if digest in seen:
+                found.remove(item)
+            seen.add(digest)
     return found
 
 
@@ -407,3 +469,92 @@ def dex_text(path):
         for index, raw in enumerate(_embedded(data.decode("utf-8", "replace"))):
             _dex_section("embedded DEX %d" % (index + 1), raw, parts)
     return "\n".join(parts)
+
+
+# Summary
+
+_LIBRARY_PREFIXES = ("androidx/", "android/support/", "kotlin/", "kotlinx/", "com/google/", "okhttp3/", "okio/",
+                     "org/intellij/", "org/jetbrains/", "j$/", "javax/", "com/squareup/", "io/reactivex/",
+                     "org/json/", "com/bumptech/", "org/apache/")
+_HOOK_CALLS = ("findAndHookMethod", "findAndHookConstructor", "hookAllMethods", "hookAllConstructors", "hookMethod")
+
+
+def _split_classes(text):
+    chunks = re.split(r"(?m)^(?=\.class )", text)
+    for chunk in chunks:
+        match = re.match(r"\.class (?:[a-z]+ )*L([^;]+);", chunk)
+        if match:
+            yield match.group(1), chunk
+
+
+def _split_methods(chunk):
+    for match in re.finditer(r"(?ms)^\.method (.*?)$(.*?)^\.end method", chunk):
+        yield match.group(1), match.group(0)
+
+
+def _class_name(raw):
+    return raw.replace("/", ".")
+
+
+def dex_summary(path, budget=300 * 1024):
+    text = dex_text(path)
+    if not text:
+        return ""
+    classes = [(name, chunk) for name, chunk in _split_classes(text)
+               if not name.startswith(_LIBRARY_PREFIXES)]
+    if not classes:
+        return ""
+    lines = ["# DEX summary: %d own classes" % len(classes), ""]
+    hooks = []
+    apis = {}
+    strings = []
+    bodies = []
+    for name, chunk in classes:
+        super_match = re.search(r"^\.super L([^;]+);", chunk, re.M)
+        parent = _class_name(super_match.group(1)) if super_match else "?"
+        methods = list(_split_methods(chunk))
+        lines.append("class %s extends %s" % (_class_name(name), parent))
+        for head, body in methods:
+            signature = head.split("->", 1)[-1] if "->" in head else head
+            lines.append("    " + signature)
+            consts = re.findall(r"const-string(?:/jumbo)? v\d+, '(.*?)'$", body, re.M)
+            strings.extend(c for c in consts if c and c not in strings)
+            for call in re.findall(r"invoke-[a-z/]+ \{[^}]*\}, L((?:org/telegram|com/exteragram)/[^;]+);->([A-Za-z0-9_$<>]+)", body):
+                apis.setdefault(_class_name(call[0]), set()).add(call[1])
+            for hook in _HOOK_CALLS:
+                if hook in body:
+                    targets = [c for c in consts if re.fullmatch(r"[A-Za-z_][\w.$]*", c)]
+                    hooks.append("%s in %s: %s" % (hook, _class_name(name), ", ".join(targets[:8]) or "?"))
+            score = 0
+            if "XC_MethodHook" in parent or "HookedMethod" in signature:
+                score = 3
+            elif re.search(r"->(load|unload|init|install|attach|start|onLoad)\(", head):
+                score = 2
+            elif any(h in body for h in _HOOK_CALLS):
+                score = 2
+            elif "org/telegram" in body or "com/exteragram" in body:
+                score = 1
+            bodies.append((score, -len(bodies), _class_name(name), body))
+        lines.append("")
+    if hooks:
+        lines.append("# Hooks set by the DEX (method, class names and method names nearby)")
+        lines.extend("- " + h for h in hooks)
+        lines.append("")
+    if apis:
+        lines.append("# Telegram and exteraGram API used")
+        for owner in sorted(apis):
+            lines.append("- %s: %s" % (owner, ", ".join(sorted(apis[owner]))))
+        lines.append("")
+    if strings:
+        lines.append("# String constants")
+        lines.extend("- %r" % s for s in strings[:300])
+        lines.append("")
+    lines.append("# Key methods (most important first)")
+    out = "\n".join(lines)
+    for score, _, owner, body in sorted(bodies, key=lambda item: (-item[0], -item[1])):
+        piece = "\n# %s\n%s\n" % (owner, body)
+        if len(out) + len(piece) > budget:
+            out += "\n<remaining methods omitted: budget reached>\n"
+            break
+        out += piece
+    return out

@@ -28,7 +28,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_account.h"
 #include "main/main_session.h"
 #include "platform/platform_notifications_manager.h"
-#include "platform/platform_specific.h"
 #include "storage/file_download.h"
 #include "ui/platform/ui_platform_utility.h"
 #include "ui/text/text_options.h"
@@ -44,7 +43,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_dialogs.h"
 #include "styles/style_layers.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_window.h"
+#include "exd/exd_notification_style.h"
 
 #include <QtGui/QGuiApplication>
 #include <QtGui/QScreen>
@@ -53,6 +54,19 @@ namespace Window {
 namespace Notifications {
 namespace Default {
 namespace {
+
+[[nodiscard]] object_ptr<Ui::RippleButton> MakeReplyButton(QWidget *parent) {
+	if (style::Md3Grouped()) {
+		auto button = object_ptr<Ui::IconButton>(parent, st::notifySendReply);
+		button->setIconOverride(&st::menuIconReply, &st::menuIconReply);
+		button->setIconColorOverride(st::windowActiveTextFg->c);
+		return button;
+	}
+	auto button = object_ptr<Ui::RoundButton>(
+		parent, tr::lng_notification_reply(), st::defaultBoxButton);
+	button->setTextTransform(Ui::RoundButtonTextTransform::ToUpper);
+	return button;
+}
 
 [[nodiscard]] QPoint notificationStartPosition() {
 	const auto corner = Core::App().settings().notificationsCorner();
@@ -80,6 +94,20 @@ std::unique_ptr<Manager> Create(System *system) {
 Manager::Manager(System *system)
 : Notifications::Manager(system)
 , _inputCheckTimer([=] { checkLastInput(); }) {
+	Exd::Config::Instance().changes(
+	) | rpl::on_next([=](const QString &key) {
+		if (key == u"avatar_corners"_q || key == u"single_corner_radius"_q
+			|| key == u"md3_grouped"_q) {
+			moveWidgets();
+			for (const auto &item : _notifications) {
+				item->updateNotifyDisplay();
+				item->update();
+			}
+			if (_hideAll) {
+				_hideAll->update();
+			}
+		}
+	}, _lifetime);
 	system->settingsChanged(
 	) | rpl::on_next([=](ChangeType change) {
 		settingsChanged(change);
@@ -118,8 +146,8 @@ QPixmap Manager::hiddenUserpicPlaceholder() const {
 		const auto ratio = style::DevicePixelRatio();
 		_hiddenUserpicPlaceholder = Ui::PixmapFromImage(
 			LogoNoMargin().scaled(
-				st::notifyPhotoSize * ratio,
-				st::notifyPhotoSize * ratio,
+				Exd::ToastStyle::PhotoSize() * ratio,
+				Exd::ToastStyle::PhotoSize() * ratio,
 				Qt::IgnoreAspectRatio,
 				Qt::SmoothTransformation));
 		_hiddenUserpicPlaceholder.setDevicePixelRatio(ratio);
@@ -146,6 +174,7 @@ void Manager::settingsChanged(ChangeType change) {
 		if (_hideAll) {
 			_hideAll->updatePosition(startPosition, shiftDirection);
 		}
+		moveWidgets();
 	} else if (change == ChangeType::MaxCount) {
 		int allow = Core::App().settings().notificationsCount();
 		for (int i = _notifications.size(); i != 0;) {
@@ -300,14 +329,21 @@ void Manager::subscribeToSession(not_null<Main::Session*> session) {
 }
 
 void Manager::moveWidgets() {
+	const auto fromTop = notificationShiftDirection() == internal::Widget::Direction::Down;
+	const auto visible = int(ranges::count_if(_notifications, [](const auto &item) {
+		return !item->isUnlinked();
+	}));
+	const auto hideAll = visible > 1 || !_queuedNotifications.empty();
+	const auto rows = visible + int(hideAll && style::Md3Grouped());
 	auto shift = st::notifyDeltaY;
 	int lastShift = 0, lastShiftCurrent = 0, count = 0;
 	for (int i = _notifications.size(); i != 0;) {
 		const auto &notification = _notifications[--i];
 		if (notification->isUnlinked()) continue;
 
+		Exd::ToastStyle::SetRow(notification.get(), count, rows, fromTop);
 		notification->changeShift(shift);
-		shift += notification->height() + st::notifyDeltaY;
+		shift += notification->height() + Exd::ToastStyle::Gap();
 
 		lastShiftCurrent = notification->currentShift();
 		lastShift = shift;
@@ -315,10 +351,11 @@ void Manager::moveWidgets() {
 		++count;
 	}
 
-	if (count > 1 || !_queuedNotifications.empty()) {
+	if (hideAll) {
 		if (!_hideAll) {
 			_hideAll = std::make_unique<HideAllButton>(this, notificationStartPosition(), lastShiftCurrent, notificationShiftDirection());
 		}
+		Exd::ToastStyle::SetRow(_hideAll.get(), rows - 1, rows, fromTop);
 		_hideAll->changeShift(lastShift);
 		_hideAll->stopHiding();
 	} else if (_hideAll) {
@@ -534,7 +571,7 @@ Widget::Widget(
 		| Qt::NoDropShadowWindowHint
 		| Qt::Tool);
 	setAttribute(Qt::WA_MacAlwaysShowToolWindow);
-	setAttribute(Qt::WA_OpaquePaintEvent);
+	Exd::ToastStyle::SetupWindow(this);
 
 	Ui::Platform::InitOnTopPanel(this);
 
@@ -653,13 +690,16 @@ QPoint Widget::computePosition(int height) const {
 }
 
 Background::Background(QWidget *parent) : RpWidget(parent) {
-	setAttribute(Qt::WA_OpaquePaintEvent);
+	setAttribute(Qt::WA_OpaquePaintEvent, !Exd::Md3::Enabled());
 }
 
 void Background::paintEvent(QPaintEvent *e) {
+	if (Exd::Md3::Enabled()) {
+		return;
+	}
 	Painter p(this);
 
-	p.fillRect(rect(), st::notificationBg);
+	p.fillRect(rect(), Exd::ToastStyle::Background());
 	p.fillRect(0, 0, st::notifyBorderWidth, height(), st::notifyBorder);
 	p.fillRect(width() - st::notifyBorderWidth, 0, st::notifyBorderWidth, height(), st::notifyBorder);
 	p.fillRect(st::notifyBorderWidth, height() - st::notifyBorderWidth, width() - 2 * st::notifyBorderWidth, st::notifyBorderWidth, st::notifyBorder);
@@ -694,8 +734,8 @@ Notification::Notification(
 , _forwardedCount(forwardedCount)
 , _fromScheduled(fromScheduled)
 , _close(this, st::notifyClose)
-, _reply(this, tr::lng_notification_reply(), st::defaultBoxButton) {
-	_reply->setTextTransform(Ui::RoundButtonTextTransform::ToUpper);
+, _reply(MakeReplyButton(this)) {
+	_reply->setAccessibleName(tr::lng_notification_reply(tr::now));
 
 	Lang::Updated(
 	) | rpl::on_next([=] {
@@ -712,6 +752,9 @@ Notification::Notification(
 	auto position = computePosition(st::notifyMinHeight);
 	updateGeometry(position.x(), position.y(), st::notifyWidth, st::notifyMinHeight);
 
+	_replyPadding = style::Md3Grouped()
+		? Exd::ToastStyle::ClosePos().x() + (st::notifyClose.width - _reply->width()) / 2
+		: st::notifyMinHeight - Exd::ToastStyle::PhotoPos().y() - Exd::ToastStyle::PhotoSize();
 	_userpicLoaded = !Ui::PeerUserpicLoading(_userpicView);
 	updateNotifyDisplay();
 
@@ -722,13 +765,12 @@ Notification::Notification(
 		unlinkHistoryInManager();
 	});
 	_close->setAcceptBoth(true);
-	_close->moveToRight(st::notifyClosePos.x(), st::notifyClosePos.y());
+	_close->moveToRight(Exd::ToastStyle::ClosePos().x(), Exd::ToastStyle::ClosePos().y());
 	_close->show();
 
 	_reply->setClickedCallback([this] {
 		showReplyField();
 	});
-	_replyPadding = st::notifyMinHeight - st::notifyPhotoPos.y() - st::notifyPhotoSize;
 	updateReplyGeometry();
 	_reply->hide();
 
@@ -737,6 +779,9 @@ Notification::Notification(
 	style::PaletteChanged(
 	) | rpl::on_next([=] {
 		updateNotifyDisplay();
+		if (const auto icon = dynamic_cast<Ui::IconButton*>(_reply.data())) {
+			icon->setIconColorOverride(st::windowActiveTextFg->c);
+		}
 		if (!_buttonsCache.isNull()) {
 			prepareActionsCache();
 		}
@@ -750,17 +795,22 @@ Notification::Notification(
 }
 
 void Notification::updateReplyGeometry() {
-	_reply->moveToRight(_replyPadding, height() - _reply->height() - _replyPadding);
+	const auto bottom = style::Md3Grouped() ? style::ConvertScale(8) : _replyPadding;
+	_reply->moveToRight(_replyPadding, height() - _reply->height() - bottom);
 }
 
 void Notification::refreshLang() {
-	InvokeQueued(this, [this] { updateReplyGeometry(); });
+	InvokeQueued(this, [this] {
+		_reply->setAccessibleName(tr::lng_notification_reply(tr::now));
+		updateReplyGeometry();
+		prepareActionsCache();
+	});
 }
 
 void Notification::prepareActionsCache() {
 	auto replyCache = Ui::GrabWidget(_reply);
-	auto fadeWidth = st::notifyFadeRight.width();
-	auto actionsTop = st::notifyTextTop + st::semiboldFont->height;
+	auto fadeWidth = style::Md3Grouped() ? style::ConvertScale(3) : st::notifyFadeRight.width();
+	auto actionsTop = Exd::ToastStyle::TitleTop() + st::semiboldFont->height;
 	auto replyRight = _replyPadding - st::notifyBorderWidth;
 	auto actionsCacheWidth = _reply->width() + replyRight + fadeWidth;
 	auto actionsCacheHeight = height() - actionsTop - st::notifyBorderWidth;
@@ -772,8 +822,18 @@ void Notification::prepareActionsCache() {
 	actionsCacheImg.fill(Qt::transparent);
 	{
 		Painter p(&actionsCacheImg);
-		st::notifyFadeRight.fill(p, style::rtlrect(0, 0, fadeWidth, actionsCacheHeight, actionsCacheWidth));
-		p.fillRect(style::rtlrect(fadeWidth, 0, actionsCacheWidth - fadeWidth, actionsCacheHeight, actionsCacheWidth), st::notificationBg);
+		const auto fade = style::rtlrect(0, 0, fadeWidth, actionsCacheHeight, actionsCacheWidth);
+		if (style::Md3Grouped()) {
+			auto gradient = QLinearGradient(fade.topLeft(), fade.topRight());
+			auto clear = Exd::ToastStyle::Background();
+			clear.setAlpha(0);
+			gradient.setColorAt(rtl() ? 1. : 0., clear);
+			gradient.setColorAt(rtl() ? 0. : 1., Exd::ToastStyle::Background());
+			p.fillRect(fade, gradient);
+		} else {
+			st::notifyFadeRight.fill(p, fade);
+		}
+		p.fillRect(style::rtlrect(fadeWidth, 0, actionsCacheWidth - fadeWidth, actionsCacheHeight, actionsCacheWidth), Exd::ToastStyle::Background());
 		p.drawPixmapRight(replyRight, _reply->y() - actionsTop, actionsCacheWidth, replyCache);
 	}
 	_buttonsCache = Ui::PixmapFromImage(std::move(actionsCacheImg));
@@ -800,7 +860,7 @@ bool Notification::checkLastInput(
 }
 
 void Notification::replyResized() {
-	changeHeight(st::notifyMinHeight + _replyArea->height() + st::notifyBorderWidth);
+	changeHeight(st::notifyMinHeight + _replyArea->height() + Exd::ToastStyle::ReplyInset());
 }
 
 void Notification::replyCancel() {
@@ -822,16 +882,31 @@ void Notification::updateGeometry(int x, int y, int width, int height) {
 void Notification::paintEvent(QPaintEvent *e) {
 	repaintText();
 
-	Painter p(this);
+	auto p = QPainter(this);
 	p.setClipRect(e->rect());
+	Exd::ToastStyle::ClipWindow(p, this);
+	if (height() > st::notifyMinHeight && Exd::Md3::Enabled()) {
+		p.fillRect(0, st::notifyMinHeight, width(), height() - st::notifyMinHeight,
+			Exd::ToastStyle::Background());
+	}
 	p.drawImage(0, 0, _cache);
 
-	auto buttonsTop = st::notifyTextTop + st::semiboldFont->height;
+	auto buttonsTop = Exd::ToastStyle::TitleTop() + st::semiboldFont->height;
 	if (a_actionsOpacity.animating()) {
 		p.setOpacity(a_actionsOpacity.value(1.));
-		p.drawPixmapRight(st::notifyBorderWidth, buttonsTop, width(), _buttonsCache);
+		Ui::DrawPixmapRight(
+			p,
+			st::notifyBorderWidth,
+			buttonsTop,
+			width(),
+			_buttonsCache);
 	} else if (_actionsVisible) {
-		p.drawPixmapRight(st::notifyBorderWidth, buttonsTop, width(), _buttonsCache);
+		Ui::DrawPixmapRight(
+			p,
+			st::notifyBorderWidth,
+			buttonsTop,
+			width(),
+			_buttonsCache);
 	}
 }
 
@@ -858,18 +933,18 @@ void Notification::repaintText() {
 	if (_cache.isNull()) {
 		return;
 	}
-	Painter p(&_cache);
+	auto p = QPainter(&_cache);
 	const auto adjusted = Ui::Text::AdjustCustomEmojiSize(st::emojiSize);
 	const auto skip = (adjusted - st::emojiSize + 1) / 2;
 	const auto margin = QMargins{ skip, skip, skip, skip };
-	p.fillRect(_titleRect.marginsAdded(margin), st::notificationBg);
-	p.fillRect(_textRect.marginsAdded(margin), st::notificationBg);
+	p.fillRect(_titleRect.marginsAdded(margin), Exd::ToastStyle::Background());
+	p.fillRect(_textRect.marginsAdded(margin), Exd::ToastStyle::Background());
 	paintTitle(p);
 	paintText(p);
 	update();
 }
 
-void Notification::paintTitle(Painter &p) {
+void Notification::paintTitle(QPainter &p) {
 	p.setPen(st::dialogsNameFg);
 	p.setFont(st::semiboldFont);
 	_titleCache.draw(p, {
@@ -883,7 +958,7 @@ void Notification::paintTitle(Painter &p) {
 	});
 }
 
-void Notification::paintText(Painter &p) {
+void Notification::paintText(QPainter &p) {
 	p.setPen(st::dialogsTextFg);
 	p.setFont(st::dialogsTextFont);
 	_textCache.draw(p, {
@@ -914,35 +989,32 @@ void Notification::updateNotifyDisplay() {
 		size() * style::DevicePixelRatio(),
 		QImage::Format_ARGB32_Premultiplied);
 	img.setDevicePixelRatio(style::DevicePixelRatio());
-	img.fill(st::notificationBg->c);
+	img.fill(Exd::ToastStyle::Background());
 
 	{
 		Painter p(&img);
-		p.fillRect(0, 0, w - st::notifyBorderWidth, st::notifyBorderWidth, st::notifyBorder);
-		p.fillRect(w - st::notifyBorderWidth, 0, st::notifyBorderWidth, h - st::notifyBorderWidth, st::notifyBorder);
-		p.fillRect(st::notifyBorderWidth, h - st::notifyBorderWidth, w - st::notifyBorderWidth, st::notifyBorderWidth, st::notifyBorder);
-		p.fillRect(0, st::notifyBorderWidth, st::notifyBorderWidth, h - st::notifyBorderWidth, st::notifyBorder);
+		Exd::ToastStyle::PaintFrame(p, w, h);
 
 		if (!options.hideNameAndPhoto) {
 			if (_fromScheduled && _history->peer->isSelf()) {
-				Ui::EmptyUserpic::PaintSavedMessages(p, st::notifyPhotoPos.x(), st::notifyPhotoPos.y(), width(), st::notifyPhotoSize);
+				Ui::EmptyUserpic::PaintSavedMessages(p, Exd::ToastStyle::PhotoPos().x(), Exd::ToastStyle::PhotoPos().y(), width(), Exd::ToastStyle::PhotoSize());
 				_userpicLoaded = true;
 			} else if (_history->peer->isRepliesChat()) {
-				Ui::EmptyUserpic::PaintRepliesMessages(p, st::notifyPhotoPos.x(), st::notifyPhotoPos.y(), width(), st::notifyPhotoSize);
+				Ui::EmptyUserpic::PaintRepliesMessages(p, Exd::ToastStyle::PhotoPos().x(), Exd::ToastStyle::PhotoPos().y(), width(), Exd::ToastStyle::PhotoSize());
 				_userpicLoaded = true;
 			} else {
 				_userpicView = _history->peer->createUserpicView();
 				_history->peer->loadUserpic();
-				_history->peer->paintUserpicLeft(p, _userpicView, st::notifyPhotoPos.x(), st::notifyPhotoPos.y(), width(), st::notifyPhotoSize);
+				_history->peer->paintUserpicLeft(p, _userpicView, Exd::ToastStyle::PhotoPos().x(), Exd::ToastStyle::PhotoPos().y(), width(), Exd::ToastStyle::PhotoSize());
 			}
 		} else {
-			p.drawPixmap(st::notifyPhotoPos.x(), st::notifyPhotoPos.y(), manager()->hiddenUserpicPlaceholder());
+			p.drawPixmap(Exd::ToastStyle::PhotoPos().x(), Exd::ToastStyle::PhotoPos().y(), manager()->hiddenUserpicPlaceholder());
 			_userpicLoaded = true;
 		}
 
-		int32 itemWidth = w - st::notifyPhotoPos.x() - st::notifyPhotoSize - st::notifyTextLeft - st::notifyClosePos.x() - st::notifyClose.width;
+		int32 itemWidth = w - Exd::ToastStyle::PhotoPos().x() - Exd::ToastStyle::PhotoSize() - st::notifyTextLeft - Exd::ToastStyle::ClosePos().x() - st::notifyClose.width;
 
-		QRect rectForName(st::notifyPhotoPos.x() + st::notifyPhotoSize + st::notifyTextLeft, st::notifyTextTop, itemWidth, st::semiboldFont->height);
+		QRect rectForName(Exd::ToastStyle::PhotoPos().x() + Exd::ToastStyle::PhotoSize() + st::notifyTextLeft, Exd::ToastStyle::TitleTop(), itemWidth, st::semiboldFont->height);
 		const auto reminder = _fromScheduled && _history->peer->isSelf();
 		if (!options.hideNameAndPhoto) {
 			if (_fromScheduled) {
@@ -964,14 +1036,19 @@ void Notification::updateNotifyDisplay() {
 			}
 		}
 
+		if (style::Md3Grouped() && canReply()) {
+			itemWidth = std::min(itemWidth, w - Exd::ToastStyle::PhotoPos().x()
+				- Exd::ToastStyle::PhotoSize() - st::notifyTextLeft
+				- _reply->width() - _replyPadding - style::ConvertScale(4));
+		}
 		const auto composeText = !options.hideMessageText
 			|| (!_reaction.empty() && !options.hideNameAndPhoto);
 		if (composeText) {
 			auto old = base::take(_textCache);
 			_textCache = Ui::Text::String(itemWidth);
 			auto r = QRect(
-				st::notifyPhotoPos.x() + st::notifyPhotoSize + st::notifyTextLeft,
-				st::notifyItemTop + st::semiboldFont->height,
+				Exd::ToastStyle::PhotoPos().x() + Exd::ToastStyle::PhotoSize() + st::notifyTextLeft,
+				Exd::ToastStyle::BodyTop() + st::semiboldFont->height,
 				itemWidth,
 				2 * st::dialogsTextFont->height);
 			const auto text = !_reaction.empty()
@@ -1023,8 +1100,8 @@ void Notification::updateNotifyDisplay() {
 			p.setFont(st::dialogsTextFont);
 			p.setPen(st::dialogsTextFgService);
 			p.drawText(
-				st::notifyPhotoPos.x() + st::notifyPhotoSize + st::notifyTextLeft,
-				st::notifyItemTop + st::semiboldFont->height + st::dialogsTextFont->ascent,
+				Exd::ToastStyle::PhotoPos().x() + Exd::ToastStyle::PhotoSize() + st::notifyTextLeft,
+				Exd::ToastStyle::BodyTop() + st::semiboldFont->height + st::dialogsTextFont->ascent,
 				st::dialogsTextFont->elided(
 					tr::lng_notification_preview(tr::now),
 					itemWidth));
@@ -1074,21 +1151,21 @@ void Notification::updatePeerPhoto() {
 	}
 	_userpicLoaded = true;
 
-	Painter p(&_cache);
+	auto p = QPainter(&_cache);
 	p.fillRect(
 		style::rtlrect(
 			QRect(
-				st::notifyPhotoPos,
-				QSize(st::notifyPhotoSize, st::notifyPhotoSize)),
+				Exd::ToastStyle::PhotoPos(),
+				QSize(Exd::ToastStyle::PhotoSize(), Exd::ToastStyle::PhotoSize())),
 			width()),
-		st::notificationBg);
+		Exd::ToastStyle::Background());
 	_peer->paintUserpicLeft(
 		p,
 		_userpicView,
-		st::notifyPhotoPos.x(),
-		st::notifyPhotoPos.y(),
+		Exd::ToastStyle::PhotoPos().x(),
+		Exd::ToastStyle::PhotoPos().y(),
 		width(),
-		st::notifyPhotoSize);
+		Exd::ToastStyle::PhotoSize());
 	_userpicView = {};
 	update();
 }
@@ -1145,8 +1222,8 @@ void Notification::showReplyField() {
 		st::notifyReplyArea,
 		Ui::InputField::Mode::MultiLine,
 		tr::lng_message_ph());
-	_replyArea->resize(width() - st::notifySendReply.width - 2 * st::notifyBorderWidth, st::notifySendReply.height);
-	_replyArea->moveToLeft(st::notifyBorderWidth, st::notifyMinHeight);
+	_replyArea->resize(width() - st::notifySendReply.width - 2 * Exd::ToastStyle::ReplyInset(), st::notifySendReply.height);
+	_replyArea->moveToLeft(Exd::ToastStyle::ReplyInset(), st::notifyMinHeight);
 	_replyArea->show();
 	_replyArea->setFocus();
 	_replyArea->setMaxLength(
@@ -1184,7 +1261,7 @@ void Notification::showReplyField() {
 	}, _replyArea->lifetime());
 
 	_replySend.create(this, st::notifySendReply);
-	_replySend->moveToRight(st::notifyBorderWidth, st::notifyMinHeight);
+	_replySend->moveToRight(Exd::ToastStyle::ReplyInset(), st::notifyMinHeight);
 	_replySend->show();
 	_replySend->setClickedCallback([this] { sendReply(); });
 
@@ -1362,16 +1439,19 @@ void HideAllButton::mouseReleaseEvent(QMouseEvent *e) {
 }
 
 void HideAllButton::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 	p.setClipRect(e->rect());
 
-	p.fillRect(rect(), _mouseOver ? st::lightButtonBgOver : st::lightButtonBg);
-	p.fillRect(0, 0, width(), st::notifyBorderWidth, st::notifyBorder);
-	p.fillRect(0, height() - st::notifyBorderWidth, width(), st::notifyBorderWidth, st::notifyBorder);
-	p.fillRect(0, st::notifyBorderWidth, st::notifyBorderWidth, height() - 2 * st::notifyBorderWidth, st::notifyBorder);
-	p.fillRect(width() - st::notifyBorderWidth, st::notifyBorderWidth, st::notifyBorderWidth, height() - 2 * st::notifyBorderWidth, st::notifyBorder);
+	Exd::ToastStyle::ClipWindow(p, this);
+	if (style::Md3Grouped()) {
+		const auto bg = Exd::ToastStyle::Background();
+		p.fillRect(rect(), _mouseOver ? Ui::Md3PlaqueBg(bg) : bg);
+	} else {
+		p.fillRect(rect(), _mouseOver ? st::lightButtonBgOver : st::lightButtonBg);
+	}
+	Exd::ToastStyle::PaintFrame(p, width(), height());
 
-	p.setFont(st::defaultLinkButton.font);
+	p.setFont(style::Md3Grouped() ? st::semiboldFont : st::defaultLinkButton.font);
 	p.setPen(_mouseOver ? st::lightButtonFgOver : st::lightButtonFg);
 	p.drawText(rect(), tr::lng_notification_hide_all(tr::now), style::al_center);
 }

@@ -18,6 +18,7 @@ void RemoveOverlay(int64 id);
 void RenderCanvas(int64 id, int width, int height, const QString &ops);
 double MeasureText(const QString &text, int sizePx, bool bold);
 QString UiMetrics();
+QString ViewGeometry(int64 id);
 int64 ThemeColor(const QString &name);
 
 } // namespace Exd::Views

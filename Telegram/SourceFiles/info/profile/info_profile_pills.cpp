@@ -61,57 +61,6 @@ void ShowMusicViewMenu(not_null<QWidget*> parent, bool toCard) {
 	menu->popup(QCursor::pos());
 }
 
-void SetupMusicCover(
-		not_null<MusicButton*> music,
-		not_null<DocumentData*> document,
-		not_null<UserData*> user,
-		rpl::lifetime &lifetime) {
-	lifetime.destroy();
-	music->setCover(QImage(), std::nullopt);
-	if (!Exd::Bool(u"profile_music_cover"_q)) {
-		return;
-	}
-	const auto media = document->createMediaView();
-	document->loadThumbnail(Data::FileOriginFullUser{ peerToUser(user->id) });
-	const auto apply = [=] {
-		const auto image = media->thumbnail();
-		if (!image || image->isNull()) {
-			return false;
-		}
-		const auto ratio = style::DevicePixelRatio();
-		const auto side = st::infoProfileBalancePillHeight
-			- 2 * style::ConvertScale(3);
-		auto source = image->original();
-		const auto square = std::min(source.width(), source.height());
-		source = source.copy(
-			(source.width() - square) / 2,
-			(source.height() - square) / 2,
-			square,
-			square);
-		auto scaled = source.scaled(
-			QSize(side, side) * ratio,
-			Qt::IgnoreAspectRatio,
-			Qt::SmoothTransformation).convertToFormat(
-				QImage::Format_ARGB32_Premultiplied);
-		scaled.setDevicePixelRatio(ratio);
-		const auto color = source.scaled(
-			1,
-			1,
-			Qt::IgnoreAspectRatio,
-			Qt::SmoothTransformation).pixelColor(0, 0);
-		music->setCover(Images::Circle(std::move(scaled)), color);
-		return true;
-	};
-	if (apply()) {
-		return;
-	}
-	document->session().downloaderTaskFinished(
-	) | rpl::filter([=] {
-		return apply();
-	}) | rpl::take(1) | rpl::on_next([] {
-	}, lifetime);
-}
-
 } // namespace
 namespace {
 
@@ -182,7 +131,7 @@ PillsRow::PillsRow(
 	) | rpl::on_next([=](DocumentData *document, bool card) {
 		if (document && !card) {
 			music->updateData({ Ui::Text::FormatSongNameFor(document) });
-			SetupMusicCover(music, document, user, _coverLifetime);
+			music->setCover(QImage(), std::nullopt);
 			music->show();
 		} else {
 			music->hide();

@@ -391,6 +391,7 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
     for key, values in (stored.get("paths") or {}).items():
         if _type(key) is _str and _type(values) is _list:
             paths_allowed[key] = {v for v in values if _type(v) is _str}
+    own_ports = {}
     net_rules = {}
     for key, rules in (stored.get("net") or {}).items():
         if _type(key) is _str and _type(rules) is _dict:
@@ -1476,6 +1477,8 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
             name = text_of(args[0]) if args else None
             if name is None:
                 return None if (args and args[0] is None) else "exDesktop sandbox: invalid host"
+            if is_loopback(_lower(_strip(_strip(name), "[]"))):
+                return None
             return check_net(owner, name)
         if event == "socket.getnameinfo":
             return check_net(owner, address_host(args[0]) or "") if args else None
@@ -1515,6 +1518,8 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
                 name = address_host(address)
                 if name is None:
                     return "exDesktop sandbox: invalid address"
+                if is_loopback(_lower(_strip(_strip(name), "[]"))) and address[1] in _dget(own_ports, owner, ()):
+                    return None
                 udp = False
                 try:
                     udp = (_sock_type(args[0]) & 0xF) == _SOCK_DGRAM
@@ -2163,6 +2168,28 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
         for method in ("send", "sendall", "write"):
             wrap_send(_ssl_module.SSLSocket, method)
         wrap_send(_ssl_module.SSLObject, "write", lambda obj: obj)
+        _sock_listen = _sock_module.socket.listen
+        _sock_name = _socket.socket.getsockname
+
+        def listen_wrapper(sock, *args):
+            result = _sock_listen(sock, *args)
+            try:
+                owner = owner_now()
+                address = _sock_name(sock)
+                if owner and owner != UNKNOWN and _type(address) is _tuple and _len(address) >= 2 \
+                        and _type(address[1]) is _int and is_loopback(_lower(text_of(address[0]) or "")):
+                    with mutex:
+                        ports = _dget(own_ports, owner)
+                        if ports is None:
+                            ports = _set()
+                            _dset(own_ports, owner, ports)
+                        ports.add(address[1])
+            except _Err:
+                pass
+            return result
+
+        listen_wrapper.__name__ = "listen"
+        _sock_module.socket.listen = listen_wrapper
     except _Err:
         pass
 
@@ -2213,10 +2240,14 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
     for native_name, index, out in (("media_info", 0, 1), ("install_file", 0, None), ("video_frame", 0, 2),
                                     ("audio_play", 1, None)):
         wrap_native(native_name, tg_target, index, out)
-    for native_name in ("dialogs_list", "compose_get", "compose_info", "peer_info", "get_history",
-                        "dialog_filters", "message_info", "compose_reply", "download_document"):
+    for native_name in ("dialogs_list", "compose_get", "compose_info", "compose_cursor", "peer_info", "get_history",
+                        "dialog_filters", "message_info", "compose_reply", "download_document", "document_progress", "document_state", "player_playlist", "player_state"):
         wrap_extra(native_name, "messages.read", "messages.read")
+    wrap_extra("select_dialog_filter", "hooks", "hooks")
+    wrap_extra("media_view_action", "hooks", "hooks")
+    wrap_extra("mention_results", "hooks", "hooks")
     wrap_extra("compose_set", "msg_send", "messages.send")
+    wrap_extra("compose_edit", "msg_send", "messages.send")
     try:
         host._exd_perm = lambda plugin_id, key, prompt=False, code=None: perm_check(
             plugin_id, key, prompt, False, None, code)

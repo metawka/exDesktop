@@ -18,9 +18,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtCore/QTimer>
 
+class QPainter;
+
 namespace Ui {
 class IconButton;
-class RoundButton;
+class RippleButton;
 class InputField;
 } // namespace Ui
 
@@ -266,8 +268,8 @@ private:
 	void updateGeometry(int x, int y, int width, int height) override;
 	void actionsOpacityCallback();
 	void repaintText();
-	void paintTitle(Painter &p);
-	void paintText(Painter &p);
+	void paintTitle(QPainter &p);
+	void paintText(QPainter &p);
 	void customEmojiCallback();
 
 	[[nodiscard]] Notifications::Manager::NotificationId myId() const;
@@ -300,7 +302,7 @@ private:
 	int _forwardedCount = 0;
 	bool _fromScheduled = false;
 	object_ptr<Ui::IconButton> _close;
-	object_ptr<Ui::RoundButton> _reply;
+	object_ptr<Ui::RippleButton> _reply;
 	object_ptr<Background> _background = { nullptr };
 	object_ptr<Ui::InputField> _replyArea = { nullptr };
 	object_ptr<Ui::IconButton> _replySend = { nullptr };

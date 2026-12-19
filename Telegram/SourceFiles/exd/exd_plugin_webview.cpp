@@ -17,6 +17,7 @@
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
+#include <QtCore/QUrl>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QScreen>
 
@@ -82,6 +83,29 @@ void Notify(int64 id, QJsonObject event) {
 	Exd::Plugins::Call(u"event"_q, event);
 }
 
+[[nodiscard]] bool IsLocalUrl(const QString &value) {
+	const auto url = QUrl(value);
+	const auto scheme = url.scheme().toLower();
+	if (scheme != u"http"_q && scheme != u"https"_q) {
+		return false;
+	}
+	const auto host = url.host().toLower();
+	return (host == u"127.0.0.1"_q)
+		|| (host == u"localhost"_q)
+		|| (host == u"::1"_q);
+}
+
+[[nodiscard]] bool SameOrigin(const QString &a, const QString &b) {
+	const auto first = QUrl(a);
+	const auto second = QUrl(b);
+	return first.isValid()
+		&& second.isValid()
+		&& !first.host().isEmpty()
+		&& (first.scheme().toLower() == second.scheme().toLower())
+		&& (first.host().toLower() == second.host().toLower())
+		&& (first.port(-1) == second.port(-1));
+}
+
 [[nodiscard]] Window::SessionController *ActiveSession() {
 	if (const auto window = Core::App().activeWindow()) {
 		return window->sessionController();
@@ -99,14 +123,16 @@ void Open(const QString &payload) {
 	const auto url = data.value(u"url"_q).toString();
 	const auto netOffPrefetch = data.value(u"net_off"_q).toBool(true);
 	const auto requestedBase = data.value(u"base_url"_q).toString();
-	const auto baseUrl = (!netOffPrefetch && requestedBase.startsWith(u"https://"_q))
+	const auto baseUrl = (!netOffPrefetch
+		&& (requestedBase.startsWith(u"https://"_q) || IsLocalUrl(requestedBase)))
 		? requestedBase
 		: u"https://plugin.exdesktop.local/"_q;
 	const auto width = std::clamp(data.value(u"width"_q).toInt(420), 240, 1600);
 	const auto height = std::clamp(data.value(u"height"_q).toInt(640), 200, 1200);
 	const auto interfaces = data.value(u"interfaces"_q).toArray();
 	const auto netOff = data.value(u"net_off"_q).toBool(true);
-	if (!url.isEmpty() && (netOff || !url.startsWith(u"https://"_q))) {
+	if (!url.isEmpty()
+		&& (netOff || !(url.startsWith(u"https://"_q) || IsLocalUrl(url)))) {
 		Notify(id, QJsonObject{ { u"event"_q, u"error"_q }, { u"reason"_q, u"network"_q } });
 		return;
 	}
@@ -158,7 +184,8 @@ void Open(const QString &payload) {
 	webview->setNavigationPolicyHandler([=](const QString &uri, bool newWindow) {
 		if (uri.startsWith(u"about:"_q)
 			|| uri.startsWith(u"data:"_q)
-			|| uri.startsWith(baseUrl)) {
+			|| uri.startsWith(baseUrl)
+			|| (!url.isEmpty() && SameOrigin(url, uri))) {
 			return true;
 		}
 		const auto allowed = Exd::Plugins::Call(u"event"_q, QJsonObject{
@@ -186,8 +213,13 @@ void Open(const QString &payload) {
 	if (!url.isEmpty()) {
 		webview->navigate(url);
 	} else {
-		const auto connect = netOff ? u"'none'"_q : u"https: wss:"_q;
-		const auto remote = netOff ? QString() : u" https:"_q;
+		const auto local = u" http://127.0.0.1:* http://localhost:* http://[::1]:*"_q;
+		const auto connect = netOff
+			? u"'none'"_q
+			: (u"https: wss:"_q
+				+ local
+				+ u" ws://127.0.0.1:* ws://localhost:* ws://[::1]:*"_q);
+		const auto remote = netOff ? QString() : (u" https:"_q + local);
 		const auto policy = u"default-src data: blob: 'unsafe-inline' 'unsafe-eval'"_q + remote
 			+ u"; object-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'; "_q
 			+ u"worker-src data: blob:"_q + remote + u"; "_q

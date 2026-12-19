@@ -130,11 +130,11 @@ def OnSeekBarChangeListener(on_progress_changed, on_start=None, on_stop=None):
 # Host
 
 def get_context():
-    return _compat._Context("applicationContext")
+    return _compat._ApplicationLoader.applicationContext
 
 
 def get_activity():
-    return _compat._Context("LaunchActivity")
+    return _compat._LaunchActivity.instance
 
 
 def copy_to_clipboard(text):

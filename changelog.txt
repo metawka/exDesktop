@@ -1,3 +1,42 @@
+7.5.3.1 (19.12.26)
+Added:
+- Updated to Telegram Desktop 7.5.3: News section and crash fixes
+- Character counter in all input fields, including Saved Messages, topics, file captions and editing
+- MD3: message notifications
+- MD3: Telegram toasts
+- Pixel notification sound, with a choice of Pixel, Telegram or a custom file
+- Client feature recommendations on the home screen
+- Separate home screen settings in Appearance
+- Option to turn off lyrics loading
+- Plugins: desktop compatibility score before installation
+- Plugins: icons for menu items and settings rows
+- Plugins: minimum exDesktop version with a warning on installation
+- Plugins: clickable author usernames
+- Plugins: new APIs for the player, media library, message field, folders, photo viewer, chat header and command suggestions
+- Plugins: one code base for desktop and Android
+
+Improved:
+- Plugin windows: effects, touch input, layout and backgrounds
+- MD3: AI porting, security analysis and unknown source windows
+- Mini player as three bubbles without a background
+- Home screen without overlaps and jumps when returning from a chat
+- Streamer mode on the home screen hides only messages
+- Folder highlight on click and shortened long folder names
+- Standard music view in the profile matches Telegram
+- Plugin safe mode turns on only after a crash caused by a plugin
+- AI keys and AI chat history are stored encrypted and excluded from settings export
+- Switching streamer and ghost mode by link requires confirmation
+- Readable plugin error messages
+
+Fixed:
+- Username cut off next to badges
+- Premium emoji when editing and in captions
+- Ghost mode with animated emoji
+- Crash when opening windows of some plugins
+- Plugins lost their trusted source status after a restart
+- Message spacing matches Telegram again
+- Many other bugs and shortcomings
+
 7.4.4.3 (28.11.26)
 Added:
 - "Recent actions" and "Administrators" buttons in the chat top bar. Thanks to AyuGram Desktop

@@ -70,6 +70,7 @@ public:
 	void setInReportMode(bool value);
 	void setExdSearchShown(bool shown);
 	void updateReportMessagesText(int selectedCount);
+	void setChannelBarVisit(not_null<QWidget*> list);
 
 	[[nodiscard]] bool isButtonActive() const;
 	[[nodiscard]] bool botStartShown() const;

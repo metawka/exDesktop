@@ -19,9 +19,9 @@ void ApplyBeforeStyles();
 [[nodiscard]] bool DrawerCorners();
 [[nodiscard]] bool Expressive();
 
+void ShowHomeSettingsBox(not_null<Window::SessionController*> controller);
 void ShowSettingsBox(not_null<Window::SessionController*> controller);
 
-// Right click menu that copies a deep link to each keyed box row.
 void SetupBoxLinks(
 	not_null<QWidget*> content,
 	not_null<Window::SessionController*> controller,

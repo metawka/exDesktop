@@ -18,6 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/section_memento.h"
 #include "window/section_widget.h"
 
+class QPainter;
 class History;
 class BotKeyboard;
 enum class SendMediaType;
@@ -36,6 +37,7 @@ namespace Api {
 struct MessageToSend;
 struct SendOptions;
 struct SendAction;
+struct AlbumOrder;
 struct VideoCoverEdit;
 struct ReadMetricTag;
 } // namespace Api
@@ -163,7 +165,7 @@ public:
 
 	bool confirmSendingFiles(const QStringList &files) override;
 	bool confirmSendingFiles(not_null<const QMimeData*> data) override;
-	void insertTextAtCursor(const QString &text) override;
+	bool insertTextAtCursor(const QString &text) override;
 	bool notify_switchInlineBotButtonReceived(
 		const QString &query,
 		UserData *samePeerBot,
@@ -251,7 +253,7 @@ public:
 		FullMsgId context,
 		bool showInMediaView) override;
 	void listPaintEmpty(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context) override;
 	QString listElementAuthorRank(not_null<const Element*> view) override;
 	bool listElementHideTopicButton(not_null<const Element*> view) override;
@@ -263,6 +265,7 @@ public:
 		Ui::ChatPaintContextArgs &&args) override;
 	base::unique_qptr<Ui::PopupMenu> listFillSenderUserpicMenu(
 		PeerId userpicPeerId) override;
+	PreviewDestination listSendDestination() override;
 	Ui::ElasticScroll *listScrollArea() const override;
 	bool listShowForumThreadBars() const override;
 
@@ -349,7 +352,7 @@ private:
 	void exdUpdateGlass(bool active, int top, int bottom);
 	[[nodiscard]] Exd::GlassLayout exdGlassLayout() const;
 	[[nodiscard]] bool exdSuggestShown() const;
-	void exdPaintSuggest(Painter &p);
+	void exdPaintSuggest(QPainter &p);
 	void updateAdaptiveLayout();
 	void saveHistoryScrollState(const ListMemento &state);
 	void saveState(not_null<ChatMemento*> memento);
@@ -366,7 +369,8 @@ private:
 	void showAtPosition(
 		Data::MessagePosition position,
 		FullMsgId originItemId,
-		const Window::SectionShow &params);
+		const Window::SectionShow &params,
+		std::optional<TimeId> videoTimestamp = std::nullopt);
 	void finishSending(const Api::SendOptions &options);
 	void setupSendingLanding();
 	[[nodiscard]] bool showsSendingItem(not_null<HistoryItem*> item) const;
@@ -420,7 +424,8 @@ private:
 		Api::SendOptions options,
 		mtpRequestId *const saveEditMsgRequestId,
 		bool spoilered,
-		Api::VideoCoverEdit videoCover);
+		Api::VideoCoverEdit videoCover,
+		std::shared_ptr<Api::AlbumOrder> albumOrder);
 	void chooseAttach(std::optional<bool> overrideSendImagesAsPhotos);
 	[[nodiscard]] SendMenu::Details sendMenuDetails() const override;
 	bool processChosenSticker(ChatHelpers::FileChosen &&chosen) override;
@@ -674,13 +679,6 @@ public:
 		MsgId highlightId = 0,
 		MessageHighlightId highlight = {});
 
-	struct Comments {
-	};
-	explicit ChatMemento(
-		Comments,
-		not_null<HistoryItem*> commentsItem,
-		MsgId commentId = 0);
-
 	void setReadInformation(
 		MsgId inboxReadTillId,
 		int unreadCount,
@@ -732,6 +730,12 @@ public:
 	[[nodiscard]] bool fromNews() const {
 		return _fromNews;
 	}
+	void setVideoTimestamp(std::optional<TimeId> timestamp) {
+		_videoTimestamp = timestamp;
+	}
+	[[nodiscard]] std::optional<TimeId> videoTimestamp() const {
+		return _videoTimestamp;
+	}
 
 	Data::ForumTopic *topicForRemoveRequests() const override;
 	Data::SavedSublist *sublistForRemoveRequests() const override;
@@ -765,6 +769,7 @@ private:
 	std::shared_ptr<Data::RepliesList> _replies;
 	QVector<FullMsgId> _replyReturns;
 	FullMsgId _originId;
+	std::optional<TimeId> _videoTimestamp;
 	bool _silentMissingMessage = false;
 	bool _activateChooseForReport = false;
 	bool _sendBotStart = false;

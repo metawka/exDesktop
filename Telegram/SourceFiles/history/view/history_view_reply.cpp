@@ -174,7 +174,7 @@ void ValidateBackgroundEmoji(
 				QImage::Format_ARGB32_Premultiplied);
 			data->firstGiftFrame.fill(Qt::transparent);
 			data->firstGiftFrame.setDevicePixelRatio(style::DevicePixelRatio());
-			auto p = Painter(&data->firstGiftFrame);
+			auto p = QPainter(&data->firstGiftFrame);
 			data->gift->paint(p, {
 				.textColor = QColor(255, 255, 255),
 				.position = QPoint(0, 0),
@@ -203,7 +203,7 @@ void ValidateBackgroundEmoji(
 			QImage::Format_ARGB32_Premultiplied);
 		data->firstFrameMask.fill(Qt::transparent);
 		data->firstFrameMask.setDevicePixelRatio(style::DevicePixelRatio());
-		auto p = Painter(&data->firstFrameMask);
+		auto p = QPainter(&data->firstFrameMask);
 		data->emoji->paint(p, {
 			.textColor = QColor(255, 255, 255),
 			.position = QPoint(0, 0),
@@ -365,9 +365,14 @@ void Reply::update(
 	const auto &fields = data->fields();
 	const auto &quote = fields.displayQuote();
 	const auto message = data->resolvedMessage.get();
-	const auto messageMedia = (message
-			&& (fields.todoItemId || !fields.pollOption.isEmpty()))
+	const auto restricted = message
+		&& !message->computeUnavailableReason().isEmpty();
+	const auto media = (message && !restricted)
 		? message->media()
+		: nullptr;
+	const auto messageMedia = (fields.todoItemId
+			|| !fields.pollOption.isEmpty())
+		? media
 		: nullptr;
 	const auto messageTodoList = messageMedia
 		? messageMedia->todolist()
@@ -382,11 +387,7 @@ void Reply::update(
 		&& taskIndex < messageTodoList->items.size())
 		? &messageTodoList->items[taskIndex]
 		: nullptr;
-	const auto messagePoll = messageMedia
-		? messageMedia->poll()
-		: message
-		? (message->media() ? message->media()->poll() : nullptr)
-		: nullptr;
+	const auto messagePoll = media ? media->poll() : nullptr;
 	const auto pollAnswer = (messagePoll && !fields.pollOption.isEmpty())
 		? messagePoll->answerByOption(fields.pollOption)
 		: nullptr;
@@ -413,13 +414,12 @@ void Reply::update(
 		: (messagePoll && fields.pollOption.isEmpty())
 		? &messagePoll->attachedMedia
 		: nullptr;
-	const auto hasPreview = (story && story->hasReplyPreview())
-		|| (message
-			&& message->media()
-			&& message->media()->hasReplyPreview())
-		|| (externalMedia && externalMedia->hasReplyPreview())
-		|| (pollMediaPtr
-			&& (pollMediaPtr->photo || pollMediaPtr->document));
+	const auto hasPreview = !restricted
+		&& ((story && story->hasReplyPreview())
+			|| (media && media->hasReplyPreview())
+			|| (externalMedia && externalMedia->hasReplyPreview())
+			|| (pollMediaPtr
+				&& (pollMediaPtr->photo || pollMediaPtr->document)));
 	_hasPreview = hasPreview ? 1 : 0;
 	_displaying = data->displaying() ? 1 : 0;
 	_multiline = data->multiline() ? 1 : 0;
@@ -454,7 +454,7 @@ void Reply::update(
 		? Ui::Text::Colorized(
 			Ui::Text::IconEmoji(&st::historyPollReplyIcon)
 		).append(messagePoll->question)
-		: (message && (quote.empty() || !fields.manualQuote))
+		: (message && (restricted || quote.empty() || !fields.manualQuote))
 		? message->inReplyText()
 		: !quote.empty()
 		? quote
@@ -485,7 +485,6 @@ void Reply::update(
 
 	if (_displaying) {
 		setLinkFrom(view, data);
-		const auto media = message ? message->media() : nullptr;
 		if (!media
 			|| !media->hasReplyPreview()
 			|| !media->hasSpoilerForPreview()) {
@@ -831,7 +830,7 @@ QSize Reply::countMultilineOptimalSize(
 }
 
 void Reply::paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Element*> view,
 		const Ui::ChatPaintContext &context,
 		int x,
@@ -1032,13 +1031,18 @@ void Reply::paint(
 						colorIndexPlusOne - 1,
 						colorCollectible)
 					: stm->msgServiceFg->c);
-				_name.drawLeftElided(
+				_name.draw(
 					p,
-					x + st::historyReplyPadding.left() + previewSkip,
-					y + st::historyReplyPadding.top(),
-					namew,
-					w + 2 * x,
-					_nameTwoLines ? 2 : 1);
+					{
+						.position = style::rtlpoint(
+							x + st::historyReplyPadding.left() + previewSkip,
+							y + st::historyReplyPadding.top(),
+							w + 2 * x - namew),
+						.availableWidth = namew,
+						.palette = context.textPalette,
+						.paused = context.paused,
+						.elisionLines = _nameTwoLines ? 2 : 1,
+					});
 				AyuFeatures::MessageShot::exdMarkName(p, QRect(
 					x + st::historyReplyPadding.left() + previewSkip,
 					y + st::historyReplyPadding.top(),
@@ -1049,7 +1053,7 @@ void Reply::paint(
 				p.setPen(inBubble
 					? stm->historyTextFg
 					: st->msgImgReplyBarColor());
-				view->prepareCustomEmojiPaint(p, context, _text);
+				view->prepareCustomEmojiPaint(_text);
 				auto replyToTextPalette = &(!inBubble
 					? st->imgReplyTextPalette()
 					: useColorCollectible
@@ -1079,7 +1083,6 @@ void Reply::paint(
 							bar),
 						bar / 2.,
 						bar / 2.);
-					p.setTextPalette(stm->textPalette);
 				} else _text.draw(p, {
 					.position = { textLeft, textTop },
 					.geometry = textGeometry(textw, firstLineSkip),
@@ -1091,12 +1094,12 @@ void Reply::paint(
 					.pausedSpoiler = pausedSpoiler,
 					.elisionLines = 1,
 				});
-				p.setTextPalette(stm->textPalette);
 			}
 		} else {
 			p.setFont(st::msgDateFont);
 			p.setPen(cache->icon);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				textLeft,
 				(y
 					+ st::historyReplyPadding.top()
@@ -1162,8 +1165,9 @@ TextWithEntities Reply::ComposePreviewName(
 		}
 		return to->author();
 	}();
-	if (const auto media = (replyTo.todoItemId
-			|| !replyTo.pollOption.isEmpty())
+	if (const auto media = ((replyTo.todoItemId
+				|| !replyTo.pollOption.isEmpty())
+			&& to->computeUnavailableReason().isEmpty())
 		? to->media()
 		: nullptr) {
 		if (const auto todolist = media->todolist()) {

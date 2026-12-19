@@ -1043,6 +1043,17 @@ class NumberPicker(android_views.SeekBar):
 
 
 class ContactsController(JavaObject):
+    @staticmethod
+    def formatName(first=None, last=None, max_length=0, *args):
+        if not isinstance(first, str) and first is not None and not isinstance(last, str):
+            user = first
+            first = getattr(user, "first_name", None) or (user.get("first_name") if isinstance(user, dict) else None)
+            last = getattr(user, "last_name", None) or (user.get("last_name") if isinstance(user, dict) else None)
+        text = " ".join(part.strip() for part in (str(first or ""), str(last or "")) if part and part.strip())
+        if max_length and len(text) > int(max_length):
+            text = text[:int(max_length)]
+        return text
+
     _java_name = "org.telegram.messenger.ContactsController"
     _store = {}
 
@@ -1154,9 +1165,36 @@ class Dialog(JavaObject):
         self._dismiss = None
         self._show = None
         self._cancelable = True
+        self._cancel = None
+        self._window = None
+        self._no_title = False
+        self._outside = True
+        self._key_listener = None
+
+    def requestWindowFeature(self, feature):
+        if int(feature) != self.getWindow().FEATURE_NO_TITLE:
+            return False
+        self._no_title = True
+        return True
+
+    def setOnKeyListener(self, listener):
+        self._key_listener = listener
+
+    def dispatchKeyEvent(self, event):
+        code = event.getKeyCode()
+        if android_views.call_listener(self._key_listener, "onKey", self, code, event):
+            return True
+        if code == 4 and self._cancelable and event.getAction() == 1:
+            self.cancel()
+            return True
+        return False
 
     def setContentView(self, view, *args):
         self._view = view
+        root = self.getWindow().getDecorView()
+        root.removeAllViews()
+        if view is not None:
+            root.addView(view, *args)
 
     def setTitle(self, title):
         self._title = str(title or "")
@@ -1165,13 +1203,15 @@ class Dialog(JavaObject):
         self._cancelable = bool(value)
 
     def setCanceledOnTouchOutside(self, value):
-        return None
+        self._outside = bool(value)
+        if self._outside:
+            self._cancelable = True
 
     def setOnDismissListener(self, listener):
         self._dismiss = listener
 
     def setOnCancelListener(self, listener):
-        self._dismiss = self._dismiss or listener
+        self._cancel = listener
 
     def setOnShowListener(self, listener):
         self._show = listener
@@ -1180,34 +1220,47 @@ class Dialog(JavaObject):
         return self._context
 
     def getWindow(self):
-        import exd_java_more2
-        return exd_java_more2.Window() if hasattr(exd_java_more2, "Window") else None
+        if self._window is None:
+            import exd_context
+            self._window = exd_context.Window()
+        return self._window
 
-    def findViewById(self, *args):
-        return None
+    def findViewById(self, view_id):
+        return self.getWindow().getDecorView().findViewById(view_id)
 
     def show(self):
-        if self._view is None:
+        if self._view is None or self._handle is not None:
             return None
-        self._handle = android_views._show_sheet(self._view, "alert", self._title)
-        if self._show is not None:
-            _listener_call(self._show, self)
+        root = self.getWindow().getDecorView()
+        if self._view.getParent() is not root:
+            self.setContentView(self._view)
+        handle = android_views._show_sheet(root, "alert", "" if self._no_title else self._title)
+        if handle is not None:
+            self._handle = handle
+            if isinstance(handle, android_views._SheetHandle):
+                handle.setOnDismissListener(lambda *_: self._closed(handle), self)
+            android_views.call_listener(self._show, "onShow", self)
         return None
 
     def isShowing(self):
         return self._handle is not None
 
-    def dismiss(self):
-        handle, self._handle = self._handle, None
-        if handle is not None:
-            try:
-                handle.dismiss()
-            except Exception:
-                pass
-        if self._dismiss is not None:
-            _listener_call(self._dismiss, self)
+    def _closed(self, handle):
+        if self._handle is handle:
+            self._handle = None
+            android_views.call_listener(self._dismiss, "onDismiss", self)
 
-    cancel = dismiss
+    def dismiss(self):
+        handle = self._handle
+        if handle is not None:
+            self._closed(handle)
+            handle.dismiss()
+
+    def cancel(self):
+        if self._handle is not None:
+            android_views.call_listener(self._cancel, "onCancel", self)
+            self.dismiss()
+
     hide = dismiss
 
 
@@ -1235,30 +1288,59 @@ class ProgressDialog(Dialog):
         super().__init__(context)
         self._message = ""
         self._progress = 0
+        self._max = 100
+        self._indeterminate = True
+        self._bar = None
+        self._label = None
 
     def setMessage(self, message):
         self._message = str(message or "")
+        if self._label is not None:
+            self._label.setText(self._message)
 
     def setProgress(self, value):
-        self._progress = int(value)
+        self._progress = max(0, min(self._max, int(value)))
+        if self._bar is not None:
+            self._bar.setProgress(self._progress)
 
-    def setIndeterminate(self, *args):
-        return None
+    def getProgress(self):
+        return self._progress
 
-    def setProgressStyle(self, *args):
-        return None
+    def incrementProgressBy(self, step):
+        self.setProgress(self._progress + int(step))
 
-    def setMax(self, *args):
-        return None
+    def setIndeterminate(self, value):
+        self._indeterminate = bool(value)
+        if self._bar is not None:
+            self._bar.setIndeterminate(self._indeterminate)
+
+    def isIndeterminate(self):
+        return self._indeterminate
+
+    def setProgressStyle(self, style):
+        self.setIndeterminate(style == self.STYLE_SPINNER)
+
+    def setMax(self, maximum):
+        self._max = max(0, int(maximum))
+        if self._bar is not None:
+            self._bar.setMax(self._max)
+        self.setProgress(self._progress)
+
+    def getMax(self):
+        return self._max
 
     def show(self):
         if self._view is None:
             layout = android_views.LinearLayout(self._context)
-            text = android_views.TextView(self._context)
-            text.setText(self._message or self._title)
-            layout.addView(text)
-            layout.addView(android_views.ProgressBar(self._context))
-            self._view = layout
+            layout.setOrientation(android_views.LinearLayout.VERTICAL)
+            self._label = android_views.TextView(self._context)
+            self._label.setText(self._message or self._title)
+            layout.addView(self._label)
+            self._bar = android_views.ProgressBar(self._context)
+            self.setMax(self._max)
+            self.setIndeterminate(self._indeterminate)
+            layout.addView(self._bar)
+            self.setContentView(layout)
         return super().show()
 
     @staticmethod
@@ -1556,6 +1638,27 @@ class ChatMessageCell(android_views.View):
         self.messageObject = message
         self.currentMessageObject = message
 
+        self.measureTime(message)
+
+    def measureTime(self, message):
+        from base_plugin import _partial
+        from exd_java import LocaleController
+        method = "ChatMessageCell.measureTime"
+        owner = getattr(message, "messageOwner", None)
+        self.viewsText = ""
+        self.viewsCount = 0
+        self.viewsLayout = None
+        if owner is None:
+            return
+        views = _partial(method, "read", "Message.views", self, owner, (),
+                         lambda: getattr(owner, "views", 0))
+        self.viewsCount = int(views or 0)
+        if self.viewsCount or int(getattr(owner, "flags", 0) or 0) & 1024:
+            self.viewsText = _partial(method, "call", "LocaleController.formatShortNumber",
+                                      self, None, (max(1, self.viewsCount), None),
+                                      LocaleController.formatShortNumber)
+            self.viewsLayout = self.viewsText
+
     def getMessageObject(self):
         return self.messageObject
 
@@ -1844,6 +1947,18 @@ class BaseFragment(JavaObject):
 
 # Images
 
+class _ScaledSize(JavaObject):
+    _java_name = "org.telegram.tgnet.TLRPC$TL_photoSize"
+
+    def __init__(self):
+        self.type = "x"
+        self.w = 0
+        self.h = 0
+        self.size = 0
+        self.location = None
+        self._exd_path = None
+
+
 class ImageLoader(JavaObject):
     _java_name = "org.telegram.messenger.ImageLoader"
     _instance = None
@@ -1872,9 +1987,28 @@ class ImageLoader(JavaObject):
             pass
         return bitmap
 
+    _scaled = [0]
+
     @staticmethod
     def scaleAndSaveImage(bitmap, max_width, max_height, *args):
-        return None
+        image = getattr(bitmap, "image", None)
+        if image is None:
+            return None
+        quality = args[0] if args and isinstance(args[0], int) and not isinstance(args[0], bool) else 80
+        width, height = image.size
+        scale = min(float(max_width or width) / max(1, width), float(max_height or height) / max(1, height), 1.0)
+        target = image.resize((max(1, int(width * scale)), max(1, int(height * scale)))) if scale < 1.0 else image
+        import _compat
+        folder = str(_compat._ApplicationLoader.getCacheDirFixed())
+        ImageLoader._scaled[0] += 1
+        path = os.path.join(folder, "exd_scaled_%d_%d.jpg" % (os.getpid(), ImageLoader._scaled[0]))
+        target.convert("RGB").save(path, "JPEG", quality=int(quality))
+        size = _ScaledSize()
+        size.type = "x" if max(target.size) >= 800 else "m"
+        size.w, size.h = target.size
+        size.size = os.path.getsize(path)
+        size._exd_path = path
+        return size
 
     def getImageFromMemory(self, *args):
         return None
@@ -3415,40 +3549,203 @@ class _MentionsAdapter(JavaObject):
     _java_name = "org.telegram.ui.Adapters.MentionsAdapter"
 
     def __init__(self, dialog_id=0, *args):
+        from exd_java_more4 import AndroidLongSparseArray
         self.dialog_id = int(dialog_id or 0)
-        self._results = []
+        self.currentAccount = tgnet_bridge.current_account()
+        self.searchResultUsernames = exd_java.ArrayList()
+        self.searchResultUsernamesMap = AndroidLongSparseArray()
+        self.searchingMentions = False
+        self.searchInDialogs = False
+        self.resultStartPosition = 0
+        self.resultLength = 0
+        self.lastText = ""
+        self.delegate = self
+        self._token = ""
+        self._building = False
+        self._visible = True
+        self._pending = False
+        self._sent = None
+        self.searchResultCommands = None
+        self.searchResultCommandsHelp = None
+        self.searchResultCommandsUsers = None
+        self.searchResultCommandsEphemeral = None
+        self.searchResultBotContext = None
+        self.searchResultHashtags = None
+        self.searchResultSuggestions = None
+        self.stickers = None
+        self._query = ""
+
+    def setDelegate(self, delegate):
+        self.delegate = delegate
 
     def getDialogId(self):
         return self.dialog_id
 
+    def setSearchingMentions(self, enabled):
+        self.searchingMentions = bool(enabled)
+        if not enabled:
+            self._clearResults()
+
+    def _clearResults(self):
+        from exd_java_more4 import AndroidLongSparseArray
+        self.searchResultUsernames = exd_java.ArrayList()
+        self.searchResultUsernamesMap = AndroidLongSparseArray()
+        self.searchResultCommands = self.searchResultCommandsHelp = None
+        self.searchResultCommandsUsers = self.searchResultCommandsEphemeral = None
+
+    def setSearchInDialogs(self, enabled):
+        self.searchInDialogs = bool(enabled)
+
     def getResultLength(self):
-        return 0
+        return self.resultLength
+
+    def getResultStartPosition(self):
+        return self.resultStartPosition
+
+    def _items(self):
+        return (self.stickers or self.searchResultBotContext or self.searchResultUsernames
+                or self.searchResultHashtags or self.searchResultCommands or self.searchResultSuggestions or ())
+
+    def getItemCount(self):
+        return len(self._items())
+
+    def getItem(self, index):
+        items = self._items()
+        return items[index] if 0 <= index < len(items) else None
 
     def getSearchResultUsernames(self):
-        return exd_java.ArrayList(self._results)
+        return self.searchResultUsernames
 
     def setSearchResultUsernames(self, results, *args):
-        self._results = list(results or [])
+        from exd_java_more4 import AndroidLongSparseArray
+        values = exd_java.ArrayList(results or ())
+        mapping = AndroidLongSparseArray()
+        for item in values:
+            mapping.put(item.id, item)
+        self.showUsersResult(values, mapping, True)
 
-    def __getattr__(self, name):
-        if name.startswith(("set", "notify", "clear")):
-            return lambda *a, **k: None
-        raise AttributeError(name)
+    def searchUsernameOrHashtag(self, text, position, messages=None, username=False, hashtag=False):
+        import re
+        self.lastText = str(text or "")
+        prefix = self.lastText.encode("utf-16-le")[:2 * max(0, int(position))].decode("utf-16-le", "ignore")
+        match = re.search(r"(?:^|\s)([@#/.][^\s]*)$", prefix)
+        self.resultLength = len(match.group(1).encode("utf-16-le")) // 2 if match else 0
+        self.resultStartPosition = len(prefix.encode("utf-16-le")) // 2 - self.resultLength
+
+    def showUsersResult(self, values, mapping, notify):
+        self.searchResultUsernames = values
+        self.searchResultUsernamesMap = mapping
+        if notify:
+            self.notifyDataSetChanged()
+
+    def needChangePanelVisibility(self, visible):
+        self._visible = bool(visible)
+        self.notifyDataSetChanged()
+
+    def _ids(self):
+        result = []
+        seen = set()
+        if self._visible:
+            for user in self.searchResultUsernames or ():
+                ident = int(getattr(user, "id", 0) or 0)
+                if ident > 0 and ident not in seen:
+                    result.append(ident)
+                    seen.add(ident)
+        return result
+
+    def _commands(self):
+        result = []
+        if not self._visible:
+            return result
+        descriptions = self.searchResultCommandsHelp or ()
+        for i, raw in enumerate(self.searchResultCommands or ()):
+            command = str(raw or "").strip()
+            if not command.startswith(".") or not command.casefold().startswith(self._query.casefold()):
+                continue
+            if len(command) > 128 or any(ch.isspace() for ch in command):
+                continue
+            helpText = str(descriptions[i] or "") if i < len(descriptions) else ""
+            result.append({"text": command, "help": helpText[:256]})
+            if len(result) >= 100:
+                break
+        return result
+
+    def notifyDataSetChanged(self):
+        if self._building or not self._token or self._pending:
+            return
+        import _extera
+        token = self._token
+        self._pending = True
+        def apply():
+            self._pending = False
+            if self._token != token:
+                return
+            commands = self._query.startswith(".")
+            if not commands and not self.searchingMentions:
+                return
+            values = self._commands() if commands else self._ids()
+            if values != self._sent:
+                import json
+                key = "commands" if commands else "ids"
+                _extera.mention_results(json.dumps({"token": token, key: values}))
+                self._sent = values
+        _extera.run_on_main(apply, 0)
 
 
 class _DialogsSearchAdapter(JavaObject):
     _java_name = "org.telegram.ui.Adapters.DialogsSearchAdapter"
 
     def __init__(self, *args):
-        self.searchResult = exd_java.ArrayList([])
+        self.currentAccount = 0
+        self.folderId = 0
+        self.clearSearch()
+
+    def clearSearch(self):
+        self.lastSearchText = ""
+        self.searchResult = exd_java.ArrayList()
+        self.searchResultNames = exd_java.ArrayList()
+        self.searching = False
+        self.totalCount = 0
+        self.searchCountText = ""
+
+    def searchDialogs(self, query, folderId=0, force=False):
+        value = str(query or "")
+        if not value.strip():
+            self.clearSearch()
+            return
+        if not force and self.lastSearchText == value and self.folderId == folderId:
+            return
+        self.clearSearch()
+        self.folderId = int(folderId)
+        self.lastSearchText = value
+        self.searching = True
+        words = value.casefold().split()
+        controller = tgnet_bridge.MessagesController.getInstance(self.currentAccount)
+        for dialog in controller.getDialogs(self.folderId):
+            title = str(dialog.title or "")
+            if not all(word in title.casefold() for word in words):
+                continue
+            peer = controller.getUser(dialog.id) if dialog.id > 0 else controller.getChat(-dialog.id)
+            if peer is not None:
+                self.searchResult.add(peer)
+                self.searchResultNames.add(exd_java.String(title))
+        self.totalCount = self.searchResult.size()
+        self.updateSearchCountText()
 
     def getItemCount(self):
         return self.searchResult.size()
 
-    def __getattr__(self, name):
-        if name.startswith(("set", "notify", "clear", "update")):
-            return lambda *a, **k: None
-        raise AttributeError(name)
+    def getItem(self, position):
+        return self.searchResult[position] if 0 <= position < self.getItemCount() else None
+
+    def isSearching(self):
+        return self.searching
+
+    def getLastSearchString(self):
+        return self.lastSearchText
+
+    def updateSearchCountText(self):
+        self.searchCountText = str(self.totalCount) if self.lastSearchText else ""
 
 
 # Pills

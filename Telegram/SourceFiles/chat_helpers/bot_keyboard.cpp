@@ -211,7 +211,7 @@ BotKeyboard::BotKeyboard(
 }
 
 void BotKeyboard::paintEvent(QPaintEvent *e) {
-	Painter p(this);
+	auto p = QPainter(this);
 
 	auto clip = e->rect();
 	if (!Ui::InMd3Glass(this)) {

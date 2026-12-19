@@ -18,11 +18,11 @@ _THEME_KEYS = {
     "key_dialogBackground": "boxBg",
     "key_dialogBackgroundGray": "windowBgOver",
     "key_dialogTextBlack": "boxTextFg",
-    "key_dialogTextGray": "windowSubFg",
-    "key_dialogTextGray2": "windowSubFg",
-    "key_dialogTextGray3": "windowSubFg",
-    "key_dialogTextGray4": "windowSubFg",
-    "key_dialogTextHint": "windowSubFg",
+    "key_dialogTextGray": "windowSubTextFg",
+    "key_dialogTextGray2": "windowSubTextFg",
+    "key_dialogTextGray3": "windowSubTextFg",
+    "key_dialogTextGray4": "windowSubTextFg",
+    "key_dialogTextHint": "windowSubTextFg",
     "key_dialogTextBlue": "windowActiveTextFg",
     "key_dialogTextBlue2": "windowActiveTextFg",
     "key_dialogTextLink": "windowActiveTextFg",
@@ -42,11 +42,11 @@ _THEME_KEYS = {
     "key_windowBackgroundGray": "windowBgOver",
     "key_windowBackgroundWhite": "windowBg",
     "key_windowBackgroundWhiteBlackText": "windowFg",
-    "key_windowBackgroundWhiteGrayText": "windowSubFg",
-    "key_windowBackgroundWhiteGrayText2": "windowSubFg",
-    "key_windowBackgroundWhiteGrayText3": "windowSubFg",
-    "key_windowBackgroundWhiteGrayText4": "windowSubFg",
-    "key_windowBackgroundWhiteHintText": "windowSubFg",
+    "key_windowBackgroundWhiteGrayText": "windowSubTextFg",
+    "key_windowBackgroundWhiteGrayText2": "windowSubTextFg",
+    "key_windowBackgroundWhiteGrayText3": "windowSubTextFg",
+    "key_windowBackgroundWhiteGrayText4": "windowSubTextFg",
+    "key_windowBackgroundWhiteHintText": "windowSubTextFg",
     "key_windowBackgroundWhiteGrayIcon": "menuIconFg",
     "key_windowBackgroundWhiteBlueHeader": "windowActiveTextFg",
     "key_windowBackgroundWhiteBlueText": "windowActiveTextFg",
@@ -55,7 +55,7 @@ _THEME_KEYS = {
     "key_windowBackgroundWhiteValueText": "windowActiveTextFg",
     "key_windowBackgroundWhiteRedText": "attentionButtonFg",
     "key_windowBackgroundWhiteGreenText": "boxTextFgGood",
-    "key_switchTrack": "windowSubFg",
+    "key_switchTrack": "windowSubTextFg",
     "key_switchTrackChecked": "activeButtonBg",
     "key_checkbox": "activeButtonBg",
     "key_checkboxCheck": "activeButtonFg",
@@ -120,6 +120,16 @@ def _rounded(radius, color):
 
 class _ThemeExtras:
     @staticmethod
+    def getColorOrDefault(key, resourcesProvider=None):
+        if isinstance(key, str):
+            key = _THEME_KEYS.get(key, _THEME_KEYS.get("key_" + key, key))
+        return android_views._Theme.getColor(key, resourcesProvider)
+
+    @staticmethod
+    def getDefaultColor(key):
+        return _ThemeExtras.getColorOrDefault(key)
+
+    @staticmethod
     def createSimpleSelectorRoundRectDrawable(radius, default_color=0, *args):
         return _rounded(radius, default_color)
 
@@ -173,6 +183,66 @@ class _ThemeExtras:
     def getCurrentTheme(*args):
         return _compat.Stub("Theme.ThemeInfo")
 
+    @staticmethod
+    def createEditTextDrawable(context=None, alert=False, *args):
+        return _rounded(android_views.dp(8), android_views.theme_color("windowBgOver"))
+
+    @staticmethod
+    def createInsetRoundRectDrawable(color=0, *args):
+        return _rounded(android_views.dp(8), color)
+
+    @staticmethod
+    def createCircleDrawable(size=0, color=0, *args):
+        return _rounded(android_views.dp(int(size or 0)) / 2.0, color)
+
+    @staticmethod
+    def createServiceDrawable(radius=0, *args):
+        return _rounded(radius, android_views.theme_color("msgServiceBg"))
+
+    @staticmethod
+    def getCachedWallpaper(*args):
+        return android_views.ColorDrawable(android_views.theme_color("windowBg"))
+
+    @staticmethod
+    def getCachedWallpaperNonBlocking(*args):
+        return _ThemeExtras.getCachedWallpaper()
+
+    @staticmethod
+    def isPatternWallpaper(*args):
+        return False
+
+    @staticmethod
+    def isWallpaperMotion(*args):
+        return False
+
+    @staticmethod
+    def getWallpaperColor(*args):
+        return android_views.theme_color("windowBg")
+
+
+def _chat_paint(size, color_key, bold=False):
+    import exd_java_more4
+    paint = exd_java_more4.TextPaint(1)
+    paint.setTextSize(android_views.dp(size))
+    paint.setColor(android_views.theme_color(color_key))
+    if bold:
+        paint.setTypeface(android_views.Typeface.DEFAULT_BOLD)
+    return paint
+
+
+_CHAT_PAINTS = {
+    "chat_msgTextPaint": (16, "historyTextInFg", False),
+    "chat_timePaint": (12, "historyOutIconFg", False),
+    "chat_audioTimePaint": (12, "historyFileInIconFg", False),
+    "chat_replyNamePaint": (14, "msgInReplyBarColor", True),
+    "chat_replyTextPaint": (14, "historyTextInFg", False),
+    "chat_namePaint": (14, "historyPeer1NameFg", True),
+    "chat_forwardNamePaint": (14, "msgInServiceFg", False),
+    "chat_infoPaint": (12, "historyOutIconFg", False),
+    "chat_docNamePaint": (15, "historyTextInFg", True),
+    "chat_actionTextPaint": (13, "msgServiceFg", False),
+}
+
 
 def _patch_theme():
     type(android_views._Theme).__getattr__ = _theme_meta_getattr
@@ -183,6 +253,11 @@ def _patch_theme():
     for key, palette in _THEME_KEYS.items():
         if key not in vars(android_views._Theme):
             setattr(android_views._Theme, key, palette)
+    for name, (size, color_key, bold) in _CHAT_PAINTS.items():
+        try:
+            setattr(android_views._Theme, name, _chat_paint(size, color_key, bold))
+        except Exception:
+            pass
 
 
 # Utilities
@@ -192,6 +267,77 @@ def _launch():
 
 
 class _AndroidUtilitiesExtras:
+    TYPEFACE_ROBOTO_REGULAR = "fonts/rregular.ttf"
+    leftBaseline = 72
+
+    @staticmethod
+    def getActivity(context=None):
+        return _launch()
+
+    @staticmethod
+    def getApplicationContext():
+        return _compat._ApplicationLoader.applicationContext
+
+    @staticmethod
+    def getCacheDir():
+        return _compat._ApplicationLoader.getCacheDirFixed()
+
+    @staticmethod
+    def isOnUIThread():
+        import threading
+        return threading.current_thread() is threading.main_thread()
+
+    @staticmethod
+    def removeFromParent(view=None):
+        parent = getattr(view, "getParent", lambda: None)() if view is not None else None
+        remove = getattr(parent, "removeView", None)
+        if callable(remove):
+            remove(view)
+            return True
+        return False
+
+    @staticmethod
+    def shakeView(view=None, *args):
+        if view is None:
+            return None
+        steps = (-6, 6, -4, 4, -2, 2, 0)
+        for index, value in enumerate(steps):
+            _compat._AndroidUtilities.runOnUIThread(
+                (lambda v=value: view.setTranslationX(android_views.dp(v))), index * 40)
+        return None
+
+    @staticmethod
+    def shakeViewSpring(view=None, *args):
+        return _AndroidUtilitiesExtras.shakeView(view)
+
+    @staticmethod
+    def updateViewVisibilityAnimated(view=None, show=True, *args):
+        if view is not None:
+            view.setVisibility(0 if show else 8)
+            view.setAlpha(1.0 if show else 0.0)
+        return None
+
+    @staticmethod
+    def formatShortDuration(seconds=0, *args):
+        seconds = int(seconds or 0)
+        hours, rest = divmod(abs(seconds), 3600)
+        minutes, secs = divmod(rest, 60)
+        sign = "-" if seconds < 0 else ""
+        return "%s%d:%02d:%02d" % (sign, hours, minutes, secs) if hours else "%s%d:%02d" % (sign, minutes, secs)
+
+    @staticmethod
+    def formatDuration(seconds=0, *args):
+        return _AndroidUtilitiesExtras.formatShortDuration(seconds)
+
+    @staticmethod
+    def showToast(text=None, *args):
+        try:
+            import _extera
+            _extera.toast(str(text or ""))
+        except Exception:
+            pass
+        return None
+
     TYPEFACE_ROBOTO_MEDIUM = "fonts/rmedium.ttf"
     TYPEFACE_ROBOTO_MONO = "fonts/rmono.ttf"
     TYPEFACE_MERRIWEATHER_BOLD = "fonts/mw_bold.ttf"
@@ -220,11 +366,15 @@ class _AndroidUtilitiesExtras:
 
     @staticmethod
     def hideKeyboard(view=None):
-        return None
+        clear = getattr(view, "clearFocus", None)
+        if callable(clear):
+            clear()
+        return False
 
     @staticmethod
     def cancelRunOnUIThread(runnable):
-        return None
+        import _compat
+        return bool(_compat._UI_PENDING.pop(id(runnable), None))
 
     @staticmethod
     def findActivity(context=None):
@@ -601,6 +751,222 @@ class MediaDataController(_Singleton):
     TYPE_FEATURED_EMOJIPACKS = 6
     TYPE_PREMIUM_STICKERS = 7
 
+    MEDIA_PHOTOVIDEO = 0
+    MEDIA_FILE = 1
+    MEDIA_AUDIO = 2
+    MEDIA_URL = 3
+    MEDIA_MUSIC = 4
+    MEDIA_GIF = 5
+    MEDIA_PHOTOS_ONLY = 6
+    MEDIA_VIDEOS_ONLY = 7
+    MEDIA_POLL = 8
+    MEDIA_TYPES_COUNT = 9
+    _filters = ("PhotoVideo", "Document", "RoundVoice", "Url", "Music", "Gif", "Photos", "Video", "Poll")
+
+    @staticmethod
+    def _kindOf(owner):
+        data = getattr(owner, "_exd_data", None)
+        if isinstance(data, dict):
+            kind = (data.get("media") or {}).get("type")
+            if kind:
+                return kind
+        media = getattr(owner, "media", None)
+        name = type(media).__name__
+        if name.endswith("MediaPhoto"):
+            return "photo"
+        if name.endswith("MediaPoll"):
+            return "poll"
+        document = getattr(media, "document", None)
+        if document is not None:
+            attrs = {type(v).__name__: v for v in getattr(document, "attributes", ()) or ()}
+            audio = attrs.get("TL_documentAttributeAudio")
+            video = attrs.get("TL_documentAttributeVideo")
+            if audio is not None:
+                return "voice" if audio.voice else "audio"
+            if "TL_documentAttributeSticker" in attrs:
+                return "sticker"
+            if "TL_documentAttributeAnimated" in attrs:
+                return "gif"
+            if video is not None:
+                return "round" if video.round_message else "video"
+            return "document"
+        return ""
+
+    @staticmethod
+    def getMediaType(message):
+        if message is None:
+            return -1
+        owner = message.messageOwner if isinstance(message, exd_java.MessageObject) else message
+        kind = MediaDataController._kindOf(owner)
+        types = {"photo": 0, "video": 0, "document": 1, "voice": 2, "round": 2,
+                 "audio": 4, "gif": 5, "poll": 8, "sticker": -1}
+        if kind in types:
+            return types[kind]
+        for entity in getattr(owner, "entities", ()) or ():
+            if type(entity).__name__ in ("TL_messageEntityUrl", "TL_messageEntityTextUrl", "TL_messageEntityEmail"):
+                return 3
+        return 3 if kind == "webpage" else -1
+
+    @staticmethod
+    def _matches(item, kind):
+        if kind == 6:
+            return item.isPhoto()
+        if kind == 7:
+            return item.isVideo()
+        return MediaDataController.getMediaType(item) == kind
+
+    def _localMedia(self, dialog, topic=0):
+        items = self.getMessagesStorage().getMessages(dialog, 500)
+        if topic:
+            if dialog == self.getUserConfig().getClientUserId():
+                items = [item for item in items if item.getForwardedFromId() == topic]
+            else:
+                items = [item for item in items if item.getTopicId() == topic or item.getId() == topic]
+        return sorted(items, key=lambda m: m.getId(), reverse=True)
+
+    def _fromServer(self, owner, dialog, topic):
+        owner.dialog_id = dialog
+        kind = self._kindOf(owner)
+        media = {"type": kind} if kind else {}
+        document = getattr(getattr(owner, "media", None), "document", None)
+        if document is not None:
+            media.update(document_id=document.id, mime=document.mime_type, size=document.size)
+            for attr in document.attributes or ():
+                for field in ("title", "performer", "file_name", "w", "h"):
+                    value = getattr(attr, field, None)
+                    if value is not None:
+                        media[field] = value
+                if getattr(attr, "duration", None):
+                    media["duration_ms"] = int(attr.duration * 1000)
+        reply = getattr(owner, "reply_to", None)
+        owner._exd_data = {
+            "id": owner.id, "dialog_id": dialog, "media": media,
+            "sender_id": tgnet_bridge._dialog_of(getattr(owner, "from_id", None)),
+            "topic_id": int(getattr(reply, "reply_to_top_id", 0) or topic or 0),
+            "text": getattr(owner, "message", "") or "",
+        }
+        return exd_java.MessageObject(self.currentAccount, owner)
+
+    def _search(self, dialog, topic, kind, count, older, newer, query, reaction, callback):
+        import client_utils
+        import _extera
+        import extera_host
+        if self.currentAccount != int(_extera.get_selected_account()):
+            return 0
+        plugin = extera_host.owner_now()
+        if plugin and not extera_host._perm(plugin, "messages.read", True, "MediaDataController.loadMedia"):
+            return 0
+        peer = tgnet_bridge.get_input_peer(dialog)
+        filter_ = exd_java._tl("TL_inputMessagesFilter" + self._filters[kind])
+        if peer is None or filter_ is None:
+            return 0
+        request = exd_java._tl("TL_messages_search", peer=peer, filter=filter_, q=query or "",
+                               offset_id=newer or older, add_offset=-count if newer else 0,
+                               limit=count, min_id=0, max_id=0, min_date=0, max_date=0, hash=0)
+        if request is None:
+            return 0
+        request.flags = 0
+        if topic:
+            if dialog == self.getUserConfig().getClientUserId():
+                request.saved_peer_id = tgnet_bridge.get_input_peer(topic)
+                if request.saved_peer_id is None:
+                    return 0
+                request.flags |= 4
+            else:
+                request.top_msg_id = int(topic)
+                request.flags |= 2
+        if reaction is not None:
+            convert = getattr(type(reaction), "toTLReaction", None)
+            value = reaction.toTLReaction() if callable(convert) else reaction
+            request.saved_reaction = exd_java.ArrayList([value])
+            request.flags |= 8
+
+        def done(response, error):
+            if error is not None or response is None:
+                callback(None, None)
+                return
+            raw = getattr(response, "messages", ()) or ()
+            items = exd_java.ArrayList(self._fromServer(m, dialog, topic) for m in raw
+                                       if type(m).__name__ != "TL_messageEmpty")
+            total = getattr(response, "count", None)
+            callback(items, max(len(items), int(total or 0)))
+        return client_utils.send_request(request, done, account=self.currentAccount)
+
+    def loadMedia(self, dialogId, count, max_id, min_id, type, topicId=0, fromCache=1,
+                  classGuid=0, requestIndex=0, reaction=None, query=None):
+        dialog, topic, kind = int(dialogId), int(topicId), int(type)
+        if not dialog or not 0 <= kind < self.MEDIA_TYPES_COUNT or int(count) <= 0:
+            return
+        limit = min(int(count), 100)
+        center = self.getNotificationCenter()
+
+        def local():
+            matches = [item for item in self._localMedia(dialog, topic)
+                       if self._matches(item, kind) and (not query or
+                           str(query).casefold() in str(item.messageText).casefold())]
+            if reaction is not None:
+                matches = [item for item in matches if any(
+                    getattr(entry, "chosen_order", None) is not None and
+                    getattr(entry, "reaction", None) == reaction
+                    for entry in getattr(getattr(item.messageOwner, "reactions", None), "results", ()) or ())]
+            window = [item for item in matches if (not max_id or item.getId() < max_id)
+                      and (not min_id or item.getId() > min_id)]
+            page = window[-limit:] if min_id else window[:limit]
+            return exd_java.ArrayList(page), len(matches), len(window) <= limit
+
+        def publish(items, total, end, cached):
+            center.postNotificationNameOnUIThread(center.mediaDidLoad, dialog, total, items,
+                                                  int(classGuid), kind, end, cached, int(requestIndex))
+
+        if fromCache and not query and reaction is None:
+            items, total, end = local()
+            if items or int(fromCache) == 2:
+                publish(items, total, end, True)
+                return
+
+        def received(items, total):
+            if items is None:
+                publish(*local(), True)
+            else:
+                publish(items, total, len(items) < limit or len(items) >= total, False)
+        if not self._search(dialog, topic, kind, limit, int(max_id), int(min_id), query, reaction, received):
+            publish(*local(), True)
+
+    def getMediaCount(self, dialogId, topicId, type, classGuid, fromCache=True):
+        kind = int(type)
+        if not 0 <= kind < self.MEDIA_TYPES_COUNT:
+            return
+        center = self.getNotificationCenter()
+        def publish(items, total):
+            cached = total is None
+            if cached:
+                total = sum(self._matches(m, kind) for m in self._localMedia(dialogId, topicId))
+            center.postNotificationNameOnUIThread(center.mediaCountDidLoad, dialogId, topicId,
+                                                  total, cached, kind)
+        if fromCache or not self._search(dialogId, topicId, kind, 1, 0, 0, "", None, publish):
+            publish(None, None)
+
+    def getMediaCounts(self, dialogId, topicId=0, classGuid=0):
+        items = self._localMedia(dialogId, topicId)
+        counts = [0] * self.MEDIA_TYPES_COUNT
+        for item in items:
+            kind = self.getMediaType(item)
+            if kind >= 0:
+                counts[kind] += 1
+            if item.isPhoto():
+                counts[self.MEDIA_PHOTOS_ONLY] += 1
+            elif item.isVideo():
+                counts[self.MEDIA_VIDEOS_ONLY] += 1
+        center = self.getNotificationCenter()
+        center.postNotificationNameOnUIThread(center.mediaCountsDidLoad, dialogId, topicId, counts)
+
+    def loadMusic(self, dialogId, maxId, minId):
+        music = [m for m in reversed(self._localMedia(dialogId)) if m.isMusic()]
+        before = exd_java.ArrayList(m for m in music if m.getId() < maxId)
+        after = exd_java.ArrayList(m for m in music if m.getId() > minId)
+        center = self.getNotificationCenter()
+        center.postNotificationNameOnUIThread(center.musicDidLoad, dialogId, before, after)
+
     @staticmethod
     def _sticker_set(data):
         if not data:
@@ -686,6 +1052,21 @@ class MediaDataController(_Singleton):
     def getStickerSetByName(self, name=None, *args):
         return self.getStickerSet(name)
 
+    def getStickerSetByEmojiOrName(self, value=None, *args):
+        return self.getStickerSet(value)
+
+    def loadStickersByEmojiOrName(self, value=None, *args):
+        result = self.getStickerSet(value)
+        if result is not None:
+            try:
+                import exd_android
+                center = exd_android.NotificationCenter.getInstance(0)
+                center.postNotificationName(exd_android.NotificationCenter.groupStickersDidLoad,
+                                            getattr(getattr(result, "set", None), "id", 0), result)
+            except Exception:
+                pass
+        return None
+
     def getStickerSetById(self, ident=None, *args):
         return self.getStickerSet(str(int(ident or 0))) if ident else None
 
@@ -733,24 +1114,107 @@ class MediaDataController(_Singleton):
 class MessagesStorage(_Singleton):
     _java_name = "org.telegram.messenger.MessagesStorage"
 
+    def __init__(self, account=0):
+        super().__init__(account)
+        self._transcriptions = {}
+        self._transcription_open = {}
+
+    def updateMessageVoiceTranscription(self, dialog_id=0, message_id=0, text=None, *args):
+        self._transcriptions[(int(dialog_id or 0), int(message_id or 0))] = text
+        if args and args[0] is not None and hasattr(args[0], "__dict__"):
+            args[0].voiceTranscription = text
+            self.updateMessageVoiceTranscriptionOpen(dialog_id, message_id, args[0])
+        return text
+
+    def updateMessageVoiceTranscriptionOpen(self, dialog_id=0, message_id=0, *args):
+        key = (int(dialog_id or 0), int(message_id or 0))
+        owner = args[0] if args else None
+        if isinstance(owner, bool):
+            self._transcription_open[key] = owner
+        elif owner is not None and hasattr(owner, "__dict__"):
+            self._transcription_open[key] = bool(vars(owner).get("voiceTranscriptionOpen", False))
+        return self._transcription_open.get(key, False)
+
+    def isVoiceTranscriptionOpen(self, dialog_id, message_id):
+        return self._transcription_open.get((int(dialog_id), int(message_id)), False)
+
+    def getVoiceTranscription(self, dialog_id=0, message_id=0):
+        return self._transcriptions.get((int(dialog_id or 0), int(message_id or 0)))
+
+    def getMainUnreadCount(self):
+        import _extera
+        native = getattr(_extera, "unread_count", None)
+        try:
+            return int(native() if native else 0)
+        except Exception:
+            return 0
+
+    def putUsersAndChats(self, users=None, chats=None, *args):
+        import tgnet_bridge
+        controller = tgnet_bridge.MessagesController.getInstance(self.currentAccount)
+        controller.putUsers(users, False)
+        controller.putChats(chats, False)
+        return True
+
     def getStorageQueue(self):
-        import exd_android
-        return exd_android._DispatchQueue("storageQueue")
+        import client_utils
+        return client_utils.get_queue_by_name("storageQueue:%d" % self.currentAccount)
 
     def getDatabase(self):
         return _compat.Stub("SQLiteDatabase")
 
-    def getDialogFolderId(self, *args):
-        return 0
+    def getDialogFolderId(self, dialog_id, *args):
+        return tgnet_bridge.MessagesController.getInstance(self.currentAccount).getDialogFolderId(dialog_id)
 
     def getUser(self, user_id):
-        return tgnet_bridge.get_user(user_id)
+        return tgnet_bridge.MessagesController.getInstance(self.currentAccount).getUser(user_id)
 
     def getChat(self, chat_id):
-        return tgnet_bridge.get_chat(chat_id)
+        return tgnet_bridge.MessagesController.getInstance(self.currentAccount).getChat(chat_id)
 
-    def putUsersAndChats(self, *args):
-        return None
+    def getUsers(self, ids):
+        return exd_java.ArrayList([user for ident in ids if (user := self.getUser(ident)) is not None])
+
+    def getChats(self, ids):
+        return exd_java.ArrayList([chat for ident in ids if (chat := self.getChat(ident)) is not None])
+
+    def getMessageObject(self, dialog_id, message_id):
+        import _extera
+        if self.currentAccount != int(_extera.get_selected_account()):
+            return None
+        did, mid = int(dialog_id), int(message_id)
+        if not did or not mid:
+            return None
+        raw = json.loads(_extera.message_info(did, mid) or "{}")
+        if raw.get("dialog_id") != did or raw.get("id") != mid:
+            return None
+        return exd_java.message_object(raw, self.currentAccount)
+
+    def getMessage(self, dialog_id, message_id):
+        message = self.getMessageObject(dialog_id, message_id)
+        return message.messageOwner if message is not None else None
+
+    def getDialog(self, dialog_id):
+        return tgnet_bridge.MessagesController.getInstance(self.currentAccount).getDialog(dialog_id)
+
+    def getMessages(self, dialog_id, limit=50, *args):
+        import _extera
+        if self.currentAccount != int(_extera.get_selected_account()):
+            return exd_java.ArrayList()
+        size = 50 if isinstance(limit, bool) else int(limit)
+        if size < 1:
+            return exd_java.ArrayList()
+        data = json.loads(_extera.get_history(int(dialog_id), min(500, size)) or "[]")
+        return exd_java.ArrayList([exd_java.message_object(row, self.currentAccount) for row in data
+                                   if int(row.get("dialog_id", 0)) == int(dialog_id)])
+
+    def getMessagesByIds(self, dialog_id, message_ids):
+        return exd_java.ArrayList([message for mid in message_ids
+                                   if (message := self.getMessage(dialog_id, mid)) is not None])
+
+    def getDialogUnreadCount(self, dialog_id):
+        dialog = self.getDialog(dialog_id)
+        return int(dialog.unread_count) if dialog is not None else 0
 
 
 class AccountInstance(_Singleton):
@@ -938,11 +1402,11 @@ class MediaController(_Singleton):
             return False
 
     def getPlayingMessageObject(self, *args):
-        data = self._state().get("message")
+        state = self._state()
+        data = state.get("message")
         if not data:
             return None
         message = exd_java.message_object(data, self.currentAccount)
-        state = self._state()
         duration = float(state.get("duration_ms") or 0)
         if duration > 0:
             message.audioProgress = float(state.get("position_ms") or 0) / duration
@@ -984,13 +1448,13 @@ class MediaController(_Singleton):
             return False
 
     def playNextMessage(self, *args):
-        return self._action("next")
+        return self._advanceCustom(1) or self._action("next")
 
     def playNextMessageWithoutOrder(self, *args):
         return self._action("next")
 
     def playPreviousMessage(self, *args):
-        return self._action("prev")
+        return self._advanceCustom(-1) or self._action("prev")
 
     def cleanupPlayer(self, *args):
         return self._action("close")
@@ -1007,33 +1471,208 @@ class MediaController(_Singleton):
     def getDuration(self, *args):
         return int(self._state().get("duration_ms") or 0)
 
+    def __init__(self, account=0):
+        super().__init__(account)
+        self.playlist = exd_java.ArrayList()
+        self.shuffledPlaylist = exd_java.ArrayList()
+        self.playlistMap = exd_java.HashMap()
+        self.currentPlaylistNum = -1
+        self.playlistClassGuid = 0
+        self._custom_order = False
+        self._playlist_anchor = None
+        self._playlist_owners = set()
+
+    def _resetPlaylist(self):
+        self.playlist.clear()
+        self.shuffledPlaylist.clear()
+        self.playlistMap.clear()
+        self._custom_order = False
+        self._playlist_anchor = None
+        self._playlist_owners.clear()
+        self.currentPlaylistNum = -1
+
+    @staticmethod
+    def _trackKey(item):
+        return (int(item.getDialogId()), int(item.getId())) if item is not None else None
+
+    def _nativePlaylist(self):
+        import _extera
+        if int(_extera.get_selected_account()) != self.currentAccount:
+            return exd_java.ArrayList()
+        native = getattr(_extera, "player_playlist", None)
+        if native is not None:
+            data = json.loads(native() or "[]")
+            return exd_java.ArrayList([exd_java.message_object(item, self.currentAccount) for item in data])
+        return exd_java.ArrayList()
+
+    def _preparePlaylist(self, messages, current, custom=False):
+        import random
+        seen = set()
+        items = exd_java.ArrayList()
+        for item in messages or ():
+            if not isinstance(item, exd_java.MessageObject) or item.currentAccount != self.currentAccount:
+                continue
+            key = self._trackKey(item)
+            if key in seen:
+                continue
+            seen.add(key)
+            items.add(item)
+        anchor = self._trackKey(current)
+        if current is not None and anchor not in seen:
+            items.add(current)
+        self._playlist_anchor = anchor
+        self._custom_order = bool(custom)
+        self.playlistClassGuid = (self.playlistClassGuid % 2147483646) + 1
+        self.playlist = items
+        self.playlistMap = exd_java.HashMap({item.getId(): item for item in items})
+        self.shuffledPlaylist = exd_java.ArrayList(items)
+        if len(items) > 1:
+            random.shuffle(self.shuffledPlaylist)
+        self._syncPlaylistIndex(anchor)
+        return bool(items)
+
+    def _syncPlaylistIndex(self, anchor):
+        active = self.shuffledPlaylist if self.isShuffleEnabled() else self.playlist
+        self.currentPlaylistNum = next((i for i, item in enumerate(active)
+                                        if self._trackKey(item) == anchor), -1)
+        return active
+
+    def didReceivedNotification(self, event, account, *args):
+        from exd_android import NotificationCenter as Center
+        if int(account) != self.currentAccount:
+            return
+        if len(args) == 1 and isinstance(args[0], (list, tuple)):
+            args = args[0]
+        if event == Center.messagePlayingDidReset:
+            if self._custom_order and self._playlist_anchor and args and args[0] == self._playlist_anchor[1]:
+                current = self.getPlayingMessageObject()
+                if current and self._trackKey(current) != self._playlist_anchor:
+                    if any(self._trackKey(m) == self._trackKey(current) for m in self.playlist):
+                        return
+            self._resetPlaylist()
+        elif event == Center.messagePlayingDidStart and args:
+            anchor = self._trackKey(args[0])
+            self._syncPlaylistIndex(anchor)
+            if self.currentPlaylistNum < 0:
+                self._preparePlaylist(self._nativePlaylist(), args[0])
+            else:
+                self._playlist_anchor = anchor
+        elif event in (Center.mediaDidLoad, Center.musicDidLoad) and self._playlist_anchor:
+            if not args or int(args[0]) != self._playlist_anchor[0]:
+                return
+            if event == Center.mediaDidLoad:
+                if len(args) < 5 or args[3] != self.playlistClassGuid or args[4] != MediaDataController.MEDIA_MUSIC:
+                    return
+                incoming = args[2] or ()
+            else:
+                if len(args) < 3:
+                    return
+                incoming = list(args[1] or ()) + list(args[2] or ())
+            known = {self._trackKey(item) for item in self.playlist}
+            for item in incoming:
+                if not isinstance(item, exd_java.MessageObject) or not item.isMusic():
+                    continue
+                key = self._trackKey(item)
+                if key in known or key[0] != self._playlist_anchor[0] or item.currentAccount != self.currentAccount:
+                    continue
+                known.add(key)
+                self.playlist.add(item)
+                self.shuffledPlaylist.add(item)
+                self.playlistMap.put(item.getId(), item)
+            if not self._custom_order:
+                self.playlist.sort(key=lambda m: m.getId())
+            self._syncPlaylistIndex(self._playlist_anchor)
+
     def getPlaylist(self, *args):
-        message = self.getPlayingMessageObject()
-        return exd_java.ArrayList([message] if message is not None else [])
+        if self.playlist:
+            return self.playlist
+        result = self._nativePlaylist()
+        if not result:
+            message = self.getPlayingMessageObject()
+            if message is not None:
+                result.add(message)
+        return result
 
     def getCurrentPlaylistNum(self, *args):
-        return 0
+        state = self._state()
+        items = self.getPlaylist()
+        if items is self.playlist and self.isShuffleEnabled():
+            items = self.shuffledPlaylist
+        self.currentPlaylistNum = next((i for i, item in enumerate(items) if self._same(state, item)), -1)
+        return self.currentPlaylistNum
+
+    def playMessageAtIndex(self, index):
+        items = self.shuffledPlaylist if self.shuffledPlaylist and self.isShuffleEnabled() else self.getPlaylist()
+        index = int(index)
+        return 0 <= index < len(items) and self.playMessage(items[index])
+
+    def _advanceCustom(self, step):
+        if not self._custom_order or not self.playlist:
+            return False
+        current = self.getPlayingMessageObject()
+        items = self._syncPlaylistIndex(self._trackKey(current))
+        if self.currentPlaylistNum < 0 or not items:
+            return False
+        index = self.currentPlaylistNum + int(step)
+        if 0 <= index < len(items):
+            return self.playMessageAtIndex(index)
+        if self.getRepeatMode() == self.REPEAT_MODE_LIST:
+            return self.playMessageAtIndex(index % len(items))
+        return True
 
     def setPlaylist(self, messages=None, current=None, *args):
+        items = list(messages or ())
+        if current is None:
+            current = items[0] if items else None
+        if not isinstance(current, exd_java.MessageObject) or current.currentAccount != self.currentAccount:
+            return False
+        import extera_host
+        self._preparePlaylist(items, current, True)
+        self._playlist_owners = {extera_host.owner_now()}
         return self.playMessage(current)
 
     def isDownloadingCurrentMessage(self, *args):
-        return False
+        return bool(self._state().get("loading"))
 
     def getRepeatMode(self, *args):
-        return 0
+        return int(self._state().get("repeat", self.REPEAT_MODE_NONE))
 
     def isShuffleEnabled(self, *args):
-        return False
+        return bool(self._state().get("shuffle"))
 
-    def getPlaybackSpeed(self, *args):
-        return 1.0
+    def getPlaybackSpeed(self, music=None, *args):
+        state = self._state()
+        if music is None:
+            music = state.get("type") == "song"
+        return float(state.get("audio_speed" if music else "voice_speed", 1.0))
 
-    def getWaveform(self, *args):
-        return None
+    def getWaveform(self, source=None, *args):
+        if source is None or isinstance(source, exd_java.MessageObject):
+            message = source if source is not None else self.getPlayingMessageObject()
+            if message is None:
+                return None
+            samples = message._media_data.get("waveform")
+            if samples and min(samples) >= 0:
+                return bytes(int(v) & 31 for v in samples)
+            return None
+        import wave
+        with wave.open(str(source), "rb") as stream:
+            width = stream.getsampwidth()
+            stride = max(1, (stream.getnframes() + 99) // 100)
+            peaks = []
+            for _ in range(100):
+                block = stream.readframes(stride)
+                if not block:
+                    break
+                values = (int.from_bytes(block[i:i + width], "little", signed=width != 1)
+                          for i in range(0, len(block), width))
+                bias = 128 if width == 1 else 0
+                peaks.append(max(abs(v - bias) for v in values))
+            scale = max(peaks, default=0) or 1
+            return bytes(round(31 * peak / scale) for peak in peaks)
 
     def isRecordingAudio(self, *args):
-        return False
+        return bool(self._state().get("recording"))
 
 
 # Locations
@@ -2483,6 +3122,109 @@ class PhotoViewer(JavaObject):
     _java_name = "org.telegram.ui.PhotoViewer"
     _instance = None
 
+    def __init__(self):
+        import exd_player
+        self.parentActivity = self.parentFragment = None
+        self.menuItem = exd_player.ActionBarMenuItem()
+        self.actionBar = ActionBar()
+        self._clearMedia()
+
+    def _clearMedia(self):
+        self.currentIndex = -1
+        self.currentMessageObject = None
+        self.currentDialogId = 0
+        self.avatarsDialogId = 0
+        self.imagesArr = exd_java.ArrayList()
+        self.imagesArrMessages = exd_java.ArrayList()
+        self.avatarsArr = exd_java.ArrayList()
+        self.totalImagesCount = 0
+        self._offset = self._loaded = 0
+        self._playing = False
+        self.isCurrentVideo = False
+        self._fullscreen = False
+        self._visible = False
+        self._token = ""
+
+    def setParentActivity(self, activity, *args):
+        self.parentActivity = activity
+        self.parentFragment = next((v for v in args if isinstance(v, tgnet_bridge.ChatActivity)), None)
+
+    def getParentActivity(self):
+        return self.parentActivity
+
+    def getCurrentMessageObject(self):
+        return self.currentMessageObject
+
+    def getCurrentIndex(self):
+        return self.currentIndex
+
+    def getCurrentDialogId(self):
+        return self.currentDialogId
+
+    def getCurrentAccount(self):
+        return tgnet_bridge.current_account()
+
+    def _nativeIndex(self, index, message, data):
+        index = max(0, int(index))
+        offset = int(data.get("offset") or 0)
+        loaded = max(index + 1, int(data.get("loaded") or 0))
+        for items in (self.imagesArr, self.imagesArrMessages, self.avatarsArr):
+            if self.currentDialogId != int(data.get("dialog_id") or 0):
+                items.clear()
+            shift = offset - self._offset
+            if shift > 0:
+                del items[:shift]
+            elif shift < 0:
+                items[:0] = [None] * min(-shift, loaded)
+            del items[loaded:]
+            if len(items) < loaded:
+                items.extend([None] * (loaded - len(items)))
+        self._offset, self._loaded = offset, loaded
+        self.currentIndex = index
+        self.totalImagesCount = max(index + 1, int(data.get("count") or 0))
+        self.currentMessageObject = message
+        self.currentDialogId = int(data.get("dialog_id") or 0)
+        self.avatarsDialogId = self.currentDialogId if data.get("avatar") else 0
+        self.isCurrentVideo = bool(data.get("video"))
+        self._fullscreen = bool(data.get("fullscreen"))
+        self._playing = bool(data.get("playing"))
+        self._visible = True
+        self._token = str(data.get("token") or "")
+        self.avatarsArr[index] = None
+        self.imagesArr[index] = self.imagesArrMessages[index] = message
+        if self.avatarsDialogId and data.get("photo_id"):
+            self.avatarsArr[index] = exd_java._tl("TL_photo", id=int(data["photo_id"]))
+
+    def _command(self, action, value=0):
+        import _extera
+        if not self._visible or not self._token:
+            return False
+        _extera.media_view_action(self._token, action, int(value))
+        return True
+
+    def closePhoto(self, animated=True, fromEditMode=False):
+        return self._command("close")
+
+    def setImageIndex(self, index, *args):
+        if int(index) < 0 or int(index) >= self._loaded:
+            return False
+        return self._command("index", index)
+
+    def isPlaying(self):
+        return bool(self.isCurrentVideo and self._visible and self.__dict__.get("_playing"))
+
+    @staticmethod
+    def isShowingImage(item):
+        viewer = PhotoViewer._instance
+        if viewer is None or not viewer._visible or item is None:
+            return False
+        current = viewer.currentMessageObject
+        if isinstance(item, exd_java.MessageObject) and current is not None:
+            return current.getId() == item.getId() and current.getDialogId() == item.getDialogId()
+        if isinstance(item, str) and current is not None:
+            return bool(item) and item == current.getFileName()
+        return False
+
     @staticmethod
     def getInstance():
         if PhotoViewer._instance is None:
@@ -2499,17 +3241,40 @@ class PhotoViewer(JavaObject):
 
     @staticmethod
     def hasInstance():
-        return PhotoViewer._shown()
+        return PhotoViewer._instance is not None
 
     def isVisible(self):
         return self._shown()
 
     def isOpenedFullScreenVideo(self):
-        return False
+        return self._visible and self.isCurrentVideo and self._fullscreen
 
 
 class ActionBar(JavaObject):
     _java_name = "org.telegram.ui.ActionBar.ActionBar"
+
+    def __init__(self, *args):
+        self.title = ""
+        self.subtitle = ""
+        self.titleAnimated = False
+        self.titleDuration = 0
+
+    def setTitle(self, title):
+        self.title = str(title or "")
+
+    def setSubtitle(self, subtitle):
+        self.subtitle = str(subtitle or "")
+
+    def setTitleAnimated(self, title, animated, duration, interpolator=None):
+        self.titleAnimated = bool(animated)
+        self.titleDuration = int(duration)
+        self.setTitle(title)
+
+    def getTitle(self):
+        return self.title
+
+    def getSubtitle(self):
+        return self.subtitle
 
     @staticmethod
     def getCurrentActionBarHeight(*args):
@@ -2527,7 +3292,6 @@ class CodeHighlighting(JavaObject):
 # Stubs
 
 _STUB_NAMES = (
-    "com.exteragram.messenger.plugins.ui.PluginsActivity",
     "com.exteragram.messenger.plugins.ui.components.PluginCell",
     "com.exteragram.messenger.plugins.ui.components.templates.UniversalFragment",
     "com.exteragram.messenger.plugins.models.HeaderSetting",
@@ -2541,25 +3305,20 @@ _STUB_NAMES = (
     "org.telegram.ui.Components.StickerImageView",
     "org.telegram.ui.Stories.recorder.ButtonWithCounterView",
     "org.telegram.ui.Gifts.GiftSheet",
-    "org.telegram.ui.MessageSendPreview",
     "org.telegram.ui.SettingsActivity",
     "org.telegram.ui.Components.AlertsCreator",
-    "dalvik.system.InMemoryDexClassLoader",
     "android.app.Dialog",
     "android.app.ActivityManager",
     "android.graphics.drawable.RippleDrawable",
-    "com.exteragram.messenger.badges.BadgesController",
-    "com.exteragram.messenger.api.dto.BadgeDTO",
     "com.exteragram.messenger.pillstack.core.PillRegistry",
     "com.exteragram.messenger.pillstack.core.PillStackConfig",
-    "com.exteragram.messenger.utils.AppUtils",
-    "com.exteragram.messenger.utils.ChatUtils",
 )
 
 
 def _stub(name):
     short = name.rsplit(".", 1)[-1]
-    cls = type(short, (JavaObject,), {"_java_name": name, "_exd_stub": True})
+    cls = type(short, (JavaObject,), {"_java_name": name, "_exd_stub": True,
+                                      "__init__": lambda self, *args, **kwargs: None})
     holder = {}
 
     def get_instance(*args):
@@ -2572,8 +3331,187 @@ def _stub(name):
 
 
 _stubs = {name: _stub(name) for name in _STUB_NAMES}
-_badges = _stubs["com.exteragram.messenger.badges.BadgesController"]
-_badges.INSTANCE = _badges()
+class BadgeDTO(JavaObject):
+    _java_name = "com.exteragram.messenger.api.dto.BadgeDTO"
+
+    def __init__(self, documentId=0, text=None, *args):
+        self.documentId = int(getattr(documentId, "longValue", lambda: documentId)() or 0)
+        self.text = None if text is None else str(text)
+
+    def getDocumentId(self):
+        return self.documentId
+
+    def getText(self):
+        return self.text
+
+
+class BadgeInfo(JavaObject):
+    _java_name = "com.exteragram.messenger.badges.source.BadgeInfo"
+
+    def __init__(self, badge=None, status=None, isLocal=False, *args):
+        self.badge = badge
+        self.status = status
+        self.isLocal = bool(isLocal)
+
+    def getBadge(self):
+        return self.badge
+
+    def getStatus(self):
+        return self.status
+
+
+class BadgesController(JavaObject):
+    _java_name = "com.exteragram.messenger.badges.BadgesController"
+    INSTANCE = None
+
+    @staticmethod
+    def getInstance():
+        return BadgesController.INSTANCE
+
+    def getBadge(self, peer=None, *args):
+        import _extera
+        ident = getattr(peer, "id", peer)
+        try:
+            ident = int(ident or 0)
+        except (TypeError, ValueError):
+            return None
+        if not ident:
+            return None
+        is_user = type(peer).__name__.lower().find("chat") < 0 and type(peer).__name__.lower().find("channel") < 0
+        native = getattr(_extera, "badge_info", None)
+        try:
+            raw = native(ident if is_user else -ident) if native else ""
+        except Exception:
+            raw = ""
+        if not raw:
+            return None
+        document, _, text = str(raw).partition("|")
+        return BadgeDTO(int(document or 0), text or None)
+
+    def isBadgeOwner(self, peer=None, *args):
+        return self.getBadge(peer) is not None
+
+
+class ApiBadgeSource(JavaObject):
+    _java_name = "com.exteragram.messenger.badges.source.ApiBadgeSource"
+    INSTANCE = None
+
+    def getBadge(self, peer=None, *args):
+        return BadgesController.INSTANCE.getBadge(peer)
+
+
+class MessageSendPreview(JavaObject):
+    _java_name = "org.telegram.ui.MessageSendPreview"
+
+    def __init__(self, *args):
+        self.options = None
+
+    def setItemOptions(self, options=None, *args):
+        self.options = options
+
+    def dismiss(self, *args):
+        return None
+
+
+class PluginsActivity(JavaObject):
+    _java_name = "com.exteragram.messenger.plugins.ui.PluginsActivity"
+
+    def __init__(self, *args):
+        self.arguments = args[0] if args else None
+
+    def onFragmentCreate(self, *args):
+        return True
+
+    def _exd_present(self):
+        import _extera
+        _extera.open_url("tg://settings/extera/plugins")
+
+    def createView(self, context=None, *args):
+        return None
+
+
+class MainTabsActivity(tgnet_bridge.DialogsActivity):
+    _java_name = "org.telegram.ui.MainTabsActivity"
+
+    def __new__(cls, *args, **kwargs):
+        return object.__new__(cls)
+
+    def __init__(self, *args):
+        tgnet_bridge.DialogsActivity.__init__(self, 0)
+
+    def getDialogsActivity(self):
+        return self.__dict__.get("dialogsActivity") or tgnet_bridge.navigation.root()
+
+
+class ChatUtils(JavaObject):
+    _java_name = "com.exteragram.messenger.utils.ChatUtils"
+    _instances = {}
+
+    def __init__(self, account=0):
+        self.account = int(account or 0)
+
+    @classmethod
+    def getInstance(cls, account=0):
+        key = (cls, int(account or 0))
+        if key not in ChatUtils._instances:
+            ChatUtils._instances[key] = cls(account)
+        return ChatUtils._instances[key]
+
+    def getPathToMessage(self, message=None, *args):
+        import exd_android
+        owner = getattr(message, "messageOwner", message)
+        return exd_android.FileLoader.getInstance(self.account).getPathToMessage(owner)
+
+    def getMessageText(self, message=None, *args):
+        owner = getattr(message, "messageOwner", message)
+        text = getattr(message, "messageText", None)
+        if text is None:
+            text = owner.get("message") if isinstance(owner, dict) else getattr(owner, "message", "")
+        return "" if text is None else str(text)
+
+    def getDialogId(self, message=None, *args):
+        getter = getattr(message, "getDialogId", None)
+        return int(getter()) if callable(getter) else 0
+
+
+class ChatsChatUtils(ChatUtils):
+    _java_name = "com.exteragram.messenger.utils.chats.ChatUtils"
+
+
+class _Gson:
+    def toJson(self, value, *args):
+        return json.dumps(value, ensure_ascii=False, default=lambda o: getattr(o, "__dict__", str(o)))
+
+    def fromJson(self, text, *args):
+        return json.loads(str(text or "null"))
+
+
+class AppUtils(JavaObject):
+    _java_name = "com.exteragram.messenger.utils.AppUtils"
+    _gson = _Gson()
+
+    @staticmethod
+    def getGson():
+        return AppUtils._gson
+
+    @staticmethod
+    def logInternal(*args):
+        try:
+            import extera_host
+            extera_host.log(" ".join(str(part) for part in args))
+        except Exception:
+            pass
+
+    @staticmethod
+    def isAppInBackground(*args):
+        return False
+
+
+BadgesController.INSTANCE = BadgesController()
+ApiBadgeSource.INSTANCE = ApiBadgeSource()
+exd_java._register(ChatUtils, ChatsChatUtils, AppUtils, BadgeDTO, BadgeInfo, BadgesController, ApiBadgeSource,
+                  MessageSendPreview, PluginsActivity,
+                  MainTabsActivity)
 
 
 # Install

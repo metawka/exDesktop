@@ -10,9 +10,6 @@ struct SendAction;
 
 namespace Exd::RoundVideo {
 
-void ChooseAndSend(
-	not_null<Window::SessionController*> controller,
-	Api::SendAction action);
 void ShowForPath(
 	not_null<Window::SessionController*> controller,
 	const QString &path,

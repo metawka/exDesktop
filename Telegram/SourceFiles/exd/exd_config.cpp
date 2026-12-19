@@ -1,7 +1,10 @@
 #include "exd/exd_config.h"
 
+#include "exd/exd_secure.h"
+
 #include <QtCore/QJsonDocument>
 
+#include <map>
 #include <set>
 #include <QtCore/QFile>
 #include <QtCore/QSaveFile>
@@ -11,6 +14,7 @@
 #include <DbgHelp.h>
 #endif
 #include <rpl/combine.h>
+#include <crl/crl_time.h>
 
 namespace Exd {
 namespace {
@@ -23,9 +27,7 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"translate_chats"_q, false },
 		{ u"translate_provider"_q, 0 },
 		{ u"smooth_scroll_speed"_q, 1 },
-		{ u"translate_target"_q, QString() },
 		{ u"translate_follow_app"_q, false },
-		{ u"translate_skip"_q, QString() },
 		{ u"exd_hidden_topics"_q, QString() },
 		{ u"exd_shot_background"_q, true },
 		{ u"exd_shot_date"_q, true },
@@ -86,7 +88,6 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"disable_colorful_replies"_q, false },
 		{ u"install_conf"_q, QString() },
 		{ u"show_id_dc"_q, 1 },
-		{ u"hide_archive"_q, false },
 
 		{ u"avatar_corners"_q, 28 },
 		{ u"bubble_radius"_q, 16 },
@@ -105,8 +106,6 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"streamer_name"_q, true },
 		{ u"streamer_avatar"_q, true },
 		{ u"streamer_profile"_q, true },
-		{ u"streamer_private"_q, true },
-		{ u"streamer_channels"_q, true },
 		{ u"streamer_phone"_q, 0 },
 		{ u"streamer_username"_q, 0 },
 		{ u"streamer_id"_q, 0 },
@@ -158,11 +157,14 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"hide_spam_emoji_status"_q, false },
 		{ u"kpm_notice_ack"_q, false },
 		{ u"md3_home"_q, true },
+		{ u"md3_home_clock"_q, true },
 		{ u"md3_home_summary"_q, true },
+		{ u"md3_home_waiting"_q, true },
+		{ u"md3_home_recommendations"_q, true },
 		{ u"md3_home_reveal"_q, false },
 		{ u"sbx_leak_tokens"_q, false },
-		{ u"profile_music_cover"_q, true },
 		{ u"exd_profile_music_card"_q, true },
+		{ u"player_lyrics"_q, true },
 		{ u"keep_locally_peers"_q, QString() },
 		{ u"chars_counter"_q, true },
 		{ u"select_service"_q, true },
@@ -194,8 +196,8 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"pause_on_minimize_round"_q, false },
 
 		{ u"md3_switches"_q, true },
+		{ u"md3_switches_muted"_q, false },
 		{ u"md3_sliders"_q, true },
-		{ u"material_design"_q, true },
 		{ u"md3"_q, true },
 		{ u"md3_google_sans"_q, true },
 		{ u"md3_grouped"_q, true },
@@ -205,7 +207,6 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"md3_intro_shown"_q, false },
 		{ u"md3_rounded_selection"_q, true },
 		{ u"md3_floating_field"_q, true },
-		{ u"md3_panels_glass"_q, false },
 		{ u"md3_drawer_corners"_q, true },
 		{ u"md3_expressive"_q, true },
 		{ u"exd_sync_auto"_q, false },
@@ -231,11 +232,10 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"ws_proxy_secure"_q, true },
 		{ u"ws_proxy_fake_tls"_q, QString() },
 		{ u"ws_proxy_log"_q, false },
-		{ u"welcome_shown"_q, false },
 		{ u"wizard_shown"_q, false },
 		{ u"changelog_seen"_q, 0 },
 		{ u"notify_sound"_q, QString() },
-		{ u"local_premium_emoji"_q, false },
+		{ u"local_premium_emoji"_q, true },
 		{ u"local_premium"_q, false },
 		{ u"premium_no_ads"_q, true },
 		{ u"transcribe_provider"_q, 0 },
@@ -259,7 +259,6 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"exd_link_hint"_q, true },
 		{ u"exd_keyword_radar"_q, false },
 		{ u"exd_noise_collapse"_q, false },
-		{ u"exd_shot_background"_q, true },
 		{ u"exd_save_ttl"_q, false },
 		{ u"exd_radar_name"_q, true },
 		{ u"exd_radar_words"_q, QString() },
@@ -317,6 +316,7 @@ void Config::load() {
 	const auto document = QJsonDocument::fromJson(file.readAll());
 	if (document.isObject()) {
 		_values = document.object();
+		_values.remove(u"local_premium_emoji"_q);
 	}
 	const auto old = [&](const QString &key, bool fallback) {
 		return _values.contains(key)
@@ -389,12 +389,23 @@ QJsonValue Config::value(const QString &key) const {
 	const_cast<Config*>(this)->load();
 	const auto i = _values.constFind(key);
 	if (i != _values.constEnd()) {
+		if (Secure::IsSecretConfigKey(key)
+			&& Secure::IsSealed(i->toString())) {
+			const auto plain = Secure::Unseal(i->toString());
+			if (!plain) {
+				return QString();
+			}
+			return *plain;
+		}
 		return *i;
 	}
 	return Defaults().value(key);
 }
 
 void Config::set(const QString &key, QJsonValue value) {
+	if (key == u"local_premium_emoji"_q) {
+		return;
+	}
 	load();
 	if (value == Defaults().value(key)) {
 		if (!_values.contains(key)) {
@@ -473,7 +484,13 @@ rpl::producer<QString> Config::changes() const {
 
 QByteArray Config::exportJson() const {
 	const_cast<Config*>(this)->load();
-	return QJsonDocument(_values).toJson(QJsonDocument::Indented);
+	auto values = _values;
+	for (const auto &key : _values.keys()) {
+		if (Secure::IsSecretConfigKey(key)) {
+			values.remove(key);
+		}
+	}
+	return QJsonDocument(values).toJson(QJsonDocument::Indented);
 }
 
 bool Config::importJson(const QByteArray &data) {
@@ -508,7 +525,17 @@ void Config::saveNow() {
 	if (!file.open(QIODevice::WriteOnly)) {
 		return;
 	}
-	file.write(QJsonDocument(_values).toJson(QJsonDocument::Indented));
+	auto values = _values;
+	for (auto i = values.begin(); i != values.end(); ++i) {
+		if (Secure::IsSecretConfigKey(i.key()) && i.value().isString()) {
+			const auto sealed = Secure::Seal(i.value().toString());
+			if (!sealed.isEmpty() && !Secure::IsSealed(sealed)) {
+				return;
+			}
+			*i = sealed;
+		}
+	}
+	file.write(QJsonDocument(values).toJson(QJsonDocument::Indented));
 	file.commit();
 }
 
@@ -646,16 +673,30 @@ rpl::producer<bool> GhostActiveValue() {
 	}) | rpl::distinct_until_changed();
 }
 
-[[nodiscard]] std::set<uint64> &GhostReadAllowed() {
-	static auto result = std::set<uint64>();
+[[nodiscard]] std::map<uint64, crl::time> &GhostReadAllowed() {
+	static auto result = std::map<uint64, crl::time>();
 	return result;
 }
 
+void DropExpiredGhostReads() {
+	const auto now = crl::now();
+	auto &allowed = GhostReadAllowed();
+	for (auto i = allowed.begin(); i != allowed.end();) {
+		if (i->second < now) {
+			i = allowed.erase(i);
+		} else {
+			++i;
+		}
+	}
+}
+
 void AllowGhostRead(uint64 peerId) {
-	GhostReadAllowed().emplace(peerId);
+	DropExpiredGhostReads();
+	GhostReadAllowed()[peerId] = crl::now() + 10 * crl::time(1000);
 }
 
 bool ConsumeGhostRead(uint64 peerId) {
+	DropExpiredGhostReads();
 	return GhostReadAllowed().erase(peerId) > 0;
 }
 

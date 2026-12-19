@@ -14,6 +14,7 @@
 #include "main/main_account.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
+#include "platform/platform_specific.h"
 #include "ui/boxes/single_choice_box.h"
 #include "ui/layers/generic_box.h"
 #include "ui/painter.h"
@@ -156,7 +157,7 @@ protected:
 }
 
 void ApplyCapture(QWidget *widget) {
-#ifdef Q_OS_WIN
+#if defined Q_OS_WIN || defined Q_OS_MAC
 	if (!widget
 		|| !widget->isWindow()
 		|| !widget->internalWinId()
@@ -174,12 +175,16 @@ void ApplyCapture(QWidget *widget) {
 	}
 	widget->setProperty("exd_capture", mode);
 	widget->setProperty("exd_capture_hwnd", handle);
+#endif
+#ifdef Q_OS_WIN
 	const auto affinity = (mode == 1)
 		? DWORD(0x00000001)
 		: (mode == 2)
 		? DWORD(0x00000011)
 		: DWORD(0x00000000);
 	SetWindowDisplayAffinity(HWND(widget->internalWinId()), affinity);
+#elif defined Q_OS_MAC
+	Platform::SetWindowScreenshotProtection(widget, mode != 0);
 #endif
 }
 
@@ -320,6 +325,11 @@ void InjectKey(UINT vk, Qt::KeyboardModifiers modifiers) {
 	return result;
 }
 
+[[nodiscard]] std::atomic<bool> &CaptureFieldFocused() {
+	static auto result = std::atomic<bool>(false);
+	return result;
+}
+
 [[nodiscard]] LowHotkey &ToggleKey() {
 	static auto result = LowHotkey();
 	return result;
@@ -456,14 +466,13 @@ LRESULT CALLBACK LowLevelKeyboard(int code, WPARAM wParam, LPARAM lParam) {
 		if (Capturing()) {
 			const auto name = KeyName(vk);
 			if (!name.isEmpty() && (pressed || (released && vk == VK_SNAPSHOT))) {
-				const auto text = ModifiersText(CurrentModifiers()) + name;
-				auto handled = false;
-				QMetaObject::invokeMethod(qApp, [&] {
-					if (const auto callback = CaptureCallback()) {
-						handled = callback(text);
-					}
-				}, Qt::BlockingQueuedConnection);
-				if (handled) {
+				if (!CaptureFieldFocused()) {
+					const auto text = ModifiersText(CurrentModifiers()) + name;
+					crl::on_main([=] {
+						if (const auto callback = CaptureCallback()) {
+							callback(text);
+						}
+					});
 					return 1;
 				}
 			}
@@ -1366,6 +1375,14 @@ void ShowHotkeyBox(
 		};
 #ifdef Q_OS_WIN
 		EnsureHook();
+		CaptureFieldFocused() = false;
+		QObject::connect(
+			qApp,
+			&QApplication::focusChanged,
+			box.get(),
+			[=](QWidget *, QWidget *now) {
+				CaptureFieldFocused() = now && field->isAncestorOf(now);
+			});
 		Capturing() = true;
 		CaptureCallback() = [=](QString text) {
 			const auto focused = QApplication::focusWidget();
@@ -1465,6 +1482,7 @@ void ShowSettings(not_null<Window::SessionController*> controller) {
 			u"streamer_full"_q,
 			tr::lng_exd_streamer_full_mode(),
 			changed);
+#if defined Q_OS_WIN || defined Q_OS_MAC
 		AddChoiceRow(content, controller, u"streamer_capture"_q,
 			tr::lng_exd_streamer_capture(),
 			{
@@ -1474,6 +1492,7 @@ void ShowSettings(not_null<Window::SessionController*> controller) {
 			},
 			changed);
 		Ui::AddDividerText(content, tr::lng_exd_streamer_capture_about());
+#endif
 
 		Ui::AddSkip(content);
 		AddToggleRow(

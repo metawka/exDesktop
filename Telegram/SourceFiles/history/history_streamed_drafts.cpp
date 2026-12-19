@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer_id.h"
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
+#include "exd/exd_config.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
@@ -336,6 +337,10 @@ void HistoryStreamedDrafts::notifyStopChanged() {
 void HistoryStreamedDrafts::requestStop(MsgId rootId) {
 	const auto randomId = stoppableRandomId(rootId);
 	if (!randomId) {
+		return;
+	}
+	if (Exd::GhostTyping()) {
+		applyStop(*randomId);
 		return;
 	}
 	const auto topMsgId = _drafts.find(*randomId)->second.topMsgId;

@@ -86,7 +86,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item_components.h"
 #include "history/history_item_helpers.h" // GetErrorForSending.
 #include "info/channel_statistics/boosts/info_boosts_widget.h"
-#include "info/channel_statistics/earn/earn_icons.h"
 #include "info/channel_statistics/earn/info_channel_earn_widget.h"
 #include "info/profile/info_profile_cover.h"
 #include "info/profile/info_profile_values.h"
@@ -2127,9 +2126,12 @@ void Filler::fillHistoryActions() {
 		});
 	}
 	if (_peer) {
-		auto items = std::vector<std::pair<QString, Fn<void()>>>();
-		Exd::Plugins::AddChatMenuItems([&](QString text, Fn<void()> handler) {
-			items.emplace_back(std::move(text), std::move(handler));
+		auto items = std::vector<std::tuple<QString, Fn<void()>, const style::icon*>>();
+		Exd::Plugins::AddChatMenuItems([&](
+				QString text,
+				Fn<void()> handler,
+				const style::icon *icon) {
+			items.emplace_back(std::move(text), std::move(handler), icon);
 		}, _peer);
 		if (!items.empty()) {
 			_addAction(PeerMenuCallback::Args{
@@ -2137,8 +2139,8 @@ void Filler::fillHistoryActions() {
 				.handler = nullptr,
 				.icon = &st::exdIconPlugins,
 				.fillSubmenu = [&](not_null<Ui::PopupMenu*> menu) {
-					for (const auto &[text, handler] : items) {
-						menu->addAction(text, handler, &st::menuIconBotCommands);
+					for (const auto &[text, handler, icon] : items) {
+						menu->addAction(text, handler, icon ? icon : &st::menuIconBotCommands);
 					}
 				},
 			});
@@ -2149,12 +2151,15 @@ void Filler::fillHistoryActions() {
 void Filler::fillProfileActions() {
 	addTTLSubmenu(true);
 	if (_peer) {
-		auto items = std::vector<std::pair<QString, Fn<void()>>>();
-		Exd::Plugins::AddProfileMenuItems([&](QString text, Fn<void()> handler) {
-			items.emplace_back(std::move(text), std::move(handler));
+		auto items = std::vector<std::tuple<QString, Fn<void()>, const style::icon*>>();
+		Exd::Plugins::AddProfileMenuItems([&](
+				QString text,
+				Fn<void()> handler,
+				const style::icon *icon) {
+			items.emplace_back(std::move(text), std::move(handler), icon);
 		}, _peer);
-		for (auto &[text, handler] : items) {
-			_addAction(text, std::move(handler), &st::menuIconBotCommands);
+		for (auto &[text, handler, icon] : items) {
+			_addAction(text, std::move(handler), icon ? icon : &st::menuIconBotCommands);
 		}
 	}
 	addSupportInfo();
@@ -4470,6 +4475,31 @@ Fn<void()> ClearHistoryHandler(
 	};
 }
 
+void LeaveAsCreator(
+		std::shared_ptr<Ui::Show> show,
+		not_null<PeerData*> peer,
+		std::shared_ptr<mtpRequestId> requestId,
+		Fn<void()> leave) {
+	if (*requestId > 0) {
+		return;
+	}
+	*requestId = peer->session().api().request(
+		MTPmessages_GetFutureChatCreatorAfterLeave(
+			peer->input()
+	)).done([=](const MTPUser &result) {
+		*requestId = 0;
+		if (result.type() == mtpc_userEmpty) {
+			leave();
+		} else {
+			const auto user = peer->owner().processUser(result);
+			show->show(Box(SelectFutureOwnerbox, peer, user, leave));
+		}
+	}).fail([=](const MTP::Error &error) {
+		*requestId = 0;
+		leave();
+	}).send();
+}
+
 Fn<void()> DeleteAndLeaveHandler(
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer) {
@@ -4485,24 +4515,7 @@ Fn<void()> DeleteAndLeaveHandler(
 		const auto requestId = std::make_shared<mtpRequestId>(0);
 		const auto show = controller->uiShow();
 		const auto leaveAsCreator = [=](Fn<void()> leave) {
-			if (*requestId > 0) {
-				return;
-			}
-			*requestId = peer->session().api().request(
-				MTPmessages_GetFutureChatCreatorAfterLeave(
-					peer->input()
-			)).done([=](const MTPUser &result) {
-				*requestId = 0;
-				if (result.type() == mtpc_userEmpty) {
-					leave();
-				} else {
-					const auto user = peer->owner().processUser(result);
-					show->show(Box(SelectFutureOwnerbox, peer, user, leave));
-				}
-			}).fail([=](const MTP::Error &error) {
-				*requestId = 0;
-				leave();
-			}).send();
+			LeaveAsCreator(show, peer, requestId, leave);
 		};
 		return [=] {
 			if (controller->showFrozenError() || (*requestId > 0)) {

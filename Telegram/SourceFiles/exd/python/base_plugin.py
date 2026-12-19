@@ -8,6 +8,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import _compat
 import extera_host as _host
+from exd_android import PluginsController
 
 
 # Hooks
@@ -139,41 +140,109 @@ class MethodReplacement(XposedHook):
         return None
 
 
+# A site is identified by the containing method and the precise instruction.
+# The number of sites is fixed even when a conditional skips one at runtime.
+_partial_sites = {
+    ("DialogCell.buildLayout", "call", "UserObject.getUserName"): (1, "dialog_name"),
+    ("DialogCell.buildLayout", "read", "Chat.title"): (1, "dialog_name"),
+    ("DialogCell.buildLayout", "write", "DialogCell.nameString"): (1, "dialog_name"),
+    ("UserObject.getUserName", "read", "User.first_name"): (1, "dialog_name"),
+    ("UserObject.getUserName", "read", "User.last_name"): (1, "dialog_name"),
+    ("UserObject.getUserName", "string", "Deleted Account"): (1, "dialog_name"),
+    ("MessageObject.getMessageText", "read", "MessageObject.messageText"): (1, None),
+    ("AudioPlayerAlert.updateTitle", "call", "TextView.setText"): (2, "play_message"),
+    ("MusicPlayerSheet.updateHeader", "call", "AudioPlayerAlert.updateTitle"): (1, "play_message"),
+    ("ChatMessageCell.measureTime", "read", "Message.views"): (1, None),
+    ("ChatMessageCell.measureTime", "call", "LocaleController.formatShortNumber"): (1, None),
+    **{("LocaleController.formatShortNumber", "string", k): (1, None) for k in ("K", "M", "B")},
+}
+_partial_hooks = {}
+_partial_counter = 0
+
+
+def _forget_partial(owner, token=None):
+    for key, hooks in list(_partial_hooks.items()):
+        hooks[:] = [h for h in hooks if h[1] != owner or (token is not None and h[2] != token)]
+        if not hooks:
+            del _partial_hooks[key]
+
+
 class PartialChain:
-    __slots__ = ("java", "threw", "_param_types", "_param")
-
-    def __init__(self, chain, param_types):
-        self.java = chain
+    def __init__(self, caller, receiver, args, invoke):
+        self.caller = caller
+        self.this_object = receiver
+        self.args = list(args)
+        self.java = self
+        self._invoke = invoke
+        self._called = False
+        self._value = None
+        self._error = None
         self.threw = False
-        self._param_types = param_types
-        self._param = chain
 
-    @property
-    def this_object(self):
-        return getattr(self._param, "thisObject", None)
-
-    @property
-    def caller(self):
-        return None
-
-    @property
-    def args(self):
-        return list(getattr(self._param, "args", None) or ())
-
-    def arg(self, index: int):
-        values = self.args
-        return values[index] if 0 <= index < len(values) else None
+    def arg(self, index):
+        return self.args[index] if 0 <= index < len(self.args) else None
 
     def proceed(self, *args):
-        if args and self._param_types and len(args) != len(self._param_types):
-            raise TypeError(f"proceed() takes {len(self._param_types)} arguments, got {len(args)}")
-        if args and self._param_types == ["value"]:
-            return args[0]
-        return self._param.getResult()
+        if args and len(args) != len(self.args):
+            raise TypeError(f"Expected {len(self.args)} arguments, got {len(args)}")
+        self._called = True
+        try:
+            self._value = self._invoke(*(args or self.args))
+        except Exception as error:
+            self._error = error
+            raise
+        return self._value
 
     def throw_to_caller(self, throwable):
         self.threw = True
-        self._param.setThrowable(throwable)
+        self._error = throwable if isinstance(throwable, Exception) else RuntimeError(str(throwable))
+        raise self._error
+
+    def getThisObject(self):
+        return self.this_object
+
+    def getCaller(self):
+        return self.caller
+
+    def getArgs(self):
+        return self.args
+
+    throwToCaller = throw_to_caller
+
+
+def _partial(method, kind, target, caller, receiver, args, original, occurrence=0):
+    hooks = _partial_hooks.get((method, kind, target))
+    if not hooks:
+        return original(*args)
+    entries = [h for h in hooks if h[3] in (-1, occurrence)]
+    def run(index, *values):
+        if index == len(entries):
+            return original(*values)
+        _, owner, token, _, callback = entries[index]
+        if not _host._perm(owner, "hooks", True, method):
+            return run(index + 1, *values)
+        chain = PartialChain(caller, receiver, values, lambda *v: run(index + 1, *v))
+        with _host._plugin_context(owner):
+            try:
+                result = callback(chain)
+            except Exception:
+                if chain._error is not None:
+                    raise chain._error
+                _host.log(f"{owner} partial hook {method} {target}: {traceback.format_exc(limit=4)}")
+                if chain._called:
+                    return chain._value
+            else:
+                if chain.threw:
+                    raise chain._error
+                return result
+            finally:
+                chain._invoke = None
+        return run(index + 1, *values)
+    return run(0, *args)
+
+
+def _literal(method, text):
+    return _partial(method, "string", text, None, None, (text,), lambda value: value)
 
 
 class BaseHook(MethodHook):
@@ -202,12 +271,21 @@ class MethodHookParam(_xposed.MethodHookParam):
     pass
 
 
+class _VirtualRegistration:
+    __slots__ = ("_exd_key", "callback", "priority")
+
+    def __init__(self, key, callback, priority):
+        self._exd_key = key
+        self.callback = callback
+        self.priority = priority
+
+    def __getattr__(self, name):
+        return getattr(self.callback, name)
+
+
 class VirtualParam(MethodHookParam):
     def __init__(self, args, this=None, method=None):
         super().__init__(method, this, args)
-
-
-PluginsController = _compat.Stub("PluginsController")
 
 
 class PluginsConstants(metaclass=_compat.LenientMeta):
@@ -290,6 +368,7 @@ _VIRTUAL_HOOKS = {
     ("DialogsActivity", "onFragmentCreate"): "dialogs_open",
     ("ProfileActivity", "onBecomeFullyVisible"): "profile_open",
     ("MediaController", "playMessage"): "play_message",
+    ("MediaController", "didReceivedNotification"): "player_notification",
     ("AudioPlayerAlert", "updateTitle"): "player_title",
     ("ChatActivityEnterView", "setReplyingMessageObject"): "reply",
     ("VoIPHelper", "startCall"): "start_call",
@@ -297,6 +376,8 @@ _VIRTUAL_HOOKS = {
     ("ChatMessageCell", "setMessageObject"): "message_text",
     ("ChatMessageCell", "setMessageContent"): "message_text",
     ("MessageObject", "generateLayout"): "message_text",
+    ("ChatAvatarContainer", "onMeasure"): "chat_layout",
+    ("ChatAvatarContainer", "onLayout"): "chat_layout",
     ("ChatAvatarContainer", "setSubtitle"): "chat_subtitle_set",
     ("ChatAvatarContainer", "updateSubtitle"): "chat_subtitle",
     ("PluginSettingsActivity", "fillItems"): "settings_fill",
@@ -365,9 +446,7 @@ def _this_options(this, args):
 
 
 def _this_avatar_container(this, args):
-    import extera_host
-    dialog = int(getattr(this, "dialog_id", 0) or 0)
-    return extera_host._ChatAvatarContainer(dialog, None), []
+    return this.avatarContainer, [this.getContext(), this, False]
 
 
 def _this_messages_controller(this, args):
@@ -403,29 +482,6 @@ def _this_app_paused(this, args):
     return tgnet_bridge.ConnectionsManager.getInstance(0), [True, True]
 
 
-def _this_dialog_filters(this, args):
-    import tgnet_bridge
-    controller = tgnet_bridge.MessagesController.getInstance(0)
-    getter = getattr(controller, "getDialogFilters", None)
-    return controller, [], (getter() if callable(getter) else None)
-
-
-def _this_dialogs_array(this, args):
-    import tgnet_bridge
-    controller = tgnet_bridge.MessagesController.getInstance(0)
-    return this, [0, 0, 0, False], controller.getDialogs(0)
-
-
-def _this_dialogs_controller(this, args):
-    import tgnet_bridge
-    return tgnet_bridge.MessagesController.getInstance(0), []
-
-
-def _this_search_count(this, args):
-    import exd_java_more5
-    return exd_java_more5._DialogsSearchAdapter(), []
-
-
 def _this_screen(this, args):
     import _compat
     import android_views
@@ -444,7 +500,69 @@ def _this_premium_blocked(this, args):
     return tgnet_bridge.MessagesController.getInstance(0), [], False
 
 
+def _this_browser(this, args):
+    import _compat
+    span = args[0] if args else None
+    url = span.getURL() if hasattr(span, "getURL") else str(span or "")
+    return None, [_compat._LaunchActivity.instance, url], None
+
+
+def _this_update_interface(this, args):
+    values = args[0] if args else None
+    dialog_id = args[1] if len(args) > 1 else 0
+    return this, [dialog_id, values, False], None
+
+
+def _this_image_index(this, args):
+    import exd_java_more2
+    return exd_java_more2.PhotoViewer.getInstance(), [0], None
+
+
+def _this_container(this, args):
+    return this, [], None
+
+
+def _this_message(this, args):
+    return this.getMessageObject(), []
+
+
+def _this_reaction(this, args):
+    return args[0], [args[2], bool(args[3]), bool(args[4])]
+
+
 _VIRTUAL_THIS = {
+    ("MessageObject", "generateCaption"): _this_message,
+    ("MessageObject", "generateLayout"): _this_message,
+    ("MessageObject", "applyEntities"): _this_message,
+    ("MessageObject", "updateTranslation"): _this_message,
+    ("MessageObject", "selectReaction"): _this_reaction,
+    ("Browser", "openUrlInSystemBrowser"): _this_browser,
+    ("MessagesController", "updateInterfaceWithMessages"): _this_update_interface,
+    ("PhotoViewer", "setImageIndex"): _this_image_index,
+    ("ChatAvatarContainer", "checkAndUpdateAvatar"): _this_container,
+    ("ChatActivity", "finishFragment"): _this_container,
+    ("ChatActivity", "updatePinnedMessage"): _this_container,
+    ("ChatActivity", "showPinnedBar"): _this_container,
+    ("ChatActivity", "updateColors"): _this_container,
+    ("DialogsActivity", "closeSearch"): _this_container,
+    ("DialogsActivity", "closeSearching"): _this_container,
+    ("MainTabsActivity", "onBecomeFullyVisible"): _this_container,
+    ("MainTabsActivity", "prepareDialogsActivity"): _this_container,
+    ("MediaController", "stopAudio"): _this_container,
+    ("MediaController", "cleanup"): _this_container,
+    ("ChatAvatarContainer", "setChatAvatar"): _this_container,
+    ("ChatAvatarContainer", "setUserAvatar"): _this_container,
+    ("ChatAvatarContainer", "setTopic"): _this_container,
+    ("ChatAvatarContainer", "updateOnlineCount"): _this_container,
+    ("ChatActivityEnterView", "openSchedulePopup"): _this_container,
+    ("ChatActivityEnterView", "showSendPopup"): _this_container,
+    ("ChatActivityEnterView", "showScheduleAlert"): _this_container,
+    ("ChatActivityEnterView", "showSendMessageAlert"): _this_container,
+    ("ProfileActivity", "createActionBarMenu"): _this_container,
+    ("ProfileActivity", "updateListAnimated"): _this_container,
+    ("Theme", "applyPreviousTheme"): _this_container,
+    ("Theme", "applyThemeFile"): _this_container,
+    ("Theme", "checkAutoNightThemeConditions"): _this_container,
     ("UserConfig", "isPremium"): _this_premium,
     ("UserConfig", "hasPremiumOnAccounts"): _this_premium,
     ("MessagesController", "premiumFeaturesBlocked"): _this_premium_blocked,
@@ -453,38 +571,24 @@ _VIRTUAL_THIS = {
     ("SessionsActivity", "createView"): _this_screen,
     ("ProxyListActivity", "createView"): _this_screen,
     ("ProxySettingsActivity", "createView"): _this_screen,
-    ("DialogsActivity", "getDialogsArray"): _this_dialogs_array,
-    ("MessagesController", "sortDialogs"): _this_dialogs_controller,
-    ("DialogsSearchAdapter", "updateSearchCountText"): _this_search_count,
-    ("DialogsSearchAdapter", "searchDialogs"): _this_search_count,
-    ("ChatActivity", "createView"): _this_create_view,
     ("ConnectionsManager", "setAppPaused"): _this_app_paused,
-    ("MessagesController", "getDialogFilters"): _this_dialog_filters,
-    ("DialogsActivity", "createView"): _this_create_view,
-    ("ProfileActivity", "createView"): _this_create_view,
-    ("MainTabsActivity", "createView"): _this_create_view,
-    ("TopicsFragment", "createView"): _this_create_view,
     ("PluginSettingsActivity", "createView"): _this_create_view,
     ("ChatAvatarContainer", "<init>"): _this_avatar_container,
     ("MessagesController", "<init>"): _this_messages_controller,
     ("PhotoViewer", "setParentActivity"): _this_photo_viewer,
     ("ItemOptions", "show"): _this_options,
-    ("ChatActivityEnterView", "checkSendButton"): _this_enter_view,
-    ("ChatActivityEnterView", "onTextChanged"): _this_enter_view,
     ("ChatActivityEnterView", "<init>"): _this_enter_view,
     ("ChatActivityEnterView", "onAttachedToWindow"): _this_enter_view,
     ("ChatMessageCell", "onLongPress"): _this_first_arg,
     ("ChatMessageCell", "performLongClick"): _this_first_arg,
-    ("AudioPlayerAlert", "<init>"): _this_player,
-    ("AudioPlayerAlert", "show"): _this_player,
 }
 _VIRTUAL_HOOKS.update({
     ("ChatActivityEnterView", "<init>"): "chat_open",
     ("ChatActivityEnterView", "onAttachedToWindow"): "chat_open",
     ("ChatMessageCell", "onLongPress"): "message_menu",
     ("ChatMessageCell", "performLongClick"): "message_menu",
-    ("AudioPlayerAlert", "<init>"): "player_title",
-    ("AudioPlayerAlert", "show"): "player_title",
+    ("AudioPlayerAlert", "<init>"): "player_create",
+    ("AudioPlayerAlert", "show"): "player_show",
     ("ChatActivity", "onAttachedToWindow"): "chat_open",
     ("ProfileActivity", "onAttachedToWindow"): "profile_open",
     ("DialogsActivity", "onAttachedToWindow"): "dialogs_open",
@@ -511,24 +615,29 @@ _VIRTUAL_HOOKS.update({
     ("ProxyListActivity", "createView"): "screen_proxies",
     ("ProxySettingsActivity", "createView"): "screen_proxies",
     ("ConnectionsManager", "setAppPaused"): "app_pause",
-    ("MessagesController", "getDialogFilters"): "dialogs_open",
     ("MessagesController", "deleteMessages"): "messages_deleted",
     ("MessagesController", "markDialogMessageAsDeleted"): "messages_deleted",
     ("ChatActivity", "removeMessageObject"): "messages_deleted",
     ("ChatActivity", "processDeletedMessages"): "messages_deleted",
-    ("MediaController", "updatePlayingMessageProgress"): "player_title",
-    ("DialogsActivity", "getDialogsArray"): "dialogs_open",
+    ("MediaController", "updatePlayingMessageProgress"): "player_progress",
+    ("MediaController", "seekToProgress"): "player_seek",
+    ("DialogsActivity", "onTransitionAnimationEnd"): "dialogs_open",
+    ("DialogsActivity", "updateCounters"): "dialogs_open",
     ("DialogsActivity", "updateFilterTabs"): "dialogs_open",
     ("DialogsActivity", "updateDialogsHint"): "dialogs_open",
     ("DialogsActivity", "updateProxyButton"): "dialogs_open",
     ("DialogsActivity", "updateRows"): "dialogs_open",
-    ("MessagesController", "sortDialogs"): "dialogs_open",
-    ("DialogsSearchAdapter", "updateSearchCountText"): "dialogs_search",
-    ("DialogsSearchAdapter", "searchDialogs"): "dialogs_search",
+    ("FilterTabsView", "selectTabWithId"): "filter_tab",
+    ("FilterTabsView", "finishAddingTabs"): "filter_tab",
+    ("FilterTabsView", "addTab"): "filter_tab",
+    ("FilterTabsView", "removeTabs"): "filter_tab",
+    ("FilterTabsView", "setDelegate"): "filter_tab",
+    ("FilterTabsView", "notifyTabCounterChanged"): "filter_tab",
+    ("FilterTabsView", "checkTabsCounter"): "filter_tab",
+    ("DialogsSearchAdapter", "updateSearchCountText"): "dialogs_results",
+    ("DialogsSearchAdapter", "searchDialogs"): "dialogs_query",
     ("ChatActivity", "onActivityResult"): "activity_result",
     ("ChatActivity", "processSelectedOption"): "message_menu",
-    ("EditTextCaption", "performMenuAction"): "compose_changed",
-    ("EditTextCaption", "onTextContextMenuItem"): "compose_changed",
     ("ReactionsContainerLayout", "setVisibleReactionsList"): "message_menu",
     ("ChatMessageCell", "updateWaveform"): "message_text",
     ("ChatActivity", "openForward"): "forward",
@@ -547,6 +656,8 @@ _VIRTUAL_HOOKS.update({
     ("ChatActivityEnterView", "openAttachMenu"): "attach_menu",
     ("ChatActivity", "createChatAttachView"): "attach_menu",
     ("MentionsAdapter", "searchUsernameOrHashtag"): "mention_search",
+    ("MentionsAdapter", "setSearchingMentions"): "mention_search",
+    ("MentionsAdapter", "showUsersResult"): "mention_search",
     ("MentionsAdapter", "searchForContextBot"): "mention_search",
     ("MessageSendPreview", "setItemOptions"): "send_menu",
     ("ItemOptions", "show"): "send_menu",
@@ -556,7 +667,7 @@ _VIRTUAL_HOOKS.update({
     ("ChatActivity", "hideActionMode"): "selection_end",
     ("ChatActivity", "clearSelection"): "selection_end",
     ("ChatActivityEnterView", "checkSendButton"): "compose_changed",
-    ("ChatActivityEnterView", "onTextChanged"): "compose_changed",
+    ("ChatActivityEnterView", "onTextChanged"): "compose_text",
     ("DialogsActivity", "showSearch"): "dialogs_search",
     ("DialogsActivity", "onSearchExpand"): "dialogs_search",
     ("ChatActivity", "didPressMessageUrl"): "link_click",
@@ -566,19 +677,68 @@ _VIRTUAL_HOOKS.update({
     ("MessagesController", "processUpdateArray"): "incoming",
     ("MessagesController", "didReceivedNewMessages"): "incoming",
     ("NotificationCenter", "didReceivedNewMessages"): "incoming",
+    ("Browser", "openUrlInSystemBrowser"): "link_click",
+    ("MessagesController", "updateInterfaceWithMessages"): "incoming",
+    ("PhotoViewer", "setImageIndex"): "media_view_open",
+    ("PhotoViewer", "closePhoto"): "media_view_open",
+    ("ChatAvatarContainer", "checkAndUpdateAvatar"): "chat_title",
+    ("BadgesController", "getBadge"): "badge",
+    ("ApiBadgeSource", "getBadge"): "badge",
+    ("ChatActivity", "finishFragment"): "chat_close",
+    ("ChatActivity", "showFieldPanelForReply"): "reply",
+    ("ChatActivity", "showFieldPanel"): "reply",
+    ("ChatActivity", "didSelectDialogs"): "forward",
+    ("ChatActivity", "updatePinnedMessage"): "pinned_update",
+    ("ChatActivity", "showPinnedBar"): "pinned_update",
+    ("ChatActivity", "updateColors"): "theme_changed",
+    ("ChatActivity", "sendPhotosGroup"): "send_media",
+    ("DialogsActivity", "closeSearch"): "dialogs_search",
+    ("DialogsActivity", "closeSearching"): "dialogs_search",
+    ("DialogsActivity", "didSelectResult"): "forward",
+    ("MainTabsActivity", "onBecomeFullyVisible"): "dialogs_open",
+    ("MainTabsActivity", "prepareDialogsActivity"): "dialogs_open",
+    ("MediaController", "stopAudio"): "player_stop",
+    ("MediaController", "cleanup"): "player_stop",
+    ("AndroidUtilities", "addToClipboard"): "clipboard_write",
+    ("MessageObject", "applyEntities"): "message_text",
+    ("MessageObject", "generateCaption"): "message_text",
+    ("MessageObject", "getVoiceTranscription"): "voice_text",
+    ("MessageObject", "selectReaction"): "send_reaction",
+    ("PhotoViewer", "sendPressed"): "send_media",
+    ("PhotoViewer", "sendButtonPressed"): "send_media",
+    ("ActionBar", "setTitleAnimated"): "chat_title",
+    ("ChatAvatarContainer", "setChatAvatar"): "chat_title",
+    ("ChatAvatarContainer", "setUserAvatar"): "chat_title",
+    ("ChatAvatarContainer", "setTopic"): "chat_title",
+    ("ChatAvatarContainer", "updateOnlineCount"): "chat_subtitle",
+    ("ChatAvatarContainer", "getChatSubtitle"): "chat_subtitle_get",
+    ("ChatActivityEnterView", "openSchedulePopup"): "send_menu",
+    ("ChatActivityEnterView", "showSendPopup"): "send_menu",
+    ("ChatActivityEnterView", "showScheduleAlert"): "send_menu",
+    ("ChatActivityEnterView", "showSendMessageAlert"): "send_menu",
+    ("ProfileActivity", "createActionBarMenu"): "profile_open",
+    ("ProfileActivity", "updateListAnimated"): "profile_open",
+    ("Theme", "applyPreviousTheme"): "theme_changed",
+    ("Theme", "applyThemeFile"): "theme_changed",
+    ("Theme", "checkAutoNightThemeConditions"): "theme_changed",
 })
 
-_UI_KINDS = {"message_text": "message_text", "chat_subtitle": "chat_subtitle", "chat_subtitle_set": "chat_subtitle",
+_UI_KINDS = {"chat_layout": "chat_layout", "badge": "badge", "message_text": "message_text", "chat_subtitle": "chat_subtitle", "chat_subtitle_set": "chat_subtitle",
+             "voice_text": "voice_text",
+             "chat_subtitle_get": "chat_subtitle", "clipboard_write": "copy_text",
              "copy_text": "copy_text", "chat_title": "chat_title", "dialog_name": "dialog_name",
              "dialog_update": "dialog_name"}
 _EVENT_KINDS = {
     "play_message": "play_message", "player_title": "play_message", "player_playlist": "play_message",
     "reply": "reply", "start_call": "start_call", "transcribe": "transcribe", "message_menu": "message_menu",
     "send_reaction": "send_reaction", "notification": "notification", "avatar_click": "avatar_click",
+    "player_notification": "player_progress", "player_seek": "player_seek", "player_progress": "player_progress",
     "player_next": "player_next", "player_prev": "player_prev", "player_stop": "player_stop",
     "select_message": "select_message", "send_media": "send_media",
     "send_menu": "send_menu", "selection_start": "selection_start", "selection_end": "selection_end",
-    "compose_changed": "compose_changed", "dialogs_search": "dialogs_search",
+    "filter_tab": "filter_tab",
+    "dialogs_query": "dialogs_query", "dialogs_results": "dialogs_results",
+    "compose_text": "compose_changed", "compose_changed": "compose_changed", "dialogs_search": "dialogs_search",
     "media_view_open": "media_view_open", "attach_menu": "attach_menu", "mention_search": "mention_search",
     "forward": "forward", "pinned_update": "pinned_update", "theme_changed": "theme_changed",
     "messages_deleted": "messages_deleted", "screen_plugins": "screen_open", "screen_sessions": "screen_open", "screen_proxies": "screen_open",
@@ -1027,8 +1187,7 @@ class BasePlugin:
     def remove_hook(self, name: str):
         key = str(name)
         if key == "on_send_message_hook":
-            self.__dict__["_extera_send_message_registered"] = False
-            _host.remove_send_hook(self.id)
+            self.remove_on_send_message_hook()
             return
         hooks = self._extera_state("_extera_request_hooks", list)
         hooks[:] = [entry for entry in hooks if entry[0] != key]
@@ -1036,11 +1195,21 @@ class BasePlugin:
 
     def add_on_send_message_hook(self, priority: int = 0):
         self.__dict__["_extera_send_message_registered"] = True
-        _host.add_send_hook(self.id, int(priority))
+        self._extera_send_priority = int(priority)
+        self._sync_send_hooks()
 
     def remove_on_send_message_hook(self):
         self.__dict__["_extera_send_message_registered"] = False
-        _host.remove_send_hook(self.id)
+        self._sync_send_hooks()
+
+    def _sync_send_hooks(self):
+        priorities = [r.priority for r in self.__dict__.get("_exd_virtual_send", ())]
+        if self.__dict__.get("_extera_send_message_registered"):
+            priorities.append(self.__dict__.get("_extera_send_priority", 0))
+        if priorities:
+            _host.add_send_hook(self.id, max(priorities))
+        else:
+            _host.remove_send_hook(self.id)
 
     def add_menu_item(self, menu_item_data: MenuItemData, text=None, *, on_click=None,
                       condition=None, priority=0, icon=None, subtext=None, item_id=None) -> Optional[str]:
@@ -1115,6 +1284,8 @@ class BasePlugin:
             name = target._java_name
             if isinstance(target, exd_java.ShimConstructor):
                 name = name[:-len(".<init>")]
+        elif isinstance(target, _compat.Stub):
+            name = str(object.__getattribute__(target, "_name"))
         else:
             name = None
         for attr in ("getName", "_java_name", "_name", "__name__"):
@@ -1162,27 +1333,18 @@ class BasePlugin:
     def _exd_virtual_hook(self, target, method_name, handler_obj, priority):
         key = self._exd_target(target, method_name)
         kind = _VIRTUAL_HOOKS.get(key)
-        if kind is None and isinstance(key, tuple) and len(key) == 2:
-            import exd_java
-            known = {clazz for (clazz, _) in _VIRTUAL_HOOKS}
-            if key[0] not in known or exd_java.lookup(str(key[0])) is None:
-                kinds = {k for (clazz, method), k in _VIRTUAL_HOOKS.items() if method == key[1]}
-                if len(kinds) == 1 and key[1] not in ("<init>", "show", "dismiss", "run", "onClick"):
-                    kind = kinds.pop()
         if kind is None:
             return None
         handlers = self.__dict__.setdefault("_exd_virtual_" + kind, [])
-        try:
-            handler_obj._exd_key = key
-        except Exception:
-            pass
-        handlers.append(handler_obj)
+        registration = _VirtualRegistration(key, handler_obj, self._exd_priority(handler_obj, priority))
+        handlers.append(registration)
+        handlers.sort(key=lambda entry: -entry.priority)
         if kind == "send":
-            _host.add_send_hook(self.id, int(priority or 0))
+            self._sync_send_hooks()
         counter = self.__dict__.get("_exd_virtual_counter", 0) + 1
         self.__dict__["_exd_virtual_counter"] = counter
         hook_id = "exd_virtual_%s_%d" % (kind, counter)
-        self.__dict__.setdefault("_exd_virtual_ids", {})[hook_id] = (kind, handler_obj)
+        self.__dict__.setdefault("_exd_virtual_ids", {})[hook_id] = (kind, registration)
         if kind in _HOST_KINDS:
             _host.sync_ui_hooks()
         return self._exd_index(hook_id, target, handler_obj)
@@ -1294,57 +1456,62 @@ class BasePlugin:
             self.log(f"Cannot install a partial {kind} hook: {', '.join(missing)} is None")
         return bool(missing)
 
-    def _partial_after(self, target, callback, priority, param_types, description):
-        if callback is None:
-            raise TypeError("callback cannot be None")
-        plugin = self
+    def _install_site(self, method, kind, member, callback, occurrence, priority):
+        global _partial_counter
+        if self._partial_missing(kind, in_method=method, target=member, callback=callback):
+            return None
+        def label(obj):
+            cls, name = self._exd_target(obj)
+            return f"{cls}.{name}"
+        key = (label(method), kind, str(member) if kind == "string" else label(member))
+        count, event = _partial_sites.get(key, (0, None))
+        if not count or occurrence < -1 or occurrence >= count or not callable(callback):
+            self.log(f"Unavailable partial hook {key} at occurrence {occurrence}")
+            return None
+        _partial_counter += 1
+        token = f"exd_partial_{_partial_counter}"
+        hooks = _partial_hooks.setdefault(key, [])
+        hooks.append((self._exd_priority(callback, priority), self.id, token, occurrence, callback))
+        hooks.sort(key=lambda entry: -entry[0])
+        if event:
+            _host.sync_ui_hooks()
+        return token
+
+    def hook_call_site(self, in_method, callee, callback, occurrence=-1, priority=None):
+        return self._install_site(in_method, "call", callee, callback, occurrence, priority)
+
+    def hook_field_read(self, in_method, field, callback, occurrence=-1, priority=None):
+        return self._install_site(in_method, "read", field, callback, occurrence, priority)
+
+    def hook_field_write(self, in_method, field, callback, occurrence=-1, priority=None):
+        return self._install_site(in_method, "write", field, callback, occurrence, priority)
+
+    def hook_string_constant(self, in_method, text, callback, occurrence=-1, priority=None):
+        return self._install_site(in_method, "string", text, callback, occurrence, priority)
+
+    def hook_return_value(self, in_method, callback, occurrence=-1, priority=None):
+        if self._partial_missing("return value", in_method=in_method, callback=callback):
+            return None
+        if occurrence not in (-1, 0) or not callable(callback):
+            self.log(f"Unavailable return hook on {self._exd_target(in_method)} at {occurrence}")
+            return None
 
         def after(param):
-            chain = PartialChain(param, param_types)
+            if param.hasThrowable():
+                return
+            chain = PartialChain(param.thisObject, None, [param.getResult()], lambda value: value)
             try:
                 result = callback(chain)
             except Exception:
                 if not chain.threw:
-                    plugin.log(f"Partial hook error on {description}: {traceback.format_exc(limit=4)}")
-                return
-            if not chain.threw:
+                    self.log(f"Partial return hook failed: {traceback.format_exc(limit=4)}")
+                    return
+            if chain.threw:
+                param.setThrowable(chain._error)
+            else:
                 param.setResult(result)
 
-        try:
-            return self.hook_method(target, after=after, priority=priority)
-        except Exception as e:
-            self.log(f"Error while installing a partial hook on {description}: {e}")
-            return None
-
-    def hook_call_site(self, in_method, callee, callback, occurrence: int = -1, priority=None):
-        if self._partial_missing("call site", in_method=in_method, callee=callee):
-            return None
-        return self._partial_after(callee, callback, priority, None,
-                                   f"{self._exd_target(callee)} in {self._exd_target(in_method)}")
-
-    def hook_field_read(self, in_method, field, callback, occurrence: int = -1, priority=None):
-        if self._partial_missing("field read", in_method=in_method, field=field):
-            return None
-        self.log(f"hook_field_read in {self._exd_target(in_method)} is not available on desktop")
-        return None
-
-    def hook_field_write(self, in_method, field, callback, occurrence: int = -1, priority=None):
-        if self._partial_missing("field write", in_method=in_method, field=field):
-            return None
-        self.log(f"hook_field_write in {self._exd_target(in_method)} is not available on desktop")
-        return None
-
-    def hook_string_constant(self, in_method, text: str, callback, occurrence: int = -1, priority=None):
-        if self._partial_missing("string constant", in_method=in_method):
-            return None
-        self.log(f"hook_string_constant in {self._exd_target(in_method)} is not available on desktop")
-        return None
-
-    def hook_return_value(self, in_method, callback, occurrence: int = -1, priority=None):
-        if self._partial_missing("return value", in_method=in_method):
-            return None
-        return self._partial_after(in_method, callback, priority, ["value"],
-                                   f"returns of {self._exd_target(in_method)}")
+        return self.hook_method(in_method, after=after, priority=priority)
 
     def unhook_partial(self, handle):
         if handle is not None:
@@ -1359,6 +1526,10 @@ class BasePlugin:
         for value in ids:
             value = str(value)
             index.pop(value, None)
+            if value.startswith("exd_partial_"):
+                _forget_partial(self.id, value)
+                _host.sync_ui_hooks()
+                continue
             if value.startswith("exd_shim_"):
                 try:
                     import exd_java
@@ -1374,9 +1545,8 @@ class BasePlugin:
             self.__dict__["_exd_virtual_" + kind] = [h for h in handlers if h is not handler_obj]
             if kind in _HOST_KINDS:
                 _host.sync_ui_hooks()
-            if kind == "send" and not self.__dict__["_exd_virtual_send"] \
-                    and not self.__dict__.get("_extera_send_message_registered"):
-                _host.remove_send_hook(self.id)
+            if kind == "send":
+                self._sync_send_hooks()
 
     def _extera_cleanup_resources(self):
         self.stop_event.set()

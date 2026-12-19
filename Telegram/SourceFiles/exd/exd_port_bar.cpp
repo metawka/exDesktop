@@ -95,7 +95,7 @@ QRect PortBar::loadingRect() const {
 		size + added * 2);
 }
 
-void PortBar::paint(Painter &p, QRect clip) {
+void PortBar::paint(QPainter &p, QRect clip) {
 	const auto button = _button.entity();
 	const auto outerw = button->width();
 	const auto over = button->isOver() || button->isDown();
@@ -156,7 +156,6 @@ void PortBar::paint(Painter &p, QRect clip) {
 		outerw);
 
 	p.setPen(st::windowSubTextFg);
-	p.setTextPalette(st::defaultTextPalette);
 	_info.drawLeftElided(
 		p,
 		st::downloadInfoLeft,

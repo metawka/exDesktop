@@ -29,6 +29,20 @@ class MethodHookParam:
         self._result = None
         self._throwable = None
         self._extra = None
+        self._invoke_original = None
+
+    def invoke(self, *args):
+        original = self._invoke_original
+        if original is None:
+            raise RuntimeError("Original invocation is only available inside the hook")
+        if not args:
+            return original(self)
+        previous = self.args
+        self.args = list(args)
+        try:
+            return original(self)
+        finally:
+            self.args = previous
 
     def getResult(self):
         return self._result
@@ -56,7 +70,8 @@ class MethodHookParam:
 
     def getExtra(self):
         if self._extra is None:
-            self._extra = {}
+            from exd_java import Bundle
+            self._extra = Bundle()
         return self._extra
 
     def getObjectExtra(self, key):
@@ -439,6 +454,15 @@ def _plugin_active(plugin_id):
 
 
 def run(entries, param, original):
+    previous = param._invoke_original
+    param._invoke_original = original
+    try:
+        return _run_callbacks(entries, param, original)
+    finally:
+        param._invoke_original = previous
+
+
+def _run_callbacks(entries, param, original):
     host = _host()
     entries = sorted(entries, key=lambda e: -int(e.get("priority") or 0))
     done = []
@@ -450,6 +474,7 @@ def run(entries, param, original):
         replace = getattr(handler, "replace_hooked_method", None)
         before = getattr(handler, "before_hooked_method", None)
         done.append(entry)
+        saved = (param._result, param._throwable, param.returnEarly)
         try:
             with host._plugin_context(plugin):
                 if callable(replace):
@@ -462,6 +487,7 @@ def run(entries, param, original):
             if callable(replace):
                 param.setThrowable(e)
             else:
+                param._result, param._throwable, param.returnEarly = saved
                 _log("[%s] %s before hook failed: %r" % (plugin, param.method, e))
         if param.returnEarly:
             break
@@ -475,12 +501,12 @@ def run(entries, param, original):
         after = getattr(handler, "after_hooked_method", None)
         if not callable(after):
             continue
-        saved = (param._result, param._throwable)
+        saved = (param._result, param._throwable, param.returnEarly)
         try:
             with host._plugin_context(entry.get("plugin")):
                 after(param)
         except Exception as e:
-            param._result, param._throwable = saved
+            param._result, param._throwable, param.returnEarly = saved
             _log("[%s] %s after hook failed: %r" % (entry.get("plugin"), param.method, e))
     if isinstance(param._throwable, BaseException):
         raise param._throwable
@@ -716,7 +742,7 @@ class XposedBridge:
     @staticmethod
     def invokeOriginalMethod(member, target, args):
         import exd_java
-        if isinstance(member, exd_java.ShimMethod):
+        if isinstance(member, (exd_java.ShimMethod, exd_java.ShimConstructor)):
             return member.invokeOriginal(target, *list(args or ()))
         invoke = getattr(member, "invoke", None)
         return invoke(target, *list(args or ())) if callable(invoke) else None
@@ -755,11 +781,72 @@ def constructors_of(clazz):
     return [exd_java.ShimConstructor(cls)] if isinstance(cls, type) else []
 
 
+def _requested_types(values, infer=False):
+    import exd_java
+    if (len(values) == 2 and all(isinstance(seq, (tuple, list)) for seq in values)
+            and all(t is None or isinstance(t, (type, exd_java.JavaClassInfo)) for t in values[0])):
+        types, args = values
+        if len(types) != len(args):
+            raise ValueError("parameter count differs from argument count")
+        return [t if t is not None else (type(arg) if arg is not None else None)
+                for t, arg in zip(types, args)]
+    if not infer and len(values) == 1 and isinstance(values[0], (list, tuple)):
+        values = values[0]
+    if not infer:
+        return list(values)
+    return [v if isinstance(v, (type, exd_java.JavaClassInfo)) or v is None else type(v) for v in values]
+
+
+def _explicit_args(args):
+    import exd_java
+    if (len(args) == 2 and isinstance(args[0], (list, tuple)) and isinstance(args[1], (list, tuple))
+            and all(t is None or isinstance(t, (type, exd_java.JavaClassInfo)) for t in args[0])):
+        return tuple(args[1])
+    return args
+
+
+def _match_member(members, types, label, best=False):
+    import exd_java
+    wanted = _requested_types(types, best)
+    for member in members:
+        if exd_java.matches_signature(member, wanted, best):
+            return member
+    raise NoSuchMethodError("%s with %d parameters" % (label, len(wanted)))
+
+
 class XposedHelpers:
     _java_name = "de.robv.android.xposed.XposedHelpers"
 
     class ClassNotFoundError(Exception):
         pass
+
+    _depth = threading.local()
+
+    @staticmethod
+    def _depths():
+        if not hasattr(XposedHelpers._depth, "counts"):
+            XposedHelpers._depth.counts = {}
+        return XposedHelpers._depth.counts
+
+    @staticmethod
+    def getMethodDepth(method):
+        return XposedHelpers._depths().get(str(method), 0)
+
+    @staticmethod
+    def incrementMethodDepth(method):
+        counters = XposedHelpers._depths()
+        counters[str(method)] = XposedHelpers.getMethodDepth(method) + 1
+        return counters[str(method)]
+
+    @staticmethod
+    def decrementMethodDepth(method):
+        counters = XposedHelpers._depths()
+        depth = XposedHelpers.getMethodDepth(method) - 1
+        if depth:
+            counters[str(method)] = depth
+        else:
+            counters.pop(str(method), None)
+        return depth
 
     _additional = weakref.WeakKeyDictionary()
     _additional_fallback = {}
@@ -781,39 +868,56 @@ class XposedHelpers:
     def _cls(clazz, loader=None):
         if isinstance(clazz, str):
             return XposedHelpers.findClass(clazz, loader)
-        return clazz
+        return _python_class(clazz) or clazz
 
     @staticmethod
     def findMethodExact(clazz, name, *types):
+        if isinstance(clazz, str) and not isinstance(name, str) and types:
+            clazz = XposedHelpers.findClass(clazz, name)
+            name, types = types[0], types[1:]
         cls = XposedHelpers._cls(clazz)
-        found = methods_named(cls, name)
-        if not found:
-            raise NoSuchMethodError("%s#%s" % (_name_of(cls), name))
-        return found[0]
+        return _match_member(methods_named(cls, name), types, "%s#%s" % (_name_of(cls), name))
 
     @staticmethod
     def findMethodExactIfExists(clazz, name, *types):
         try:
             return XposedHelpers.findMethodExact(clazz, name, *types)
-        except Exception:
+        except (NoSuchMethodError, XposedHelpers.ClassNotFoundError):
             return None
 
     @staticmethod
     def findMethodBestMatch(clazz, name, *types):
-        return XposedHelpers.findMethodExact(clazz, name)
+        cls = XposedHelpers._cls(clazz)
+        return _match_member(methods_named(cls, name), types, "%s#%s" % (_name_of(cls), name), True)
 
     @staticmethod
     def findMethodsByExactParameters(clazz, return_type, *types):
         import exd_java
         cls = _python_class(clazz)
-        return exd_java.shim_methods(cls) if cls is not None else []
+        wanted = _requested_types(types)
+        return [method for method in exd_java.shim_methods(cls, True)
+                if method.getParameterCount() == len(wanted)
+                and exd_java.matches_signature(method, wanted)
+                and (return_type is None or method.getReturnType() == exd_java._type_info(return_type))]
 
     @staticmethod
     def findConstructorExact(clazz, *types):
-        cls = _python_class(XposedHelpers._cls(clazz))
-        return constructors_of(cls)[0]
+        if isinstance(clazz, str) and types and (types[0] is None or callable(getattr(type(types[0]), "loadClass", None))):
+            clazz, types = XposedHelpers.findClass(clazz, types[0]), types[1:]
+        cls = XposedHelpers._cls(clazz)
+        return _match_member(constructors_of(cls), types, _name_of(cls) + "#<init>")
 
-    findConstructorBestMatch = findConstructorExact
+    @staticmethod
+    def findConstructorExactIfExists(clazz, *types):
+        try:
+            return XposedHelpers.findConstructorExact(clazz, *types)
+        except (NoSuchMethodError, XposedHelpers.ClassNotFoundError):
+            return None
+
+    @staticmethod
+    def findConstructorBestMatch(clazz, *types):
+        cls = XposedHelpers._cls(clazz)
+        return _match_member(constructors_of(cls), types, _name_of(cls) + "#<init>", True)
 
     @staticmethod
     def findAndHookMethod(clazz, *args):
@@ -827,19 +931,35 @@ class XposedHelpers:
         if callback is None or not (hasattr(callback, "beforeHookedMethod") or hasattr(callback, "before_hooked_method")
                                     or hasattr(callback, "replace_hooked_method") or hasattr(callback, "replaceHookedMethod")):
             raise ValueError("no callback defined")
-        member = XposedHelpers.findMethodExact(XposedHelpers._cls(clazz), name)
+        member = XposedHelpers.findMethodExact(XposedHelpers._cls(clazz), name, *rest[:-1])
         return XposedBridge.hookMethod(member, callback)
 
     @staticmethod
     def findAndHookConstructor(clazz, *args):
         callback = args[-1] if args else None
-        member = XposedHelpers.findConstructorExact(XposedHelpers._cls(clazz))
+        if callback is None:
+            raise ValueError("no callback defined")
+        member = XposedHelpers.findConstructorExact(clazz, *args[:-1])
         return XposedBridge.hookMethod(member, callback)
 
     @staticmethod
     def findField(clazz, name):
         import exd_java
-        return exd_java.ShimField(_python_class(XposedHelpers._cls(clazz)), name)
+        cls = _python_class(XposedHelpers._cls(clazz))
+        fields = {f.getName(): f for f in exd_java.shim_fields(cls)}
+        for candidate in _field_names(name):
+            if candidate in fields:
+                return fields[candidate]
+        raise NoSuchFieldError("%s#%s" % (_name_of(cls), name))
+
+    @staticmethod
+    def findFirstFieldByExactType(clazz, field_type):
+        import exd_java
+        target = exd_java._type_info(field_type)
+        for field in exd_java.shim_fields(_python_class(clazz)):
+            if field.getType() == target:
+                return field
+        raise NoSuchFieldError(target.getName())
 
     @staticmethod
     def findFieldIfExists(clazz, name):
@@ -866,16 +986,20 @@ class XposedHelpers:
 
     @staticmethod
     def callMethod(obj, name, *args):
-        method = getattr(obj, name)
-        return method(*args)
+        method = XposedHelpers.findMethodBestMatch(type(obj), name, *args)
+        return method.invoke(obj, *_explicit_args(args))
 
     @staticmethod
     def callStaticMethod(clazz, name, *args):
-        return getattr(XposedHelpers._cls(clazz), name)(*args)
+        member = XposedHelpers.findMethodBestMatch(clazz, name, *args)
+        if not member.getModifiers() & 8:
+            raise NoSuchMethodError("%s is not static" % name)
+        return member.invoke(None, *_explicit_args(args))
 
     @staticmethod
     def newInstance(clazz, *args):
-        return XposedHelpers._cls(clazz)(*args)
+        ctor = XposedHelpers.findConstructorBestMatch(clazz, *args)
+        return ctor.newInstance(*_explicit_args(args))
 
     @staticmethod
     def setAdditionalInstanceField(obj, key, value):
@@ -921,7 +1045,7 @@ class XposedHelpers:
 
     @staticmethod
     def getParameterTypes(*args):
-        return [type(a) for a in args]
+        return [type(a) if a is not None else None for a in args]
 
 
 def _additional_store(obj, create):

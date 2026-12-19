@@ -1,5 +1,6 @@
 <RCC>
   <qresource prefix="/sounds">
+    <file alias="Kernel.ogg">../../sounds/Kernel.ogg</file>
     <file alias="msg_incoming.mp3">../../sounds/msg_incoming.mp3</file>
     <file alias="call_busy.mp3">../../sounds/call_busy.mp3</file>
     <file alias="call_connect.mp3">../../sounds/call_connect.mp3</file>

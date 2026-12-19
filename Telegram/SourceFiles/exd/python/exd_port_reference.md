@@ -94,11 +94,12 @@ Working Telegram classes: NotificationCenter.getInstance(account).addObserver(de
 `requests` and `urllib` work. The user approves each host on first use.
 
 ## dex
-The original carries compiled Java code (a base64 or zlib blob loaded with InMemoryDexClassLoader or DexClassLoader). Desktop has no Java.
-1. Find what the DEX part does from the Python call sites: method names passed to the loader (load, attach, install), arguments, settings names and texts.
-2. If it changes Android drawing, cells, animations or screens, drop it and list it in the report.
-3. If it changes sending, requests or incoming messages, rewrite that logic in Python with the send hook, request hooks or update hooks.
-4. Delete the blob, the loader and every reflection call. The ported file must not contain the blob.
+The original carries compiled Java code (a base64, zlib, bz2 or lzma blob loaded with InMemoryDexClassLoader or DexClassLoader). Desktop has no Java, so the logic of that code moves into the Python plugin itself. The request contains a summary of the DEX: its classes and methods, the hooks it sets, the Telegram API it calls, its strings and the disassembly of the key methods.
+1. Read the summary first. Every hook the DEX sets is a feature: port each one with hook_method or hook_all_methods on the same class and method, the desktop maps them to its own hook points.
+2. Translate the key methods line by line into Python: conditions, loops, string handling, settings keys, texts and the Telegram calls (MessagesController, SendMessagesHelper, MediaDataController, NotificationCenter and the rest work on desktop).
+3. Keep the settings, texts and behaviour of the original. Do not replace a feature with a settings field or a text input.
+4. Drop a part only when desktop physically has no such thing (vibration, Android camera, home screen widgets, Android system services) and name it with the reason in the report.
+5. Delete the blob, the loader and every reflection call into the DEX. The ported file must not contain the blob.
 
 ## native
 The original loads a native library (.so) with ctypes: emulators, audio processing, Android system tools. Desktop blocks native code.

@@ -6,7 +6,7 @@ import urllib.parse
 import zipfile
 
 _MAX_SOURCE = 8 * 1024 * 1024
-_MAX_DEX = 400 * 1024
+_MAX_DEX = 240 * 1024
 _OS_NAMES = {"windows": "Windows", "linux": "Linux", "macos": "macOS"}
 _MISSING_ON = {
     "windows": {"termios", "pwd", "grp", "resource", "posix"},
@@ -14,6 +14,12 @@ _MISSING_ON = {
     "macos": {"msvcrt", "winsound", "winreg", "_winapi", "nt"},
 }
 
+
+
+def _client_version():
+    import sys
+    host = sys.modules.get("extera_host")
+    return str(getattr(host, "_client_version", "") or "7.5.3.1")
 
 def current_os():
     import sys
@@ -332,12 +338,9 @@ def _is_library(source):
 def _dex_source(path):
     try:
         import exd_dex
-        text = exd_dex.dex_text(path)
+        return exd_dex.dex_summary(path, _MAX_DEX)
     except Exception:
         return ""
-    if len(text) > _MAX_DEX:
-        text = text[:_MAX_DEX] + "\n<disassembly truncated>"
-    return text
 
 
 def _original_source(path):
@@ -391,6 +394,7 @@ def prepare(path, meta, capabilities):
         "Required id of the ported plugin: %s" % target,
         "Required __ported_from__: \"%s %s\"" % (original_id, version),
         "Required __desktop_os__: \"%s\"" % current_os(),
+        "Required __desktop_min_version__: \"%s\"" % _client_version(),
         "The user runs exDesktop on %s. The plugin must work on %s first. Keep it portable to Windows, Linux "
         "and macOS: use os.path or pathlib, no hard-coded drive letters or separators, no modules that exist "
         "on one system only." % (_OS_NAMES[current_os()], _OS_NAMES[current_os()]),
@@ -422,8 +426,9 @@ def prepare(path, meta, capabilities):
     if dex:
         if "dex" not in chosen and "dex" in docs:
             user += "\n\n## dex\n" + docs["dex"]
-        user += ("\n\nCompiled Android code of the original (DEX disassembly). Rewrite its logic in Python "
-                 "for desktop:\n\n```smali\n" + dex + "\n```\n")
+        user += ("\n\nCompiled Android code of the original: summary of its classes, the hooks it sets, the "
+                 "Telegram API it calls, its strings, then the disassembly of the key methods. Port all of this "
+                 "logic into the Python plugin:\n\n```smali\n" + dex + "\n```\n")
     return {
         "system": system_prompt(),
         "user": user,
@@ -576,7 +581,8 @@ def check(code, prepared):
             e.lineno, e.msg, text[:200])]
     meta = _literal_meta(tree)
     target = prepared.get("target_id")
-    for key in ("__id__", "__name__", "__version__", "__desktop__", "__ported_from__", "__desktop_os__"):
+    for key in ("__id__", "__name__", "__version__", "__desktop__", "__ported_from__", "__desktop_os__",
+                "__desktop_min_version__"):
         if key not in meta:
             errors.append("Metadata %s is missing." % key)
         elif meta[key] is ast:

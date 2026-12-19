@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_premium_limits.h"
 #include "data/data_session.h"
 #include "data/data_unread_value.h"
+#include "exd/exd_plugins.h"
 #include "data/data_user.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
@@ -234,8 +235,9 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 		const auto &list = session->data().chatsFilters().list();
 		auto includeMuted = Data::IncludeMutedCounterFoldersValue();
 		for (auto i = 0; i < list.size(); i++) {
+			const auto filterId = list[i].id();
 			rpl::combine(
-				Data::UnreadStateValue(session, list[i].id()),
+				Data::UnreadStateValue(session, filterId),
 				rpl::duplicate(includeMuted)
 			) | rpl::on_next([=](
 					const Dialogs::UnreadState &state,
@@ -246,7 +248,15 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				const auto count = (chats + state.marks)
 					- (includeMuted ? 0 : muted);
 				const auto isMuted = includeMuted && (count == muted);
-				slider->setUnreadCount(i, count, isMuted);
+				auto displayed = count;
+				if (Exd::Plugins::HasUiHook(u"filter_tab"_q)) {
+					const auto result = Exd::Plugins::FilterTabsEvent(QJsonObject{
+						{ u"id"_q, double(filterId) },
+						{ u"count"_q, count },
+					});
+					displayed = std::max(0, result.value(u"count"_q).toInt(count));
+				}
+				slider->setUnreadCount(i, displayed, isMuted);
 				slider->fitWidthToSections();
 			}, state->reorderLifetime);
 		}
@@ -397,6 +407,10 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 			state->titleIconResolved.fire({});
 		};
 		const auto allChats = tr::lng_filters_all_short(tr::now);
+		const auto custom = (trackActiveFilterAndUnreadAndReorder
+			&& Exd::Plugins::HasUiHook(u"filter_tab"_q))
+			? Exd::Plugins::FilterTabsEvent(QJsonObject{ { u"rebuild"_q, true } })
+			: QJsonObject();
 		using Data::ForceCustomEmojiStatic;
 		for (const auto &filter : list) {
 			auto title = filter.title();
@@ -414,6 +428,10 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				: FilterTitleWithoutIcon(
 					std::move(title.text),
 					titleIcon);
+			const auto overrideText = custom.value(QString::number(filter.id()));
+			if (overrideText.isString()) {
+				label = tr::marked(overrideText.toString());
+			}
 			titles.push_back(title.isStatic
 				? ForceCustomEmojiStatic(std::move(label))
 				: std::move(label));
@@ -547,6 +565,8 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 	rpl::combine(
 		session->data().chatsFilters().changed(),
 		Data::AmPremiumValue(session) | rpl::to_empty
+	) | rpl::on_next(rebuild, wrap->lifetime());
+	Exd::Plugins::FilterTabsChanges(
 	) | rpl::on_next(rebuild, wrap->lifetime());
 	state->titleIconResolved.events(
 	) | rpl::on_next(rebuild, wrap->lifetime());

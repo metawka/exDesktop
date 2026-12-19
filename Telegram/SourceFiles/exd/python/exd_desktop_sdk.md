@@ -229,7 +229,7 @@ app.show()
 ```
 
 - В странице доступен объект `exd`: `exd.send(data)` передаёт данные в `on_message` плагина, `exd.onMessage(fn)` получает данные из `app.send(data)`, `exd.close()` закрывает окно. `app.eval(js)` выполняет JavaScript, `app.close()` закрывает окно, `on_close` и `on_load` вызываются при закрытии и загрузке.
-- `android.webkit.WebView` работает так же, как на Android: `loadData`, `loadDataWithBaseURL`, `loadUrl` (только `https://`), `addJavascriptInterface` (вызовы из JS выполняются асинхронно), `evaluateJavascript`, `WebViewClient.shouldOverrideUrlLoading` и `onPageFinished`. `WebView` внутри `AlertDialog`, `BottomSheet` или `AlertDialogBuilder.set_view` открывается в веб-окне.
+- `android.webkit.WebView` работает так же, как на Android: `loadData`, `loadDataWithBaseURL`, `loadUrl` (`https://` и локальный сервер плагина на `http://127.0.0.1`, `http://localhost`), `addJavascriptInterface` (вызовы из JS выполняются асинхронно), `evaluateJavascript`, `WebViewClient.shouldOverrideUrlLoading` и `onPageFinished`. `WebView` внутри `AlertDialog`, `BottomSheet` или `AlertDialogBuilder.set_view` открывается в веб-окне.
 - Защита: окно открывается от имени плагина, которому оно принадлежит. Сетевые запросы из страницы разрешены только по HTTPS и запрещены полностью, если плагину отключён интернет в разрешениях. Переход по ссылке передаётся плагину, иначе ссылка открывается в браузере с подтверждением, как обычная ссылка из плагина. Окна закрываются при выключении плагина.
 
 ## Виджеты Android

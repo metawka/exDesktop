@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/player/media_player_widget.h"
+#include "mainwidget.h"
+#include "window/section_widget.h"
 
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -25,17 +27,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/player/media_player_instance.h"
 #include "media/player/media_player_volume_controller.h"
 #include "media/view/media_view_playback_progress.h"
-#include "platform/platform_specific.h"
-#include "storage/storage_account.h"
-#include "ui/effects/ripple_animation.h"
 #include "ui/text/format_song_document_name.h"
 #include "ui/text/format_values.h"
-#include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/continuous_sliders.h"
 #include "ui/widgets/dropdown_menu.h"
 #include "ui/widgets/labels.h"
-#include "ui/widgets/popup_menu.h"
 #include "ui/widgets/shadow.h"
 #include "ui/wrap/fade_wrap.h"
 #include "window/window_session_controller.h"
@@ -93,7 +90,12 @@ Widget::Widget(
 	}, _speedToggle->lifetime());
 	_speedToggle->finishAnimating();
 
-	setAttribute(Qt::WA_OpaquePaintEvent);
+	setAttribute(Qt::WA_OpaquePaintEvent, !style::Md3Grouped());
+	if (style::Md3Grouped()) {
+		_controller->activeChatChanges() | rpl::on_next([=] {
+			update();
+		}, lifetime());
+	}
 	setMouseTracking(true);
 	resize(width(), st::mediaPlayerHeight + st::lineWidth);
 
@@ -290,6 +292,22 @@ void Widget::setupRightControls() {
 		auto p = QPainter(raw);
 		const auto &icon = st::mediaPlayerControlsFade;
 		const auto fade = QRect(0, 0, icon.width(), raw->height());
+		if (style::Md3Grouped()) {
+			if (_narrow) {
+				const auto bg = Ui::Md3PlaqueBg(st::windowBg->c);
+				auto clear = bg;
+				clear.setAlpha(0);
+				auto gradient = QLinearGradient(fade.topLeft(), fade.topRight());
+				gradient.setColorAt(0., clear);
+				gradient.setColorAt(1., bg);
+				p.setClipRect(QRect(0, st::exdMediaPlayerPlaqueMargins.top(),
+					raw->width(), raw->height() - st::exdMediaPlayerPlaqueMargins.top()
+						- st::exdMediaPlayerPlaqueMargins.bottom()));
+				p.fillRect(fade, gradient);
+				p.fillRect(raw->rect().adjusted(icon.width(), 0, 0, 0), bg);
+			}
+			return;
+		}
 		if (fade.intersects(clip)) {
 			icon.fill(p, fade);
 		}
@@ -339,7 +357,7 @@ void Widget::stopAndClose() {
 }
 
 void Widget::setShadowGeometryToLeft(int x, int y, int w, int h) {
-	_shadow->setGeometryToLeft(x, y, w, h);
+	_shadow->setGeometryToLeft(x, y, w, style::Md3Grouped() ? 0 : h);
 }
 
 void Widget::showShadowAndDropdowns() {
@@ -413,8 +431,8 @@ void Widget::handleSeekFinished(float64 progress) {
 }
 
 void Widget::resizeEvent(QResizeEvent *e) {
-	updateControlsGeometry();
 	_narrow = (width() < st::mediaPlayerWideWidth);
+	updateControlsGeometry();
 	updateControlsWrapVisibility();
 }
 
@@ -434,7 +452,7 @@ void Widget::updateControlsGeometry() {
 
 	updatePlayPrevNextPositions();
 
-	if (style::Md3Enabled()) {
+	if (style::Md3Enabled() && !style::Md3Grouped()) {
 		const auto &margins = st::exdMediaPlayerPlaqueMargins;
 		const auto plaqueHeight = st::mediaPlayerHeight
 			- margins.top()
@@ -447,7 +465,7 @@ void Widget::updateControlsGeometry() {
 				- st::mediaPlayerPlayback.fullWidth,
 			width() - inset * 2,
 			st::mediaPlayerPlayback.fullWidth);
-	} else {
+	} else if (!style::Md3Grouped()) {
 		_playbackSlider->setGeometry(
 			0,
 			height() - st::mediaPlayerPlayback.fullWidth,
@@ -474,16 +492,51 @@ void Widget::updateControlsWrapVisibility() {
 }
 
 void Widget::paintEvent(QPaintEvent *e) {
+	if (style::Md3Grouped()) {
+		const auto content = _controller->content();
+		Window::SectionWidget::PaintBackground(
+			_controller->currentChatTheme(),
+			this,
+			content->height(),
+			-mapTo(content, QPoint()).y(),
+			e->rect(),
+			_controller->isGifPausedAtLeastFor(Window::GifPauseReason::Any));
+	}
 	auto p = QPainter(this);
 	auto fill = e->rect().intersected(
 		QRect(0, 0, width(), st::mediaPlayerHeight + st::lineWidth));
 	if (fill.isEmpty()) {
 		return;
 	} else if (style::Md3Enabled()) {
-		p.fillRect(fill, st::windowBg);
+		if (!style::Md3Grouped()) {
+			p.fillRect(fill, st::windowBg);
+		}
 		auto hq = PainterHighQualityEnabler(p);
 		const auto plaque = QRect(0, 0, width(), st::mediaPlayerHeight)
 			.marginsRemoved(st::exdMediaPlayerPlaqueMargins);
+		if (style::Md3Grouped()) {
+			const auto bg = Ui::Md3PlaqueBg(st::windowBg->c);
+			const auto gap = style::ConvertScale(6);
+			const auto radius = plaque.height() / 2.;
+			const auto bubble = [&](int from, int to) {
+				if (to > from) {
+					p.drawRoundedRect(style::rtlrect(from, plaque.y(),
+						to - from, plaque.height(), width()), radius, radius);
+				}
+			};
+			p.setPen(Qt::NoPen);
+			p.setBrush(bg);
+			const auto start = getNameLeft() - style::ConvertScale(14);
+			const auto edge = plaque.x() + plaque.width();
+			const auto end = width() - getNameRight() - getTimeRight()
+				- _timeLabel->width() - style::ConvertScale(4);
+			bubble(plaque.x(), start - gap);
+			bubble(start, _narrow ? edge : end - gap);
+			if (!_narrow) {
+				bubble(end, edge);
+			}
+			return;
+		}
 		const auto radius = plaque.height() / 2.;
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::mediaPlayerBg);
@@ -595,7 +648,7 @@ void Widget::updateOverLabelsState(bool over) {
 }
 
 void Widget::updatePlayPrevNextPositions() {
-	auto left = st::mediaPlayerPlayLeft;
+	auto left = st::mediaPlayerPlayLeft + (style::Md3Grouped() ? style::ConvertScale(9) : 0);
 	auto top = st::mediaPlayerPlayTop;
 	if (_previousTrack) {
 		_previousTrack->moveToLeft(left, top); left += _previousTrack->width() + st::mediaPlayerPlaySkip;
@@ -608,7 +661,8 @@ void Widget::updatePlayPrevNextPositions() {
 }
 
 int Widget::getNameLeft() const {
-	auto result = st::mediaPlayerPlayLeft + _playPause->width();
+	auto result = st::mediaPlayerPlayLeft + _playPause->width()
+		+ (style::Md3Grouped() ? style::ConvertScale(31) : 0);
 	if (_previousTrack) {
 		result += _previousTrack->width() + st::mediaPlayerPlaySkip + _nextTrack->width() + st::mediaPlayerPlaySkip;
 	}
@@ -641,13 +695,24 @@ void Widget::updateLabelsGeometry() {
 	const auto widthForName = width()
 		- left
 		- getNameRight();
-	_nameLabel->resizeToNaturalWidth(widthForName);
+	const auto reserved = (style::Md3Grouped() && !_narrow)
+		? getTimeRight() + _timeLabel->width() + style::ConvertScale(24)
+		: 0;
+	_nameLabel->resizeToNaturalWidth(std::max(1, widthForName - reserved));
 	_nameLabel->moveToLeft(left, st::mediaPlayerNameTop - st::mediaPlayerName.style.font->ascent);
 
 	const auto right = getTimeRight();
 	_timeLabel->moveToRight(right, st::mediaPlayerNameTop - st::mediaPlayerTime.font->ascent);
 
 	updateControlsWrapGeometry();
+	if (style::Md3Grouped()) {
+		const auto length = std::max(1, widthForName - reserved);
+		_playbackSlider->setGeometry(style::rtlrect(left,
+			st::mediaPlayerHeight - st::exdMediaPlayerPlaqueMargins.bottom()
+				- st::mediaPlayerPlayback.fullWidth,
+			length, st::mediaPlayerPlayback.fullWidth, width()));
+		update();
+	}
 }
 
 void Widget::updateRepeatToggleIcon() {

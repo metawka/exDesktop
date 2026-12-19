@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/chat/requests_bar.h"
+#include "ui/painter.h"
 #include "ui/widgets/buttons.h"
 
 #include "lang/lang_keys.h"
@@ -13,12 +14,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/chat/group_call_userpics.h"
 #include "ui/text/text_options.h"
 #include "ui/widgets/shadow.h"
-#include "ui/painter.h"
 
 #include "styles/style_chat_helpers.h"
 #include "styles/style_info.h" // st::topBarArrowPadding, like TopBarWidget.
 #include "styles/style_window.h" // st::columnMinimalWidthLeft
 
+#include <QtGui/QPainter>
 #include <QtGui/QtEvents>
 
 namespace Ui {
@@ -128,7 +129,7 @@ void RequestsBar::setupInner() {
 	_inner->resize(0, st::historyRequestsHeight);
 	_inner->paintRequest(
 	) | rpl::on_next([=](QRect rect) {
-		auto p = Painter(_inner);
+		auto p = QPainter(_inner);
 		paint(p);
 	}, _inner->lifetime());
 
@@ -155,7 +156,7 @@ void RequestsBar::setupInner() {
 	}, _inner->lifetime());
 }
 
-void RequestsBar::paint(Painter &p) {
+void RequestsBar::paint(QPainter &p) {
 	const auto md3 = (style::Md3Enabled() && style::Md3Floating());
 	const auto margins = md3 ? st::exdPinnedPlaqueMargins : style::margins();
 	if (!md3) {

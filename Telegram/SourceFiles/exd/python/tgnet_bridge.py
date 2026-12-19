@@ -312,23 +312,133 @@ class MessagesController(_Instance):
     def getPeer(self, dialog_id):
         return get_peer(dialog_id)
 
+    DIALOG_FILTER_FLAG_CONTACTS = 0x00000001
+    DIALOG_FILTER_FLAG_NON_CONTACTS = 0x00000002
+    DIALOG_FILTER_FLAG_GROUPS = 0x00000004
+    DIALOG_FILTER_FLAG_CHANNELS = 0x00000008
+    DIALOG_FILTER_FLAG_BOTS = 0x00000010
+    DIALOG_FILTER_FLAG_EXCLUDE_MUTED = 0x00000020
+    DIALOG_FILTER_FLAG_EXCLUDE_READ = 0x00000040
+    DIALOG_FILTER_FLAG_EXCLUDE_ARCHIVED = 0x00000080
+    DIALOG_FILTER_FLAG_ONLY_ARCHIVED = 0x00000100
+    DIALOG_FILTER_FLAG_ALL_CHATS = 0x0000001F
+    def __init__(self, account=0):
+        super().__init__(account)
+        self._put_users = {}
+        self._put_chats = {}
+
+    def getMessagesStorage(self):
+        from exd_java_more2 import MessagesStorage
+        return MessagesStorage.getInstance(self.currentAccount)
+
+    def getNotificationCenter(self):
+        from exd_android import NotificationCenter
+        return NotificationCenter.getInstance(self.currentAccount)
+
+    def getConnectionsManager(self):
+        return ConnectionsManager.getInstance(self.currentAccount)
+
+    def getUserConfig(self):
+        return UserConfig.getInstance(self.currentAccount)
+
+    def getDialogFolderId(self, dialog_id):
+        dialog = self.getDialog(dialog_id)
+        return int(dialog.folder_id) if dialog is not None else 0
+
+    def isDialogPinned(self, dialog_id, folder_id=None):
+        dialog = self.getDialog(dialog_id)
+        return bool(dialog and dialog.pinned and (folder_id is None or dialog.folder_id == int(folder_id)))
+
+    def getPinnedCount(self, folder_id=0):
+        return sum(1 for d in self.getDialogs(folder_id) if d.pinned)
+
+    def getDialogFilterById(self, filter_id):
+        return next((entry for entry in self.getDialogFilters() if entry.id == int(filter_id)), None)
+
+    def getDialogMessage(self, dialog_id):
+        dialog = self.getDialog(dialog_id)
+        if dialog is None or not dialog.top_message:
+            return None
+        return self.getMessagesStorage().getMessageObject(dialog.id, dialog.top_message)
+
+    def getDialogsCount(self, folder_id=0):
+        return len(self.getDialogs(folder_id))
+
+    @property
+    def dialogs_dict(self):
+        import exd_java_more4
+        result = exd_java_more4.LongSparseArray()
+        for dialog in self.getAllDialogs():
+            result.put(dialog.id, dialog)
+        return result
+
+    @property
+    def allDialogs(self):
+        return self.getAllDialogs()
+
+    @property
+    def dialogsByFolder(self):
+        import exd_java_more4
+        result = exd_java_more4.SparseArray()
+        for dialog in self.getAllDialogs():
+            bucket = result.get(dialog.folder_id)
+            if bucket is None:
+                bucket = tl_runtime.ArrayList()
+                result.put(dialog.folder_id, bucket)
+            bucket.add(dialog)
+        return result
+
     def getUser(self, user_id):
-        return get_user(user_id)
+        found = get_user(user_id)
+        if found is None:
+            try:
+                found = self._put_users.get(int(user_id or 0))
+            except (TypeError, ValueError):
+                found = None
+        return found
 
     def getChat(self, chat_id):
-        return get_chat(chat_id)
+        found = get_chat(chat_id)
+        if found is None:
+            try:
+                found = self._put_chats.get(int(chat_id or 0))
+            except (TypeError, ValueError):
+                found = None
+        return found
 
-    def putUser(self, *args, **kwargs):
-        return True
+    @staticmethod
+    def _store(target, value):
+        ident = getattr(value, "id", None)
+        if ident is None and isinstance(value, dict):
+            ident = value.get("id")
+        try:
+            ident = int(ident or 0)
+        except (TypeError, ValueError):
+            return False
+        if ident:
+            target[ident] = value
+        return bool(ident)
 
-    def putChat(self, *args, **kwargs):
-        return True
+    def putUser(self, user=None, *args, **kwargs):
+        return MessagesController._store(self._put_users, user)
 
-    def putUsers(self, *args, **kwargs):
-        return None
+    def putChat(self, chat=None, *args, **kwargs):
+        return MessagesController._store(self._put_chats, chat)
 
-    def putChats(self, *args, **kwargs):
-        return None
+    def putUsers(self, users=None, *args, **kwargs):
+        for user in list(users or ()):
+            MessagesController._store(self._put_users, user)
+
+    def putChats(self, chats=None, *args, **kwargs):
+        for chat in list(chats or ()):
+            MessagesController._store(self._put_chats, chat)
+
+    def getDialogFiltersList(self):
+        return self.getDialogFilters()
+
+    @property
+    def dialogFilters(self):
+        return self.getDialogFilters()
 
     def getUserOrChat(self, username):
         try:
@@ -389,25 +499,35 @@ class MessagesController(_Instance):
             return False
 
     def isDialogMuted(self, dialog_id, *args):
+        dialog = self.getDialog(dialog_id)
+        if dialog is not None:
+            return bool(dialog.muted)
         try:
             return bool(peer_info(int(dialog_id)).get("muted"))
         except Exception:
             return False
 
     def getAllDialogs(self):
-        return tl_runtime.ArrayList(_dialogs())
+        from exd_java import ArrayList
+        current = _dialog_scope.get()
+        if current is not None and current[0] == self.currentAccount:
+            return current[1]
+        return ArrayList(_dialogs())
 
     def getDialogs(self, folder_id=0):
-        return tl_runtime.ArrayList([d for d in _dialogs() if int(getattr(d, "folder_id", 0)) == int(folder_id)])
+        from exd_java import ArrayList
+        return ArrayList([d for d in self.getAllDialogs() if int(d.folder_id) == int(folder_id)])
+
+    def sortDialogs(self, chats=None):
+        rows = self.getAllDialogs()
+        rows.sort(key=lambda d: (not d.pinned, 0 if d.pinned else -d.last_message_date))
 
     def getDialog(self, dialog_id):
-        for dialog in _dialogs():
-            if int(dialog.id) == int(dialog_id):
-                return dialog
-        return None
+        return next((d for d in self.getAllDialogs() if int(d.id) == int(dialog_id)), None)
 
     def getDialogFilters(self):
-        return tl_runtime.ArrayList(_filters())
+        from exd_java import ArrayList
+        return ArrayList(_filters())
 
     def getUserFull(self, user_id):
         if isinstance(user_id, tl_runtime.TLObject):
@@ -418,6 +538,22 @@ class MessagesController(_Instance):
         if isinstance(chat_id, tl_runtime.TLObject):
             chat_id = getattr(chat_id, "id", 0)
         return get_chat_full(int(chat_id or 0))
+
+
+from contextvars import ContextVar
+from contextlib import contextmanager
+
+_dialog_scope = ContextVar("exd_dialog_scope", default=None)
+
+
+@contextmanager
+def dialog_scope(controller):
+    rows = controller.getAllDialogs()
+    token = _dialog_scope.set((controller.currentAccount, rows))
+    try:
+        yield rows
+    finally:
+        _dialog_scope.reset(token)
 
 
 def _dialogs():
@@ -434,6 +570,10 @@ def _dialogs():
         dialog.id = int(entry.get("id") or 0)
         dialog.peer = get_peer(dialog.id)
         dialog.last_message_date = int(entry.get("date") or 0)
+        dialog.unread_mark = bool(entry.get("unread_mark"))
+        dialog.muted = bool(entry.get("muted"))
+        dialog.title = str(entry.get("name") or "")
+        dialog.notify_settings = TLRPC.TL_peerNotifySettings(mute_until=2147483647 if dialog.muted else 0)
         dialog.unread_mentions_count = int(entry.get("mentions") or 0)
         result.append(dialog)
     return result
@@ -442,24 +582,47 @@ def _dialogs():
 class _DialogFilter:
     _java_name = "org.telegram.messenger.MessagesController$DialogFilter"
 
-    def __init__(self, data):
+    def __init__(self, data, dialogs=None):
+        import exd_java_more4
         self.id = int(data.get("id") or 0)
         self.name = str(data.get("title") or "")
-        self.dialogs = tl_runtime.ArrayList(_dialog_subset(data.get("chats") or ()))
-        self.alwaysShow = tl_runtime.ArrayList([int(x) for x in data.get("chats") or ()])
-        self.neverShow = tl_runtime.ArrayList()
-        self.pinnedDialogs = {}
-        self.flags = 0
-        self.unreadCount = 0
+        self.emoticon = str(data.get("emoji") or "")
+        self.color = int(data.get("color", 255))
+        if self.color == 255:
+            self.color = -1
+        self.flags = int(data.get("flags") or 0)
+        self.locked = bool(data.get("locked"))
+        self.selected = bool(data.get("selected"))
+        self._chatlist = bool(data.get("chatlist"))
+        self.has_my_invites = bool(data.get("has_my_links"))
+        self._members = set(map(int, data.get("chats") or ()))
+        self.alwaysShow = tl_runtime.ArrayList(map(int, data.get("always") or ()))
+        self.neverShow = tl_runtime.ArrayList(map(int, data.get("never") or ()))
+        self.pinnedDialogs = exd_java_more4.LongSparseArray()
+        for index, ident in enumerate(data.get("pinned") or ()):
+            self.pinnedDialogs.put(int(ident), index)
+        source = _dialogs() if dialogs is None else dialogs
+        members = [d for d in source if self.includesDialog(0, d.id)]
+        members.sort(key=lambda d: self.pinnedDialogs.get(d.id, len(source)))
+        self.dialogs = tl_runtime.ArrayList(members)
+        self.unreadCount = sum(bool(d.unread_count or d.unread_mark) for d in members)
 
     def isDefault(self):
         return self.id == 0
 
     def includesDialog(self, account, dialog_id, *args):
-        return int(dialog_id) in self.alwaysShow
+        ident = _dialog_of(dialog_id)
+        return ident not in self.neverShow and (ident in self._members or ident in self.alwaysShow
+                                               or self.pinnedDialogs.containsKey(ident))
 
     def isChatlist(self):
-        return False
+        return self._chatlist
+
+    def isPinned(self, dialog_id):
+        return self.pinnedDialogs.containsKey(_dialog_of(dialog_id))
+
+    def getPinnedCount(self):
+        return self.pinnedDialogs.size()
 
 
 def _dialog_subset(ids):
@@ -472,7 +635,8 @@ def _filters():
         data = json.loads(_extera.dialog_filters() or "[]")
     except Exception:
         return []
-    return [_DialogFilter(entry) for entry in data]
+    dialogs = _dialogs()
+    return [_DialogFilter(entry, dialogs) for entry in data]
 
 
 def _dialog_of(value):
@@ -550,9 +714,82 @@ def _class_getter(name):
 
 class ChatActivity(_Instance):
     _java_name = "org.telegram.ui.ChatActivity"
+
+    @property
+    def actionBar(self):
+        return self.getActionBar()
+
+    def getActionBar(self):
+        import exd_java_more2
+        bar = self.__dict__.get("_exd_action_bar")
+        if bar is None:
+            bar = exd_java_more2.ActionBar()
+            self.__dict__["_exd_action_bar"] = bar
+        return bar
+
     def __init__(self, dialog_id=0):
         super().__init__(0)
         self._dialog_id = int(dialog_id or 0)
+        self.userId = max(0, self._dialog_id)
+        self.chatId = max(0, -self._dialog_id)
+        self.currentChatId = self.chatId
+        self.fragmentView = None
+        self._arguments = None
+        self._paused = True
+        self._destroyed = False
+
+    @property
+    def avatarContainer(self):
+        import extera_host
+        if "_header" not in self.__dict__:
+            import exd_player
+            self._header = exd_player.ChatAvatarContainer(self.getContext(), self)
+        return self._header
+
+    animatedAvatarContainer = avatarContainer
+
+    def getArguments(self):
+        if self._arguments is None:
+            from exd_java import Bundle
+            self._arguments = Bundle()
+            if self.userId:
+                self._arguments.putLong("user_id", self.userId)
+            if self.chatId:
+                self._arguments.putLong("chat_id", self.chatId)
+        return self._arguments
+
+    def getParentLayout(self):
+        return navigation
+
+    def getFragmentView(self):
+        return self.fragmentView
+
+    def createView(self, context):
+        import android_views
+        if self.fragmentView is None:
+            self.fragmentView = android_views.FrameLayout(context)
+        return self.fragmentView
+
+    def onFragmentCreate(self):
+        self._destroyed = False
+        return True
+
+    def onResume(self):
+        self._paused = False
+
+    def onPause(self):
+        self._paused = True
+
+    def isPaused(self):
+        return self._paused
+
+    def onFragmentDestroy(self):
+        self._paused = True
+        self._destroyed = True
+        self.fragmentView = None
+
+    def isFinished(self):
+        return self._destroyed
 
     def getDialogId(self):
         return self._dialog_id
@@ -585,7 +822,13 @@ class ChatActivity(_Instance):
         return current_topic()
 
     def isInScheduleMode(self):
-        return False
+        return self.getChatActivityEnterView().isInScheduleMode()
+
+    def getReplyingMessageObject(self):
+        return self.getChatActivityEnterView().getReplyingMessageObject()
+
+    def getEditingMessageObject(self):
+        return self.getChatActivityEnterView().getEditingMessageObject()
 
     def getChatMode(self):
         return 0
@@ -599,7 +842,7 @@ class ChatActivity(_Instance):
         return _compat._LaunchActivity.instance.startActivityForResult(intent, request_code)
 
     def getContext(self):
-        return _compat.Stub("Context")
+        return self.getParentActivity()
 
 
 class ProfileActivity(ChatActivity):
@@ -618,19 +861,142 @@ class DialogsActivity(ChatActivity):
     getClass = _class_getter("org.telegram.ui.DialogsActivity")
 
     def getDialogsType(self):
-        return 0
+        return self.getArguments().getInt("dialogsType", 0)
 
     def getFolderId(self):
-        return 0
+        return self.getArguments().getInt("folderId", 0)
+
+    def getDialogsArray(self, *args):
+        folder = int(args[2]) if len(args) > 2 else self.getFolderId()
+        from exd_java import ArrayList
+        account = int(args[0]) if args else self.currentAccount
+        if not folder and account == self.currentAccount and self.__dict__.get("filterTabsView") is not None:
+            selected = self.getSelectedFilter()
+            if selected is not None and not selected.isDefault():
+                return ArrayList(selected.dialogs)
+        return ArrayList(MessagesController.getInstance(account).getDialogs(folder))
+
+    def updateFilterTabs(self, animated=False, force=False):
+        from exd_java_more4 import FilterTabsView
+        self.dialogFilters = MessagesController.getInstance(self.currentAccount).getDialogFilters()
+        if self.__dict__.get("filterTabsView") is None:
+            self.filterTabsView = FilterTabsView()
+        self.filterTabsView.bindFilters(self.dialogFilters, animated, force)
+
+    def getFilterTabsView(self):
+        if self.__dict__.get("filterTabsView") is None:
+            self.updateFilterTabs()
+        return self.filterTabsView
+
+    def getSelectedFilter(self):
+        tabs = self.getFilterTabsView()
+        return next((f for f in self.dialogFilters if f.id == tabs.getCurrentStableId()), None)
+
+    def updateRows(self):
+        self.dialogs = self.getDialogsArray(self.currentAccount, self.getDialogsType(), self.getFolderId(), False)
+
+    def updateCounters(self, animated=False):
+        rows = self.__dict__.get("dialogs")
+        if rows is None:
+            self.updateRows()
+            rows = self.__dict__.get("dialogs") or []
+        unread = [d for d in rows if d.unread_count or d.unread_mark]
+        self.unreadDialogsCount = len(unread)
+        self.unreadCount = sum(max(1, int(d.unread_count)) for d in unread)
+        self.unmutedDialogsCount = sum(1 for d in unread if not d.muted)
+
+    def updateDialogsHint(self):
+        self.dialogsEmpty = not self.__dict__.get("dialogs")
+
+    def onTransitionAnimationEnd(self, isOpen, backward):
+        self.transitionFinished = True
+        self.fullyVisible = bool(isOpen)
+
+    def onBecomeFullyVisible(self):
+        self.fullyVisible = True
+
+    def getSearchAdapter(self):
+        adapter = self.__dict__.get("dialogsSearchAdapter")
+        if adapter is None:
+            import exd_java_more5
+            adapter = exd_java_more5._DialogsSearchAdapter()
+            adapter.currentAccount = self.currentAccount
+            self.dialogsSearchAdapter = adapter
+        return adapter
+
+    def onSearchExpand(self):
+        self.searching = True
+        self.searchWas = False
+
+    def closeSearch(self):
+        self.searching = self.searchWas = False
+        adapter = self.__dict__.get("dialogsSearchAdapter")
+        if adapter is not None:
+            adapter.clearSearch()
+
+    closeSearching = closeSearch
+
+    def showSearch(self, show, animated=True, update=True, *args):
+        if show:
+            self.onSearchExpand()
+        else:
+            self.closeSearch()
+
+    def isSearching(self):
+        return bool(self.__dict__.get("searching"))
+
+    def isDialogPinned(self, dialog_id, *args):
+        return MessagesController.getInstance(self.currentAccount).isDialogPinned(
+            _dialog_of(dialog_id), self.getFolderId())
+
+    def getPinnedCount(self, *args):
+        return MessagesController.getInstance(self.currentAccount).getPinnedCount(self.getFolderId())
+
+    def getDialogsActivity(self):
+        return self
+
+
+class ActionBarLayout:
+    _java_name = "org.telegram.ui.ActionBar.ActionBarLayout"
+
+    def __init__(self):
+        self.dialogs = None
+        self.chat = None
+        self.profile = None
+
+    def root(self):
+        if self.dialogs is None:
+            self.dialogs = DialogsActivity(0)
+        return self.dialogs
+
+    def getFragmentStack(self):
+        from exd_java import ArrayList
+        return ArrayList([f for f in (self.root(), self.chat, self.profile) if f is not None])
+
+    def getLastFragment(self):
+        return self.profile or self.chat or self.root()
+
+    def getPreviousFragment(self):
+        stack = self.getFragmentStack()
+        return stack[-2] if len(stack) > 1 else None
+
+    def presentFragment(self, fragment, *args):
+        import exd_pickers
+        return exd_pickers.present(fragment)
+
+
+navigation = ActionBarLayout()
 
 
 def current_fragment():
+    if navigation.profile is not None or navigation.chat is not None:
+        return navigation.getLastFragment()
     try:
         dialog = int(_extera.current_peer() or 0)
     except Exception:
         dialog = 0
     if not dialog:
-        return None
+        return navigation.root()
     return ChatActivity(dialog)
 
 
@@ -644,6 +1010,7 @@ class RequestDelegate:
 
 
 def install(shims):
+    shims.setdefault("org.telegram.ui.ActionBar", {})["ActionBarLayout"] = ActionBarLayout
     tgnet = shims.setdefault("org.telegram.tgnet", {})
     tgnet.update({
         "TLRPC": TLRPC,

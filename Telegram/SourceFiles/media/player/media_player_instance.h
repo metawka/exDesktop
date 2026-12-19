@@ -118,7 +118,9 @@ public:
 	[[nodiscard]] TrackState getState(AudioMsgId::Type type) const;
 	[[nodiscard]] bool isPlaying(AudioMsgId::Type type) const;
 
-	[[nodiscard]] PlaylistContext playlistContext(
+	[[nodiscard]] std::vector<FullMsgId> loadedPlaylist(AudioMsgId::Type type) const;
+
+    [[nodiscard]] PlaylistContext playlistContext(
 		AudioMsgId::Type type) const {
 		if (const auto data = getData(type)) {
 			return { data->topicRootId, data->monoforumPeerId };

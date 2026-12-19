@@ -35,7 +35,7 @@ struct PendingPhoto {
 
 [[nodiscard]] QString BaseName(not_null<HistoryItem*> item) {
 	const auto peer = item->history()->peer;
-	auto name = peer->name();
+	auto name = peer->realName();
 	name.replace(QRegularExpression(u"[\\\\/:*?\"<>|]"_q), u"_"_q);
 	return name.left(40)
 		+ u"_"_q

@@ -11,6 +11,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/cached_round_corners.h"
 
 #include <QtGui/QPainterPath>
+class QPainter;
 
 namespace style {
 struct DialogRow;
@@ -98,12 +99,12 @@ extern const char kOptionDialogsMuteIcon[];
 class RowPainter {
 public:
 	static void Paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const Row*> row,
 		VideoUserpic *videoUserpic,
 		const PaintContext &context);
 	static void Paint(
-		Painter &p,
+		QPainter &p,
 		not_null<const FakeRow*> row,
 		const PaintContext &context);
 	static QRect SendActionAnimationRect(
@@ -112,12 +113,13 @@ public:
 		QRect rect,
 		int fullWidth,
 		bool textUpdated);
+
 };
 
 [[nodiscard]] int CollapsedRowTextBaseline();
 
 void PaintCollapsedRow(
-	Painter &p,
+	QPainter &p,
 	const BasicRow &row,
 	Data::Folder *folder,
 	const QString &text,
@@ -134,7 +136,6 @@ int PaintRightButton(QPainter &p, const PaintContext &context);
 	bool first,
 	bool last);
 
-// Paints a chat row card and returns its shape for clipping.
 QPainterPath PaintExdGroupBackground(
 	QPainter &p,
 	QRect geometry,

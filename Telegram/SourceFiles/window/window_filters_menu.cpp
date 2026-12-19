@@ -24,13 +24,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_unread_value.h"
 #include "data/data_user.h"
+#include "dialogs/dialogs_loading_skeleton.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
 #include "mainwindow.h"
 #include "menu/menu_mark_as_read.h"
 #include "settings/sections/settings_folders.h"
 #include "storage/storage_media_prepare.h"
-#include "ui/boxes/confirm_box.h"
 #include "ui/widgets/menu/menu_add_action_callback_factory.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/slide_wrap.h"
@@ -116,6 +116,11 @@ FiltersMenu::FiltersMenu(
 		}
 	});
 	setup();
+	Dialogs::SetupFiltersLoadingSkeleton(
+		&_outer,
+		&_session->session(),
+		buttonStyle(),
+		_scroll.geometryValue());
 }
 
 FiltersMenu::~FiltersMenu() = default;

@@ -52,6 +52,8 @@ std::atomic<unsigned> NoteIndex = 0;
 
 char PluginMethod[64] = { 0 };
 char PluginId[128] = { 0 };
+char PluginUiId[128] = { 0 };
+std::atomic<int> PluginUiDepth = 0;
 std::atomic<int> PythonDepth = 0;
 
 [[nodiscard]] long long NowMs() {
@@ -219,6 +221,10 @@ void AppendSourceLine() {
 			"Source: plugin %s, method %s\n",
 			PluginId[0] ? PluginId : "unknown",
 			PluginMethod[0] ? PluginMethod : "callback");
+	} else if (PluginUiDepth.load() > 0) {
+		Append(
+			"Source: plugin %s, method ui\n",
+			PluginUiId[0] ? PluginUiId : "unknown");
 	} else {
 		Append("Source: client\n");
 	}
@@ -573,6 +579,10 @@ void AppendSourceLine() {
 			"Source: plugin %s, method %s\n",
 			PluginId[0] ? PluginId : "unknown",
 			PluginMethod[0] ? PluginMethod : "callback");
+	} else if (PluginUiDepth.load() > 0) {
+		Append(
+			"Source: plugin %s, method ui\n",
+			PluginUiId[0] ? PluginUiId : "unknown");
 	} else {
 		Append("Source: client\n");
 	}
@@ -746,6 +756,70 @@ void NoteRequest(unsigned id) {
 void SetPluginContext(const QString &method, const QString &plugin) {
 	CopyText(PluginMethod, sizeof(PluginMethod), method);
 	CopyText(PluginId, sizeof(PluginId), plugin);
+}
+
+QString CurrentPluginId() {
+	return QString::fromUtf8(PluginId);
+}
+
+void EnterPluginUi(const QString &plugin) {
+	if (PluginUiDepth.fetch_add(1) == 0 || !PluginUiId[0]) {
+		CopyText(PluginUiId, sizeof(PluginUiId), plugin);
+	}
+}
+
+void LeavePluginUi() {
+	if (PluginUiDepth.fetch_sub(1) <= 1) {
+		PluginUiDepth = 0;
+		PluginUiId[0] = 0;
+	}
+}
+
+int PluginCrashCount(const QString &plugin, int days) {
+	if (plugin.isEmpty()) {
+		return 0;
+	}
+	const auto since = QDateTime::currentDateTime().addDays(-days);
+	const auto needle = u"Source: plugin "_q + plugin + ',';
+	auto result = 0;
+	const auto list = QDir(Folder()).entryInfoList(
+		{ u"crash-*.txt"_q },
+		QDir::Files,
+		QDir::Time);
+	for (const auto &info : list) {
+		if (info.lastModified() < since) {
+			break;
+		}
+		auto file = QFile(info.absoluteFilePath());
+		if (file.open(QIODevice::ReadOnly)
+			&& QString::fromUtf8(file.read(4096)).contains(needle)) {
+			++result;
+		}
+	}
+	return result;
+}
+
+bool PluginCrashSince(const QDateTime &since) {
+	auto list = QDir(Folder()).entryInfoList(
+		{ u"crash-*.txt"_q },
+		QDir::Files,
+		QDir::Time);
+	for (const auto &info : list) {
+		if (info.lastModified() < since) {
+			break;
+		}
+		auto file = QFile(info.absoluteFilePath());
+		if (!file.open(QIODevice::ReadOnly)) {
+			continue;
+		}
+		const auto text = QString::fromUtf8(file.read(4096));
+		if (text.contains(u"Source: plugin "_q)) {
+			return true;
+		} else if (text.contains(u"Source: client"_q)) {
+			return false;
+		}
+	}
+	return false;
 }
 
 void EnterPython() {

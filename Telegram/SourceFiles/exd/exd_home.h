@@ -8,7 +8,6 @@ class SessionController;
 
 namespace Exd {
 
-// Shown in place of "Select a chat": clock, summary and quick actions.
 class HomeScreen final : public Ui::RpWidget {
 public:
 	HomeScreen(
@@ -21,6 +20,7 @@ public:
 	void resetPrivacy();
 
 protected:
+	void wheelEvent(QWheelEvent *e) override;
 	void paintEvent(QPaintEvent *e) override;
 	void mouseMoveEvent(QMouseEvent *e) override;
 	void mousePressEvent(QMouseEvent *e) override;
@@ -40,6 +40,9 @@ private:
 	std::vector<Waiting> _waiting;
 	int _unread = 0;
 	int _mentions = 0;
+	int _suggestion = 0;
+	int _offset = 0;
+	int _maxOffset = 0;
 	int _over = -1;
 	int _pressed = -1;
 	bool _revealed = false;

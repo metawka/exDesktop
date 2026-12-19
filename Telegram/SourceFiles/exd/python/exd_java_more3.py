@@ -70,6 +70,36 @@ def _open_proxy(info):
 
 class SharedConfig(JavaObject):
     _java_name = "org.telegram.messenger.SharedConfig"
+    shuffleMusic = False
+    playOrderReversed = False
+    repeatMode = 0
+    inappBrowser = True
+    streamMedia = True
+    saveToGallery = False
+    raiseToSpeak = False
+    raiseToListen = False
+
+    @staticmethod
+    def setPlaybackOrderType(value):
+        value = int(value)
+        SharedConfig.shuffleMusic = value == 2
+        SharedConfig.playOrderReversed = value == 1
+
+    @staticmethod
+    def setRepeatMode(value):
+        SharedConfig.repeatMode = int(value)
+
+    @staticmethod
+    def toggleShuffleMusic(value=None):
+        SharedConfig.shuffleMusic = (not SharedConfig.shuffleMusic) if value is None else bool(value)
+
+    @staticmethod
+    def setInappBrowser(value):
+        SharedConfig.inappBrowser = bool(value)
+
+    @staticmethod
+    def toggleStreamMedia():
+        SharedConfig.streamMedia = not SharedConfig.streamMedia
     ProxyInfo = ProxyInfo
     PERFORMANCE_CLASS_LOW = 0
     PERFORMANCE_CLASS_AVERAGE = 1
@@ -1157,6 +1187,10 @@ exd_java_more2.MediaStore.Images = _Images
 
 class MediaMetadataRetriever(JavaObject):
     _java_name = "android.media.MediaMetadataRetriever"
+    OPTION_PREVIOUS_SYNC = 0
+    OPTION_NEXT_SYNC = 1
+    OPTION_CLOSEST_SYNC = 2
+    OPTION_CLOSEST = 3
     METADATA_KEY_DURATION = 9
     METADATA_KEY_TITLE = 7
     METADATA_KEY_ARTIST = 2
@@ -1381,8 +1415,6 @@ _STUB_NAMES = (
     "org.telegram.ui.Cells.CheckBoxCell",
     "org.telegram.ui.Cells.RadioColorCell",
     "org.telegram.ui.Stars.StarsController",
-    "com.exteragram.messenger.badges.source.BadgeInfo",
-    "com.exteragram.messenger.badges.source.ApiBadgeSource",
     "com.exteragram.messenger.pillstack.ui.pills.weather.WeatherPill",
     "com.exteragram.messenger.nowplaying.NowPlayingController",
     "org.telegram.messenger.ImageLoader",
@@ -1497,10 +1529,9 @@ def _patch_misc():
     if "getLastFragment" not in vars(context):
         context.getLastFragment = lambda self, *args: tgnet_bridge.current_fragment()
         context.getSafeLastFragment = lambda self, *args: tgnet_bridge.current_fragment()
-        context.getActionBarLayout = lambda self, *args: _compat.Stub("ActionBarLayout")
+        context.getActionBarLayout = lambda self, *args: tgnet_bridge.navigation
     tgnet_bridge.ConnectionsManager.setProxySettings = staticmethod(_set_proxy_settings)
     controller = exd_android.PluginsController
-    controller.openPluginSettings = staticmethod(lambda plugin_id, *args: controller.getInstance().openPluginSettings(plugin_id))
     controller.isPlugin = staticmethod(lambda path, *args: str(path).endswith((".plugin", ".py")))
     controller.engines = exd_java.HashMap({"python": exd_android.PythonPluginsEngine})
     typeface = android_views.Typeface

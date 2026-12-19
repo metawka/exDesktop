@@ -106,7 +106,6 @@ not_null<Ui::RpWidget*> AddInnerToggle(
 namespace Settings {
 namespace {
 
-// Plugin settings live in the plugins window: open its page and highlight.
 void OpenPluginsEntry(
 		not_null<Window::SessionController*> controller,
 		Type section,
@@ -429,7 +428,6 @@ private:
 			anim::interpolate(_from.height(), _to.height(), progress));
 	}
 
-	// Grows upward from just above the slider, so it never covers it.
 	void reposition() {
 		const auto outer = currentOuter();
 		const auto window = _widget->parentWidget();
@@ -844,7 +842,6 @@ void PaintBubbleRadiusPreview(QPainter &p, QRect frame, int value) {
 			double bl,
 			const style::color &color,
 			double opacity) {
-		// Circular arcs, the same corners the bubbles in chat get.
 		auto path = QPainterPath();
 		path.moveTo(rect.left() + tl, rect.top());
 		path.lineTo(rect.right() - tr, rect.top());
@@ -2297,22 +2294,29 @@ void PartAppearance0(SectionBuilder &builder) {
 			.onClick = [=] { Exd::Md3::ShowSettingsBox(controller); },
 			.keywords = { u"material"_q, u"md3"_q, u"design"_q },
 		});
-		AddToggle(
-			builder,
-			u"md3_home"_q,
-			tr::lng_exd_md3_home(),
-			{ u"home"_q, u"welcome"_q, u"start"_q });
 		builder.addButton({
 			.id = u"exd/app_icon"_q,
 			.title = tr::lng_exd_app_icon(),
 			.icon = { &st::exdIconAppearance },
 			.onClick = [=] { ShowAppIconBox(controller); },
 		});
+		builder.addButton({
+			.id = u"exd/md3_home"_q,
+			.title = tr::lng_exd_md3_home(),
+			.icon = { &st::exdIconGeneral },
+			.onClick = [=] { Exd::Md3::ShowHomeSettingsBox(controller); },
+			.keywords = { u"home"_q, u"welcome"_q, u"start"_q, u"recommendations"_q },
+		});
 	});
 	if (controller
 		&& controller->highlightControlId().startsWith(u"exd/md3/"_q)) {
+		const auto home = controller->highlightControlId().startsWith(u"exd/md3/home"_q);
 		crl::on_main(controller, [=] {
-			Exd::Md3::ShowSettingsBox(controller);
+			if (home) {
+				Exd::Md3::ShowHomeSettingsBox(controller);
+			} else {
+				Exd::Md3::ShowSettingsBox(controller);
+			}
 		});
 	}
 	AddAbout(builder, tr::lng_exd_md3_about());
@@ -2478,6 +2482,11 @@ void PartAppearance4(SectionBuilder &builder) {
 			u"exd_profile_music_card"_q,
 			tr::lng_exd_profile_music_card(),
 			{ u"music"_q, u"profile"_q, u"player"_q });
+		AddToggle(
+			builder,
+			u"player_lyrics"_q,
+			tr::lng_exd_player_lyrics_online(),
+			{ u"lyrics"_q, u"music"_q, u"player"_q });
 	});
 	AddAbout(builder, tr::lng_exd_custom_themes_about());
 }
@@ -2745,11 +2754,17 @@ void PartChats4(SectionBuilder &builder) {
 		AddToggle(
 			builder,
 			u"exd_text_preview"_q,
-			tr::lng_exd_text_preview());
+			tr::lng_exd_text_preview(),
+			{},
+			tr::lng_exd_chat_preview_help(),
+			true);
 		AddToggle(
 			builder,
 			u"comma_after_mention"_q,
-			tr::lng_exd_comma_mention());
+			tr::lng_exd_comma_mention(),
+			{},
+			tr::lng_exd_chat_mention_help(),
+			true);
 		AddToggle(
 			builder,
 			u"select_service"_q,
@@ -2765,7 +2780,9 @@ void PartChats4(SectionBuilder &builder) {
 			tr::lng_exd_full_members_about(),
 			true);
 	});
+	AddAbout(builder, tr::lng_exd_chat_group_help());
 	builder.addSkip();
+	builder.addSubsectionTitle(tr::lng_exd_chat_compose_title());
 	builder.card([&] {
 		AddToggle(
 			builder,
@@ -2777,11 +2794,17 @@ void PartChats4(SectionBuilder &builder) {
 		AddToggle(
 			builder,
 			u"hide_copy_toast"_q,
-			tr::lng_exd_hide_copy_toast());
+			tr::lng_exd_hide_copy_toast(),
+			{},
+			tr::lng_exd_chat_copy_help(),
+			true);
 		AddToggle(
 			builder,
 			u"chars_counter"_q,
-			tr::lng_exd_chars_counter());
+			tr::lng_exd_chars_counter(),
+			{},
+			tr::lng_exd_chat_counter_help(),
+			true);
 		AddToggle(
 			builder,
 			u"name_accent"_q,
@@ -2831,6 +2854,7 @@ void PartChats5(SectionBuilder &builder) {
 			tr::lng_exd_disable_colorful_replies());
 	});
 	builder.addSkip();
+	builder.addSubsectionTitle(tr::lng_exd_chat_info_title());
 	builder.card([&] {
 		AddToggle(
 			builder,
@@ -2858,6 +2882,7 @@ void PartChats5(SectionBuilder &builder) {
 			true);
 	});
 	builder.addSkip();
+	builder.addSubsectionTitle(tr::lng_exd_chat_menu_title());
 	builder.card([&] {
 		AddSwitchGroup(
 			builder,
@@ -2886,6 +2911,7 @@ void PartChats5(SectionBuilder &builder) {
 			.keywords = { u"menu"_q },
 		});
 	});
+	AddAbout(builder, tr::lng_exd_chat_menu_help());
 	builder.addDivider();
 }
 
@@ -4891,13 +4917,6 @@ void PartPremium(SectionBuilder &builder) {
 			u"premium_no_ads"_q,
 			tr::lng_exd_premium_no_ads(),
 			{ u"premium"_q, u"ads"_q });
-		AddToggle(
-			builder,
-			u"local_premium_emoji"_q,
-			tr::lng_exd_premium_emoji(),
-			{ u"premium"_q, u"emoji"_q },
-			tr::lng_exd_premium_emoji_about(),
-			true);
 		AddCoreToggle(
 			builder,
 			u"premium_translate_chats"_q,

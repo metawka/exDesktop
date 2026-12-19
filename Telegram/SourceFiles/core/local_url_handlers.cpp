@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/stories/info_stories_widget.h"
 #include "settings.h"
 #include <QtCore/QDir>
+#include "ui/widgets/fields/input_field.h"
 #include "exd/exd_update_box.h"
 
 #include "core/deep_links/deep_links_router.h"
@@ -55,7 +56,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/language_box.h"
 #include "boxes/url_auth_box.h"
 #include "passport/passport_form_controller.h"
-#include "ui/text/text_utilities.h"
 #include "ui/toast/toast.h"
 #include "ui/vertical_list.h"
 #include "data/components/credits.h"
@@ -85,7 +85,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_app_config.h"
 #include "main/main_domain.h"
 #include "main/main_session.h"
-#include "main/main_session_settings.h"
 #include "info/info_controller.h"
 #include "info/info_memento.h"
 #include "info/profile/info_profile_values.h"
@@ -615,6 +614,15 @@ bool SidebarRequested(const QMap<QString, QString> &params) {
 		&& value != u"0"_q;
 }
 
+std::optional<TimeId> VideoTimestampParam(
+		const QMap<QString, QString> &params) {
+	const auto value = params.value(u"t"_q);
+	if (value.isEmpty()) {
+		return std::nullopt;
+	}
+	return ParseVideoTimestamp(value);
+}
+
 bool OpenTonConnectQuery(
 		not_null<Window::SessionController*> controller,
 		const QString &query) {
@@ -781,7 +789,6 @@ bool ResolveUsernameOrPhone(
 	const auto threadParam = params.value(u"thread"_q);
 	const auto threadId = topicId ? topicId : threadParam.toInt();
 	const auto gameParam = params.value(u"game"_q);
-	const auto videot = params.value(u"t"_q);
 	const auto pollOption = PollOptionFromLink(
 		params.value(u"option"_q));
 	if (params.contains(u"direct"_q)) {
@@ -808,9 +815,7 @@ bool ResolveUsernameOrPhone(
 		.giftCollectionId = giftCollectionId,
 		.sharedMediaTab = sharedMediaTab,
 		.sidebar = SidebarRequested(params),
-		.videoTimestamp = (!videot.isEmpty()
-			? ParseVideoTimestamp(videot)
-			: std::optional<TimeId>()),
+		.videoTimestamp = VideoTimestampParam(params),
 		.text = params.value(u"text"_q),
 		.repliesInfo = commentId
 			? Window::RepliesByLinkInfo{
@@ -889,6 +894,7 @@ bool ResolvePrivatePost(
 		.pollOption = pollOption,
 		.sharedMediaTab = ParseSharedMediaType(params.value(u"tab"_q)),
 		.sidebar = SidebarRequested(params),
+		.videoTimestamp = VideoTimestampParam(params),
 		.repliesInfo = commentId
 			? Window::RepliesByLinkInfo{
 				Window::CommentId{ commentId }
@@ -964,7 +970,9 @@ bool OpenMediaTimestamp(
 				context ? context->topicRootId() : MsgId(0),
 				context ? context->sublistPeerId() : PeerId(0),
 				false,
-				time));
+				time,
+				false,
+				true));
 		} else if (document->isSong() || document->isVoiceMessage()) {
 			session->local().setMediaLastPlaybackPosition(documentId, time);
 			Media::Player::instance()->play({ document, itemId });
@@ -1880,8 +1888,12 @@ bool ResolveOAuth(
 
 bool TryRouterForLocalUrl(
 		Window::SessionController *controller,
-		const QString &command) {
-	return DeepLinks::Router::Instance().tryHandle(controller, command);
+		const QString &command,
+		const QVariant &context) {
+	return DeepLinks::Router::Instance().tryHandle(
+		controller,
+		command,
+		context.value<ClickHandlerContext>().preview);
 }
 
 bool ShowExdPlugin(
@@ -2135,6 +2147,46 @@ bool ShowExdTestBox(
 				Qt::NoModifier);
 			QApplication::sendEvent(target, &release);
 		});
+		return true;
+	} else if (match->captured(1) == u"toast"_q
+		|| match->captured(1) == u"type"_q
+		|| match->captured(1) == u"grab"_q) {
+		const auto kind = match->captured(1);
+		const auto window = controller->widget()->window();
+		const auto folder = cWorkingDir() + u"tdata/exd_test/"_q;
+		QDir().mkpath(folder);
+		const auto grab = [=](const QString &name) {
+			window->grab().save(folder + name + u".png"_q);
+		};
+		if (kind == u"toast"_q) {
+			controller->showToast(u"Audio added to your Profile."_q);
+			base::call_delayed(700, window, [=] { grab(u"grab_toast"_q); });
+		} else if (kind == u"type"_q) {
+			auto best = (Ui::InputField*)nullptr;
+			for (const auto widget : window->findChildren<QWidget*>()) {
+				const auto field = dynamic_cast<Ui::InputField*>(widget);
+				if (field
+					&& field->isVisible()
+					&& (!best
+						|| field->mapTo(window, QPoint()).y()
+							> best->mapTo(window, QPoint()).y())) {
+					best = field;
+				}
+			}
+			if (!best) {
+				return false;
+			}
+			const auto weak = QPointer<Ui::InputField>(best);
+			best->setTextWithTags({ u"Проверка счётчика символов"_q });
+			base::call_delayed(500, window, [=] {
+				grab(u"grab_type"_q);
+				if (weak) {
+					weak->setTextWithTags({});
+				}
+			});
+		} else {
+			grab(u"grab"_q);
+		}
 		return true;
 	} else if (match->captured(1) == u"paste"_q) {
 		const auto clipboard = QGuiApplication::clipboard();
@@ -2439,13 +2491,39 @@ bool ToggleExdMode(
 		const Match &match,
 		const QVariant &context) {
 	const auto mode = match->captured(1);
-	if (mode == u"streamer"_q) {
-		Exd::Config::Instance().setBool(
-			u"streamer_mode"_q,
-			!Exd::Streamer::Active());
-	} else if (mode == u"ghost"_q && Exd::Bool(u"ayu_features"_q)) {
-		Exd::SetGhostAll(!Exd::GhostActive());
+	const auto streamer = (mode == u"streamer"_q);
+	if (!streamer && !Exd::Bool(u"ayu_features"_q)) {
+		return true;
 	}
+	const auto toggle = [=] {
+		if (streamer) {
+			Exd::Config::Instance().setBool(
+				u"streamer_mode"_q,
+				!Exd::Streamer::Active());
+		} else {
+			Exd::SetGhostAll(!Exd::GhostActive());
+		}
+	};
+	if (!context.isValid()) {
+		toggle();
+		return true;
+	} else if (!controller) {
+		return false;
+	}
+	const auto text = streamer
+		? (Exd::Streamer::Active()
+			? tr::lng_exd_jump_streamer_off(tr::now)
+			: tr::lng_exd_jump_streamer_on(tr::now))
+		: (Exd::GhostActive()
+			? tr::lng_exd_jump_ghost_off(tr::now)
+			: tr::lng_exd_jump_ghost_on(tr::now));
+	controller->show(Ui::MakeConfirmBox({
+		.text = text + u"?"_q,
+		.confirmed = [=](Fn<void()> &&close) {
+			toggle();
+			close();
+		},
+	}));
 	return true;
 }
 
@@ -2521,7 +2599,7 @@ const std::vector<LocalUrlHandler> &LocalUrlHandlers() {
 			ShowExdBadge
 		},
 		{
-			u"^exd_test_box/?\\?kind=(install|port|profile|crash|rmb|forward|archive|archiveread|close|self|state|third|menu|esc|plugins|md3|lmb|fuzz|paste|ai|feed|probe|pwresize|kpm|shot|pinned|scheduled|groups)(&x=(\\d+)&y=(\\d+))?(&|$)"_q,
+			u"^exd_test_box/?\\?kind=(install|port|profile|crash|rmb|forward|archive|archiveread|close|self|state|third|menu|esc|plugins|md3|lmb|fuzz|paste|ai|feed|probe|pwresize|kpm|shot|pinned|scheduled|groups|toast|type|grab)(&x=(\\d+)&y=(\\d+))?(&|$)"_q,
 			ShowExdTestBox
 		},
 		{
@@ -3091,11 +3169,20 @@ void ResolveAndShowUniqueGift(
 TimeId ParseVideoTimestamp(QStringView value) {
 	const auto kExp = u"^(?:(\\d+)h)?(?:(\\d+)m)?(?:(\\d+)s)?$"_q;
 	const auto m = QRegularExpression(kExp).match(value);
-	return m.hasMatch()
-		? (m.capturedView(1).toInt() * 3600
-			+ m.capturedView(2).toInt() * 60
-			+ m.capturedView(3).toInt())
-		: value.toInt();
+	if (!m.hasMatch()) {
+		return value.toInt();
+	}
+	auto total = int64(0);
+	for (auto i = 1; i != 4; ++i) {
+		const auto component = m.capturedView(i);
+		auto ok = true;
+		const auto parsed = component.isEmpty() ? 0 : component.toInt(&ok);
+		if (!ok) {
+			return 0;
+		}
+		total = total * 60 + parsed;
+	}
+	return (total > std::numeric_limits<TimeId>::max()) ? 0 : TimeId(total);
 }
 
 } // namespace Core

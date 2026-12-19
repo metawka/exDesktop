@@ -411,15 +411,18 @@ class Window(JavaObject):
 
     def setBackgroundDrawable(self, drawable):
         self._background = drawable
+        self._decor.setBackground(drawable)
 
     def setDimAmount(self, amount):
         self._attributes.dimAmount = float(amount)
 
     def setLayout(self, width, height):
         self._attributes.width, self._attributes.height = int(width), int(height)
+        self._decor.setLayoutParams(android_views.LayoutParams(int(width), int(height)))
 
     def setGravity(self, gravity):
         self._attributes.gravity = int(gravity)
+        self._decor.setGravity(gravity)
 
     def getContext(self):
         import _compat
@@ -561,7 +564,12 @@ class _Capabilities(JavaObject):
     _java_name = "android.net.NetworkCapabilities"
     TRANSPORT_WIFI = 1
     TRANSPORT_CELLULAR = 0
+    TRANSPORT_BLUETOOTH = 2
+    TRANSPORT_ETHERNET = 3
+    TRANSPORT_VPN = 4
     NET_CAPABILITY_INTERNET = 12
+    NET_CAPABILITY_NOT_METERED = 11
+    NET_CAPABILITY_VALIDATED = 16
 
     def hasTransport(self, transport):
         return int(transport) == 1

@@ -81,8 +81,65 @@ class LongSparseArray(JavaObject):
     def get(self, key, default=None):
         return self._data.get(int(key), default)
 
-    def remove(self, key):
-        self._data.pop(int(key), None)
+    def remove(self, key, *expected):
+        key = int(key)
+        if expected:
+            if key not in self._data or self._data[key] != expected[0]:
+                return False
+            del self._data[key]
+            return True
+        self._data.pop(key, None)
+
+    def append(self, key, value):
+        self.put(key, value)
+
+    def putAll(self, other):
+        for index in range(other.size()):
+            self.put(other.keyAt(index), other.valueAt(index))
+
+    def putIfAbsent(self, key, value):
+        old = self.get(key)
+        if old is None:
+            self.put(key, value)
+        return old
+
+    def replace(self, key, *values):
+        key = int(key)
+        if len(values) == 2:
+            if key not in self._data or self._data[key] != values[0]:
+                return False
+            self.put(key, values[1])
+            return True
+        old = self.get(key)
+        if key in self._data:
+            self.put(key, values[0])
+        return old
+
+    def removeAt(self, index):
+        self.delete(self.keyAt(index))
+
+    def removeAtRange(self, index, size):
+        if index < 0:
+            raise IndexError(index)
+        for key in self._keys()[index:index + max(0, size)]:
+            del self._data[key]
+
+    def setValueAt(self, index, value):
+        self.put(self.keyAt(index), value)
+
+    def indexOfValue(self, value):
+        return next((i for i, k in enumerate(self._keys()) if self._data[k] is value), -1)
+
+    def containsValue(self, value):
+        return self.indexOfValue(value) >= 0
+
+    def clone(self):
+        result = type(self)()
+        result._data.update(self._data)
+        return result
+
+    def toString(self):
+        return "{" + ", ".join(f"{k}={self._data[k]}" for k in self._keys()) + "}"
 
     def delete(self, key):
         self._data.pop(int(key), None)
@@ -91,10 +148,12 @@ class LongSparseArray(JavaObject):
         return len(self._data)
 
     def keyAt(self, index):
+        if int(index) < 0:
+            raise IndexError(index)
         return self._keys()[int(index)]
 
     def valueAt(self, index):
-        return self._data[self._keys()[int(index)]]
+        return self._data[self.keyAt(index)]
 
     def indexOfKey(self, key):
         keys = self._keys()
@@ -116,6 +175,29 @@ class AndroidLongSparseArray(LongSparseArray):
 
 class SparseArray(LongSparseArray):
     _java_name = "android.util.SparseArray"
+
+
+class SparseIntArray(SparseArray):
+    _java_name = "android.util.SparseIntArray"
+    _convert = int
+
+    def put(self, key, value):
+        super().put(key, self._convert(value))
+
+    def get(self, key, default=0):
+        return self._convert(super().get(key, default))
+
+    def indexOfValue(self, value):
+        return next((i for i, k in enumerate(self._keys()) if self._data[k] == value), -1)
+
+
+class SparseBooleanArray(SparseIntArray):
+    _java_name = "android.util.SparseBooleanArray"
+    _convert = bool
+
+
+class SparseLongArray(SparseIntArray):
+    _java_name = "android.util.SparseLongArray"
 
 
 class Consumer(JavaObject):
@@ -551,6 +633,42 @@ class ClassLoader(JavaObject):
         return found
 
 
+class _DexClassLoader(ClassLoader):
+    _java_name = "dalvik.system.BaseDexClassLoader"
+
+    def __init__(self, *args, **kwargs):
+        self._args = args
+
+    def loadClass(self, name, *args):
+        found = exd_java.lookup(str(name))
+        if found is None:
+            error = exd_java.lookup("java.lang.ClassNotFoundException")
+            if not (isinstance(error, type) and issubclass(error, BaseException)):
+                error = LookupError
+            raise error(
+                "%s: Android code (DEX) is not supported on desktop" % name)
+        return found
+
+    def findClass(self, name):
+        return self.loadClass(name)
+
+
+class BaseDexClassLoader(_DexClassLoader):
+    _java_name = "dalvik.system.BaseDexClassLoader"
+
+
+class InMemoryDexClassLoader(_DexClassLoader):
+    _java_name = "dalvik.system.InMemoryDexClassLoader"
+
+
+class DexClassLoader(_DexClassLoader):
+    _java_name = "dalvik.system.DexClassLoader"
+
+
+class PathClassLoader(_DexClassLoader):
+    _java_name = "dalvik.system.PathClassLoader"
+
+
 class SerializedData(JavaObject):
     _java_name = "org.telegram.tgnet.SerializedData"
 
@@ -641,7 +759,6 @@ class ProfileStatus(JavaObject):
 
 class ExifInterface(JavaObject):
     _java_name = "android.media.ExifInterface"
-    _exd_stub = True
     ORIENTATION_NORMAL = 1
     ORIENTATION_ROTATE_90 = 6
     ORIENTATION_ROTATE_180 = 3
@@ -667,9 +784,37 @@ class ExifInterface(JavaObject):
 
     def __init__(self, path=None, *args):
         self._attributes = {}
+        self._path = None
+        source = getattr(path, "getAbsolutePath", lambda: path)() if path is not None else None
+        try:
+            from PIL import Image, ExifTags
+            if isinstance(source, str):
+                self._path = source
+                image = Image.open(source)
+            else:
+                data = source.read() if hasattr(source, "read") else None
+                image = Image.open(io.BytesIO(data)) if data else None
+            if image is not None:
+                exif = image.getexif()
+                names = ExifTags.TAGS
+                for key, value in exif.items():
+                    self._attributes[str(names.get(key, key))] = value
+                for key, value in exif.get_ifd(0x8825).items():
+                    self._attributes[str(ExifTags.GPSTAGS.get(key, key))] = value
+                self._attributes.setdefault("ImageWidth", image.width)
+                self._attributes.setdefault("ImageLength", image.height)
+        except Exception:
+            pass
 
     def getAttribute(self, tag):
-        return self._attributes.get(str(tag))
+        value = self._attributes.get(str(tag))
+        return None if value is None else str(value)
+
+    def hasAttribute(self, tag):
+        return str(tag) in self._attributes
+
+    def getRotationDegrees(self):
+        return {6: 90, 3: 180, 8: 270}.get(self.getAttributeInt(ExifInterface.TAG_ORIENTATION, 1), 0)
 
     def getAttributeInt(self, tag, default=0):
         try:
@@ -684,36 +829,190 @@ class ExifInterface(JavaObject):
         return None
 
     def getLatLong(self, *args):
-        return None
+        def value(key, ref):
+            raw = self._attributes.get(key)
+            if not raw:
+                return None
+            try:
+                degrees, minutes, seconds = (float(part) for part in raw)
+            except Exception:
+                return None
+            result = degrees + minutes / 60.0 + seconds / 3600.0
+            return -result if str(self._attributes.get(ref, "")).upper() in ("S", "W") else result
+        lat = value("GPSLatitude", "GPSLatitudeRef")
+        lon = value("GPSLongitude", "GPSLongitudeRef")
+        if lat is None or lon is None:
+            return None
+        if args and isinstance(args[0], list) and len(args[0]) >= 2:
+            args[0][0], args[0][1] = lat, lon
+            return True
+        return [lat, lon]
 
 
 class _Element(JavaObject):
     _java_name = "android.renderscript.Element"
-    _exd_stub = True
     U8_4 = staticmethod(lambda *args: _Element())
+    U8 = staticmethod(lambda *args: _Element())
+    RGBA_8888 = staticmethod(lambda *args: _Element())
 
 
-def _no_renderscript(*args, **kwargs):
-    raise RuntimeError("RenderScript is not available on desktop")
+def _bitmap_blur(bitmap, radius):
+    image = getattr(bitmap, "image", None)
+    if image is not None:
+        from PIL import ImageFilter
+        bitmap.image = image.filter(ImageFilter.GaussianBlur(max(1, float(radius or 1))))
+        return bitmap
+    ops = getattr(bitmap, "ops", None)
+    if not isinstance(ops, list):
+        return bitmap
+    ops.append({"op": "blur", "radius": max(1, int(round(float(radius or 1))))})
+    if hasattr(bitmap, "_rendered"):
+        bitmap._rendered = False
+    return bitmap
+
+
+class ImageDecoder(JavaObject):
+    _java_name = "android.graphics.ImageDecoder"
+
+    class Source:
+        def __init__(self, data=None, path=None):
+            self.data = data
+            self.path = path
+
+    @staticmethod
+    def createSource(*args):
+        target = args[-1] if args else None
+        if isinstance(target, (bytes, bytearray)):
+            return ImageDecoder.Source(data=bytes(target))
+        path = getattr(target, "getAbsolutePath", None)
+        if callable(path):
+            return ImageDecoder.Source(path=path())
+        path = getattr(target, "getPath", None)
+        if callable(path):
+            return ImageDecoder.Source(path=path())
+        if hasattr(target, "array"):
+            return ImageDecoder.Source(data=bytes(target.array()))
+        return ImageDecoder.Source(path=str(target)) if target is not None else ImageDecoder.Source()
+
+    @staticmethod
+    def decodeBitmap(source, *args):
+        from PIL import Image
+        import exd_android
+        image = Image.open(io.BytesIO(source.data)) if source.data else Image.open(source.path)
+        image.load()
+        return exd_android.image_bitmap(image.convert("RGBA"))
+
+    @staticmethod
+    def decodeDrawable(source, *args):
+        bitmap = ImageDecoder.decodeBitmap(source)
+        return android_views.BitmapDrawable(None, bitmap)
 
 
 class RenderScript(JavaObject):
     _java_name = "android.renderscript.RenderScript"
-    _exd_stub = True
-    create = staticmethod(_no_renderscript)
+
+    @staticmethod
+    def create(*args):
+        return RenderScript()
+
+    def destroy(self):
+        return None
+
+    def finish(self):
+        return None
 
 
 class Allocation(JavaObject):
     _java_name = "android.renderscript.Allocation"
-    _exd_stub = True
-    createTyped = staticmethod(_no_renderscript)
-    createFromBitmap = staticmethod(_no_renderscript)
+    USAGE_SCRIPT = 1
+    USAGE_SHARED = 128
+    MipmapControl = type("MipmapControl", (), {"MIPMAP_NONE": 0})
+
+    def __init__(self, bitmap=None, *args):
+        self.bitmap = bitmap
+        self.image = getattr(bitmap, "image", None)
+        self.ops = list(getattr(bitmap, "ops", None) or [])
+
+    @staticmethod
+    def createFromBitmap(rs=None, bitmap=None, *args):
+        return Allocation(bitmap)
+
+    @staticmethod
+    def createTyped(rs=None, type_=None, *args):
+        return Allocation(None)
+
+    def getType(self):
+        return self
+
+    def copyTo(self, bitmap):
+        if self.image is not None and hasattr(bitmap, "image"):
+            bitmap.image = self.image.copy()
+            return bitmap
+        if hasattr(bitmap, "ops"):
+            bitmap.ops = list(self.ops)
+            if hasattr(bitmap, "_rendered"):
+                bitmap._rendered = False
+        return bitmap
+
+    def copyFrom(self, bitmap):
+        self.bitmap = bitmap
+        self.ops = list(getattr(bitmap, "ops", None) or [])
+
+    def destroy(self):
+        return None
 
 
 class ScriptIntrinsicBlur(JavaObject):
     _java_name = "android.renderscript.ScriptIntrinsicBlur"
-    _exd_stub = True
-    create = staticmethod(_no_renderscript)
+
+    def __init__(self):
+        self.radius = 5.0
+        self.input = None
+
+    @staticmethod
+    def create(*args):
+        return ScriptIntrinsicBlur()
+
+    def setRadius(self, radius):
+        self.radius = float(radius)
+
+    def setInput(self, allocation):
+        self.input = allocation
+
+    def forEach(self, output):
+        source = self.input if isinstance(self.input, Allocation) else None
+        if source is not None and source.image is not None:
+            from PIL import ImageFilter
+            output.image = source.image.filter(ImageFilter.GaussianBlur(max(1.0, self.radius)))
+            return
+        ops = source.ops if source is not None else []
+        output.ops = list(ops) + [{"op": "blur", "radius": max(1, int(round(self.radius)))}]
+
+    def destroy(self):
+        return None
+
+
+class RenderEffect(JavaObject):
+    _java_name = "android.graphics.RenderEffect"
+
+    def __init__(self, radius=0.0):
+        self.radius = float(radius)
+
+    @staticmethod
+    def createBlurEffect(radius_x=0.0, radius_y=0.0, *args):
+        return RenderEffect(max(float(radius_x or 0), float(radius_y or 0)))
+
+    @staticmethod
+    def createChainEffect(outer=None, inner=None):
+        return RenderEffect(max(getattr(outer, "radius", 0.0), getattr(inner, "radius", 0.0)))
+
+    @staticmethod
+    def createColorFilterEffect(*args):
+        return RenderEffect(0.0)
+
+    @staticmethod
+    def createOffsetEffect(*args):
+        return RenderEffect(0.0)
 
 
 class TableRow(android_views.LinearLayout):
@@ -726,18 +1025,242 @@ class TableLayout(android_views.LinearLayout):
     LayoutParams = android_views.LayoutParams
 
 
+class _FilterTab(JavaObject):
+    _java_name = "org.telegram.ui.Components.FilterTabsView$Tab"
+
+    def __init__(self, ident, title, emoticon="", noanimate=False):
+        self.id = int(ident)
+        self.title = str(title or "")
+        self.emoticon = str(emoticon or "")
+        self.noanimate = bool(noanimate)
+        self.isDefault = self.isLocked = False
+        self.counter = 0
+
+
+class _TabsDelegate(JavaObject):
+    _java_name = "org.telegram.ui.Components.FilterTabsView$FilterTabsViewDelegate"
+
+    def __init__(self, owner):
+        self.owner = owner
+
+    def getTabCounter(self, ident):
+        return self.owner._counts.get(int(ident), 0)
+
+    def onPageSelected(self, tab, forward):
+        if tab and not tab.isLocked and self.owner.selectedTabId != tab.id:
+            self.owner.selectTabWithId(tab.id, 1.0)
+
+
+class FilterTabsView(android_views.FrameLayout):
+    _java_name = "org.telegram.ui.Components.FilterTabsView"
+    Tab = _FilterTab
+
+    def __init__(self, context=None, *args):
+        super().__init__(context)
+        self.tabs = exd_java.ArrayList()
+        self.positionToStableId = SparseIntArray()
+        self.positionToId = SparseIntArray()
+        self.idToPosition = SparseIntArray()
+        self.positionToCount = SparseIntArray()
+        self.delegate = None
+        self._signature = None
+        self._counts = {}
+        self._editing = False
+        self.removeTabs()
+
+    def _event(self, name, args, fn):
+        import extera_host
+        return extera_host._run_virtual(
+            "filter_tab", self, "FilterTabsView." + name, list(args),
+            original=lambda p: fn(*p.args), always_original=True, exact=True)[0].getResult()
+
+    def bindFilters(self, filters, animated=False, force=False):
+        if self.delegate is None:
+            self._event("setDelegate", (_TabsDelegate(self),), self.setDelegate)
+        signature = tuple((f.id, f.name, f.emoticon, f.locked) for f in filters)
+        if force or signature != self._signature:
+            self._event("removeTabs", (), self.removeTabs)
+            self._signature = signature
+            for i, f in enumerate(filters):
+                self._event("addTab", (i, f.id, f.name, f.emoticon, exd_java.ArrayList(),
+                                       False, f.id == 0, f.locked), self.addTab)
+            self._event("finishAddingTabs", (bool(animated),), self.finishAddingTabs)
+        for f in filters:
+            pos = self.positionForStableId(f.id)
+            if pos < 0:
+                continue
+            self._counts[self.tabs[pos].id] = f.unreadCount
+            if f.selected:
+                self._select(self.tabs[pos].id, 1.0, False)
+
+        self._event("checkTabsCounter", (), self.checkTabsCounter)
+
+    def setDelegate(self, delegate):
+        self.delegate = delegate
+
+    def checkTabsCounter(self):
+        for tab in tuple(self.tabs):
+            self.notifyTabCounterChanged(tab.id)
+
+    def notifyTabCounterChanged(self, ident):
+        pos = self.idToPosition.get(int(ident), -1)
+        if pos < 0 or self.delegate is None:
+            return
+        count = max(0, int(self.delegate.getTabCounter(ident)))
+        self.tabs[pos].counter = count
+        self.positionToCount.put(pos, count)
+
+    def nativeCounter(self, stable, count):
+        pos = self.positionForStableId(stable)
+        if pos < 0:
+            return count
+        tab = self.tabs[pos]
+        self._counts[tab.id] = count
+        self._event("notifyTabCounterChanged", (tab.id,), self.notifyTabCounterChanged)
+        return tab.counter
+
+    def removeTabs(self):
+        self.tabs.clear()
+        self._counts.clear()
+        for mapping in (self.positionToStableId, self.positionToId, self.idToPosition,
+                        self.positionToCount):
+            mapping.clear()
+        self.selectedTabId = self.previousId = -1
+        self.currentPosition = self.previousPosition = 0
+        self._signature = None
+        self.stopAnimatingIndicator()
+
+    def addTab(self, ident, stable, title, icon="", entities=None, noanimate=False,
+               default=False, locked=False):
+        ident = int(ident)
+        pos = len(self.tabs)
+        tab = _FilterTab(ident, title, icon, noanimate)
+        tab.isDefault, tab.isLocked = bool(default), bool(locked)
+        self.tabs.add(tab)
+        self.idToPosition.put(ident, pos)
+        self.positionToId.put(pos, ident)
+        self.positionToStableId.put(pos, int(stable))
+        if not pos and self.selectedTabId == -1:
+            self.selectedTabId = ident
+        if self.selectedTabId == ident:
+            self.currentPosition = pos
+
+    def finishAddingTabs(self, animated=False):
+        self.requestLayout()
+        self.invalidate()
+
+    def getTabsCount(self):
+        return len(self.tabs)
+
+    def getTab(self, position):
+        return self.tabs[int(position)] if 0 <= int(position) < len(self.tabs) else None
+
+    def positionForStableId(self, stable):
+        return next((i for i in range(len(self.tabs))
+                     if self.positionToStableId.get(i, -1) == int(stable)), -1)
+
+    def getCurrentStableId(self):
+        return self.positionToStableId.get(self.currentPosition, -1)
+
+    def getCurrentTabId(self):
+        return self.selectedTabId
+
+    def getFirstTabId(self):
+        return self.positionToId.get(0, -1)
+
+    def getLastTabId(self):
+        return self.positionToId.get(len(self.tabs) - 1, -1)
+
+    def getDefaultTabId(self):
+        return next((t.id for t in self.tabs if t.isDefault), -1)
+
+    def getNextPageId(self, forward):
+        return self.positionToId.get(self.currentPosition + (1 if forward else -1), -1)
+
+    def isEmpty(self):
+        return not self.tabs
+
+    def isLocked(self, ident):
+        tab = self.getTab(self.idToPosition.get(int(ident), -1))
+        return bool(tab and tab.isLocked)
+
+    def isFirstTabSelected(self):
+        return not self.tabs or self.selectedTabId == self.getFirstTabId()
+
+    isFirstTab = isFirstTabSelected
+
+    def currentTabIsDefault(self):
+        return bool(self.tabs and self.getDefaultTabId() == self.selectedTabId)
+
+    def resetTabId(self):
+        self.selectedTabId = -1
+
+    def selectFirstTab(self):
+        if self.tabs:
+            self.scrollToTab(self.tabs[0], 0)
+
+    def selectLastTab(self):
+        if self.tabs:
+            self.scrollToTab(self.tabs[-1], len(self.tabs) - 1)
+
+    def scrollToTab(self, tab, position):
+        if tab is None or tab.id == self.selectedTabId:
+            return
+        forward = self.currentPosition < int(position)
+        if not tab.isLocked:
+            self.selectTabWithId(tab.id, 1.0)
+        if self.delegate is not None:
+            self.delegate.onPageSelected(tab, forward and not tab.isLocked)
+
+    def nativeSelection(self, stable):
+        pos = self.positionForStableId(stable)
+        if pos >= 0:
+            self._event("selectTabWithId", (self.tabs[pos].id, 1.0),
+                        lambda ident, progress: self._select(ident, progress, False))
+
+    def selectTabWithId(self, ident, progress):
+        self._select(ident, progress, True)
+
+    def _select(self, ident, progress, send):
+        pos = self.idToPosition.get(int(ident), -1)
+        if pos < 0 or self.tabs[pos].isLocked:
+            return
+        progress = min(1.0, max(0.0, float(progress)))
+        self.animatingIndicatorProgress = progress
+        self.manualScrollingToPosition = pos if 0 < progress < 1 else -1
+        self.manualScrollingToId = int(ident) if 0 < progress < 1 else -1
+        if progress >= 1 and self.selectedTabId != int(ident):
+            self.previousPosition, self.previousId = self.currentPosition, self.selectedTabId
+            self.currentPosition, self.selectedTabId = pos, int(ident)
+            if send:
+                import _extera
+                _extera.select_dialog_filter(self.getCurrentStableId())
+        self.invalidate()
+
+    def isAnimatingIndicator(self):
+        return self.manualScrollingToPosition >= 0
+
+    def stopAnimatingIndicator(self):
+        self.manualScrollingToPosition = self.manualScrollingToId = -1
+        self.animatingIndicatorProgress = 0.0
+
+    def setIsEditing(self, editing):
+        self._editing = bool(editing)
+
+    def isEditing(self):
+        return self._editing
+
+
 # Stubs
 
 _STUB_NAMES = (
     "org.telegram.ui.Components.EditTextCaption",
     "org.telegram.ui.Components.CheckBox2",
     "org.telegram.ui.Cells.ChatActionCell",
-    "org.telegram.ui.Components.FilterTabsView",
     "com.exteragram.messenger.pillstack.ui.PillStackPreferencesActivity",
     "android.view.Surface",
     "org.telegram.ui.Stories.DarkThemeResourceProvider",
     "org.telegram.ui.Components.ChatAttachAlertPhotoLayoutPreview",
-    "com.exteragram.messenger.utils.chats.ChatUtils",
     "com.exteragram.messenger.plugins.models.CustomSetting",
     "com.exteragram.messenger.plugins.models.CustomSetting$Factory",
     "org.telegram.ui.ContentPreviewViewer$1",
@@ -746,7 +1269,6 @@ _STUB_NAMES = (
     "org.telegram.ui.Components.UniversalRecyclerView",
     "org.telegram.messenger.DownloadController",
     "org.telegram.ui.ArticleViewer$WindowView",
-    "org.telegram.ui.Components.ChatAvatarContainer",
     "org.telegram.ui.Cells.HeaderCell",
     "android.app.ProgressDialog",
     "org.telegram.ui.Components.ColorPicker",
@@ -778,10 +1300,10 @@ _stubs["org.telegram.ui.Components.ColorPicker"].ColorPickerDelegate = _stubs[
 
 
 exd_java._register(
-    ArgbEvaluator, CubicBezierInterpolator, LongSparseArray, AndroidLongSparseArray, SparseArray,
+    FilterTabsView, _FilterTab, _TabsDelegate, ArgbEvaluator, CubicBezierInterpolator, LongSparseArray, AndroidLongSparseArray, SparseArray, SparseIntArray, SparseBooleanArray, SparseLongArray,
     Consumer, ExoConsumer, JavaConsumer, InputMethodManager, PixelFormat, _AudioAttributesBuilder,
     AudioAttributes, AndroidStyle, ColorMatrix, ColorMatrixColorFilter, BitmapShader,
     StateListDrawable, TextPaint, BuildConfig, ViewConfiguration, PackageManager,
     HttpsURLConnection, BufferedInputStream, BufferedOutputStream, ZipEntry, ZipOutputStream,
-    ZipInputStream, ClassLoader, SerializedData, ProfileStatus, ExifInterface, _Element,
-    RenderScript, Allocation, ScriptIntrinsicBlur, TableRow, TableLayout, *_stubs.values())
+    ZipInputStream, ClassLoader, BaseDexClassLoader, InMemoryDexClassLoader, DexClassLoader, PathClassLoader, SerializedData, ProfileStatus, ExifInterface, _Element,
+    RenderScript, Allocation, ScriptIntrinsicBlur, RenderEffect, ImageDecoder, TableRow, TableLayout, *_stubs.values())

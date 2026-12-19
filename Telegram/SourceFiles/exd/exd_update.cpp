@@ -8,6 +8,8 @@
 #include <QtCore/QProcess>
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QUuid>
+#include <QtCore/QSysInfo>
+#include <QtCore/QFileInfo>
 #include <QtCore/QDateTime>
 
 #include "base/timer.h"
@@ -25,7 +27,7 @@ namespace {
 
 constexpr auto kExdBase = AppVersionStr;
 constexpr auto kExdBaseNumber = AppVersion;
-constexpr auto kExdBuild = 3;
+constexpr auto kExdBuild = 1;
 constexpr auto kExdSuffix = "";
 constexpr auto kCheckInterval = 6 * 60 * 60 * crl::time(1000);
 constexpr auto kFirstCheckDelay = 10 * crl::time(1000);
@@ -87,9 +89,93 @@ State &Instance() {
 	return result;
 }
 
-[[nodiscard]] bool Installed() {
+enum class Kind {
+	None,
+	Setup,
+	Portable,
+	Linux,
+	Mac,
+};
+
+[[maybe_unused]] [[nodiscard]] bool Installed() {
 	return QFile::exists(
 		QCoreApplication::applicationDirPath() + u"/unins000.exe"_q);
+}
+
+[[nodiscard]] Kind CurrentKind() {
+#if defined Q_OS_WIN
+	return Installed() ? Kind::Setup : Kind::Portable;
+#elif defined Q_OS_MAC
+	return Kind::Mac;
+#elif defined Q_OS_LINUX
+	return Kind::Linux;
+#else
+	return Kind::None;
+#endif
+}
+
+[[nodiscard]] QString BundlePath() {
+	return QDir(QCoreApplication::applicationDirPath() + u"/../.."_q)
+		.canonicalPath();
+}
+
+[[nodiscard]] QString TargetPath() {
+	switch (CurrentKind()) {
+	case Kind::Setup:
+	case Kind::Portable:
+	case Kind::Linux:
+		return QCoreApplication::applicationDirPath();
+	case Kind::Mac: {
+		const auto bundle = BundlePath();
+		return bundle.endsWith(u".app"_q) ? bundle : QString();
+	}
+	case Kind::None: break;
+	}
+	return QString();
+}
+
+[[nodiscard]] bool Writable() {
+	const auto kind = CurrentKind();
+	if (kind == Kind::Setup) {
+		return true;
+	}
+	const auto target = TargetPath();
+	if (target.isEmpty()) {
+		return false;
+	}
+	const auto check = (kind == Kind::Mac)
+		? QFileInfo(target).absolutePath()
+		: target;
+	return QFileInfo(check).isWritable();
+}
+
+[[nodiscard]] bool AssetMatches(const QString &name) {
+	switch (CurrentKind()) {
+	case Kind::Setup:
+		return name.startsWith(u"exDesktop-setup-x64"_q)
+			&& name.endsWith(u".exe"_q);
+	case Kind::Portable:
+		return name.startsWith(u"exDesktop-portable-x64."_q)
+			&& name.endsWith(u".zip"_q);
+	case Kind::Linux:
+		return name.startsWith(u"exDesktop-linux-x64."_q)
+			&& name.endsWith(u".tar.gz"_q);
+	case Kind::Mac: {
+		const auto arch = (QSysInfo::buildCpuArchitecture() == u"arm64"_q)
+			? u"arm64"_q
+			: u"x64"_q;
+		return name.startsWith(u"exDesktop-macos-"_q + arch + '.')
+			&& name.endsWith(u".zip"_q);
+	}
+	case Kind::None: break;
+	}
+	return false;
+}
+
+[[nodiscard]] bool Installable() {
+	return (CurrentKind() != Kind::None)
+		&& !Instance().assetUrl.isEmpty()
+		&& Writable();
 }
 
 [[nodiscard]] QString FileDigest(const QString &path) {
@@ -104,28 +190,153 @@ State &Instance() {
 	return QString::fromLatin1(hash.result().toHex());
 }
 
-void RunInstaller(const QString &path) {
-	const auto &state = Instance();
-	if (state.assetDigest.isEmpty() || FileDigest(path) != state.assetDigest) {
-		QFile::remove(path);
-		Instance().downloaded = QString();
+void Verify(const QString &path, Fn<void(bool)> done) {
+	const auto digest = Instance().assetDigest;
+	if (digest.isEmpty()) {
+		done(false);
 		return;
 	}
-	const auto started = QProcess::startDetached(path, {
-		u"/SILENT"_q,
-		u"/SUPPRESSMSGBOXES"_q,
-		u"/NORESTART"_q,
-		u"/CLOSEAPPLICATIONS"_q,
-		u"/RESTARTAPPLICATIONS"_q,
+	crl::async([=] {
+		const auto ok = (FileDigest(path) == digest);
+		crl::on_main([=] {
+			done(ok);
+		});
 	});
-	if (started) {
-		Core::Quit();
+}
+
+[[nodiscard]] QString Quoted(QString value, bool shell) {
+	if (shell) {
+		value.replace(u"'"_q, u"'\\''"_q);
+	} else {
+		value.replace(u"'"_q, u"''"_q);
 	}
+	return '\'' + value + '\'';
+}
+
+[[nodiscard]] bool WriteScript(const QString &path, const QString &text) {
+	auto file = QFile(path);
+	if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+		return false;
+	}
+	file.write(text.toUtf8());
+	file.close();
+	return true;
+}
+
+[[nodiscard]] bool StartReplace(const QString &archive) {
+	const auto folder = QFileInfo(archive).absolutePath();
+	const auto stage = folder + u"/stage"_q;
+	const auto target = TargetPath();
+	const auto pid = QString::number(QCoreApplication::applicationPid());
+	switch (CurrentKind()) {
+	case Kind::Portable: {
+		const auto exe = QCoreApplication::applicationFilePath();
+		const auto script = folder + u"/update.ps1"_q;
+		const auto text = QStringList{
+			u"Wait-Process -Id "_q + pid + u" -ErrorAction SilentlyContinue"_q,
+			u"$stage = "_q + Quoted(QDir::toNativeSeparators(stage), false),
+			u"Expand-Archive -LiteralPath "_q
+				+ Quoted(QDir::toNativeSeparators(archive), false)
+				+ u" -DestinationPath $stage -Force"_q,
+			u"$src = $stage"_q,
+			u"$inner = @(Get-ChildItem -LiteralPath $stage)"_q,
+			u"if ($inner.Count -eq 1 -and $inner[0].PSIsContainer) "
+				"{ $src = $inner[0].FullName }"_q,
+			u"robocopy $src "_q
+				+ Quoted(QDir::toNativeSeparators(target), false)
+				+ u" /E /R:20 /W:1 /NFL /NDL /NJH /NJS | Out-Null"_q,
+			u"if ($LASTEXITCODE -lt 8) { Start-Process -FilePath "_q
+				+ Quoted(QDir::toNativeSeparators(exe), false)
+				+ u" }"_q,
+		}.join(u"\r\n"_q);
+		return WriteScript(script, text)
+			&& QProcess::startDetached(u"powershell"_q, {
+				u"-NoProfile"_q,
+				u"-ExecutionPolicy"_q,
+				u"Bypass"_q,
+				u"-WindowStyle"_q,
+				u"Hidden"_q,
+				u"-File"_q,
+				QDir::toNativeSeparators(script),
+			});
+	}
+	case Kind::Linux: {
+		const auto wrapper = target + u"/exDesktop"_q;
+		const auto launch = QFile::exists(wrapper)
+			? wrapper
+			: QCoreApplication::applicationFilePath();
+		const auto script = folder + u"/update.sh"_q;
+		const auto text = QStringList{
+			u"while kill -0 "_q + pid + u" 2>/dev/null; do sleep 1; done"_q,
+			u"STAGE="_q + Quoted(stage, true),
+			u"mkdir -p \"$STAGE\" || exit 1"_q,
+			u"tar -xzf "_q + Quoted(archive, true)
+				+ u" -C \"$STAGE\" || exit 1"_q,
+			u"SRC=\"$STAGE\""_q,
+			u"set -- \"$STAGE\"/*"_q,
+			u"if [ $# -eq 1 ] && [ -d \"$1\" ]; then SRC=\"$1\"; fi"_q,
+			u"cp -Rf \"$SRC\"/. "_q + Quoted(target, true) + u"/ || exit 1"_q,
+			u"nohup "_q + Quoted(launch, true)
+				+ u" >/dev/null 2>&1 &"_q,
+		}.join('\n') + '\n';
+		return WriteScript(script, text)
+			&& QProcess::startDetached(u"/bin/sh"_q, { script });
+	}
+	case Kind::Mac: {
+		const auto old = target + u".old"_q;
+		const auto script = folder + u"/update.sh"_q;
+		const auto text = QStringList{
+			u"while kill -0 "_q + pid + u" 2>/dev/null; do sleep 1; done"_q,
+			u"STAGE="_q + Quoted(stage, true),
+			u"TARGET="_q + Quoted(target, true),
+			u"OLD="_q + Quoted(old, true),
+			u"mkdir -p \"$STAGE\" || exit 1"_q,
+			u"ditto -x -k "_q + Quoted(archive, true)
+				+ u" \"$STAGE\" || exit 1"_q,
+			u"APP=$(find \"$STAGE\" -maxdepth 1 -name '*.app' | head -n 1)"_q,
+			u"[ -n \"$APP\" ] || exit 1"_q,
+			u"rm -rf \"$OLD\""_q,
+			u"mv \"$TARGET\" \"$OLD\" || exit 1"_q,
+			u"if ditto \"$APP\" \"$TARGET\"; then rm -rf \"$OLD\"; "
+				"else rm -rf \"$TARGET\"; mv \"$OLD\" \"$TARGET\"; fi"_q,
+			u"xattr -dr com.apple.quarantine \"$TARGET\" 2>/dev/null"_q,
+			u"open \"$TARGET\""_q,
+		}.join('\n') + '\n';
+		return WriteScript(script, text)
+			&& QProcess::startDetached(u"/bin/sh"_q, { script });
+	}
+	case Kind::Setup:
+	case Kind::None: break;
+	}
+	return false;
+}
+
+void RunInstaller(const QString &path) {
+	Verify(path, [=](bool ok) {
+		if (!ok) {
+			QFile::remove(path);
+			Instance().downloaded = QString();
+			Instance().progress = -1.;
+			return;
+		}
+		const auto started = (CurrentKind() == Kind::Setup)
+			? QProcess::startDetached(path, {
+				u"/SILENT"_q,
+				u"/SUPPRESSMSGBOXES"_q,
+				u"/NORESTART"_q,
+				u"/CLOSEAPPLICATIONS"_q,
+				u"/RESTARTAPPLICATIONS"_q,
+			})
+			: StartReplace(path);
+		if (started) {
+			Core::Quit();
+		}
+	});
 }
 
 void Download(bool install) {
 	auto &state = Instance();
-	if (!Installed() || state.assetUrl.isEmpty()) {
+	if (!Installable()) {
 		return;
 	}
 	state.installAfterDownload = state.installAfterDownload || install;
@@ -135,6 +346,16 @@ void Download(bool install) {
 		}
 		return;
 	} else if (state.downloading) {
+		return;
+	}
+	const auto folder = QDir::tempPath()
+		+ u"/exDesktop/update/"_q
+		+ QUuid::createUuid().toString(QUuid::WithoutBraces);
+	QDir().mkpath(folder);
+	const auto path = folder + '/' + state.assetName;
+	const auto file = std::make_shared<QFile>(path);
+	if (!file->open(QIODevice::WriteOnly)) {
+		state.progress = -1.;
 		return;
 	}
 	state.downloading = true;
@@ -148,6 +369,9 @@ void Download(bool install) {
 		QNetworkRequest::RedirectPolicyAttribute,
 		QNetworkRequest::NoLessSafeRedirectPolicy);
 	const auto reply = state.manager->get(request);
+	QObject::connect(reply, &QNetworkReply::readyRead, [=] {
+		file->write(reply->readAll());
+	});
 	QObject::connect(reply, &QNetworkReply::downloadProgress, [=](
 			qint64 received,
 			qint64 total) {
@@ -160,36 +384,29 @@ void Download(bool install) {
 	});
 	QObject::connect(reply, &QNetworkReply::finished, [=] {
 		reply->deleteLater();
+		file->write(reply->readAll());
+		file->close();
 		auto &state = Instance();
-		state.downloading = false;
 		if (reply->error() != QNetworkReply::NoError) {
+			state.downloading = false;
 			state.progress = -1.;
+			QFile::remove(path);
 			return;
 		}
-		const auto data = reply->readAll();
-		const auto digest = QString::fromLatin1(QCryptographicHash::hash(
-			data,
-			QCryptographicHash::Sha256).toHex());
-		if (state.assetDigest.isEmpty() || digest != state.assetDigest) {
-			state.progress = -1.;
-			return;
-		}
-		const auto folder = QDir::tempPath()
-			+ u"/exDesktop/update/"_q
-			+ QUuid::createUuid().toString(QUuid::WithoutBraces);
-		QDir().mkpath(folder);
-		const auto path = folder + '/' + state.assetName;
-		auto file = QFile(path);
-		if (!file.open(QIODevice::WriteOnly)) {
-			return;
-		}
-		file.write(data);
-		file.close();
-		state.downloaded = path;
-		state.progress = 1.;
-		if (state.installAfterDownload) {
-			RunInstaller(path);
-		}
+		Verify(path, [=](bool ok) {
+			auto &state = Instance();
+			state.downloading = false;
+			if (!ok) {
+				state.progress = -1.;
+				QFile::remove(path);
+				return;
+			}
+			state.downloaded = path;
+			state.progress = 1.;
+			if (state.installAfterDownload) {
+				RunInstaller(path);
+			}
+		});
 	});
 }
 
@@ -225,8 +442,7 @@ void Apply(const QJsonObject &object, Fn<void(CheckResult)> done) {
 		const auto name = info.value(u"name"_q).toString();
 		const auto url = info.value(u"browser_download_url"_q).toString();
 		const auto digest = info.value(u"digest"_q).toString();
-		if (name.startsWith(u"exDesktop-setup-x64"_q)
-			&& name.endsWith(u".exe"_q)
+		if (AssetMatches(name)
 			&& !name.contains('/')
 			&& !name.contains('\\')
 			&& url.startsWith(
@@ -333,7 +549,7 @@ QString AvailableVersion() {
 
 void Install() {
 	auto &state = Instance();
-	if (Installed() && !state.assetUrl.isEmpty()) {
+	if (Installable()) {
 		Download(true);
 	} else {
 		OpenRelease();
@@ -348,7 +564,7 @@ Release LatestRelease() {
 		.published = state.published,
 		.prerelease = state.prerelease,
 		.newer = state.newer,
-		.installable = Installed() && !state.assetUrl.isEmpty(),
+		.installable = Installable(),
 	};
 }
 

@@ -487,7 +487,7 @@ public:
 			{ .id = context });
 	}
 	void listPaintEmpty(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context) override;
 	QString listElementAuthorRank(
 			not_null<const HistoryView::Element*> view) override {
@@ -999,7 +999,7 @@ bool FeedWidget::listScrollTo(int top, bool syntetic) {
 }
 
 void FeedWidget::listPaintEmpty(
-		Painter &p,
+		QPainter &p,
 		const Ui::ChatPaintContext &context) {
 }
 

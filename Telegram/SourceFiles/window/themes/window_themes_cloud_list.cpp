@@ -26,7 +26,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/emoji_config.h"
 #include "ui/painter.h"
-#include "ui/rect.h"
 #include "window/themes/window_theme.h"
 #include "window/themes/window_theme_editor_box.h"
 #include "window/themes/window_themes_chat.h"
@@ -337,12 +336,10 @@ void CloudListCheck::validateBackgroundCache(int width) {
 }
 
 void CloudListCheck::paint(QPainter &p, int left, int top, int outerWidth) {
-	if (!_colors) {
-		return;
-	} else if (_colors->background.isNull()) {
+	if (_colors && _colors->background.isNull()) {
 		paintNotSupported(p, left, top, outerWidth);
 	} else {
-		paintWithColors(p, left, top, outerWidth);
+		paintPreview(p, left, top, outerWidth);
 	}
 }
 
@@ -362,17 +359,21 @@ void CloudListCheck::paintNotSupported(
 	st::settingsThemeNotSupportedIcon.paintInCenter(p, rect);
 }
 
-void CloudListCheck::paintWithColors(
+void CloudListCheck::paintPreview(
 		QPainter &p,
 		int left,
 		int top,
 		int outerWidth) {
-	Expects(_colors.has_value());
-
-	validateBackgroundCache(outerWidth);
-	p.drawImage(
-		QRect(0, 0, outerWidth, getSize().height()),
-		_backgroundCache);
+	auto hq = PainterHighQualityEnabler(p);
+	p.setPen(Qt::NoPen);
+	const auto rect = QRect(0, 0, outerWidth, getSize().height());
+	if (_colors) {
+		validateBackgroundCache(outerWidth);
+		p.drawImage(rect, _backgroundCache);
+	} else {
+		p.setBrush(st::settingsThemeNotSupportedBg);
+		p.drawRoundedRect(rect, st::roundRadiusLarge, st::roundRadiusLarge);
+	}
 
 	const auto received = QRect(
 		st::settingsThemeBubblePosition,
@@ -384,15 +385,14 @@ void CloudListCheck::paintWithColors(
 		received.height());
 	const auto radius = st::settingsThemeBubbleRadius;
 
-	auto hq = PainterHighQualityEnabler(p);
-	p.setPen(Qt::NoPen);
-
-	p.setBrush(_colors->received);
+	p.setBrush(_colors ? _colors->received : st::windowBg->c);
 	p.drawRoundedRect(style::rtlrect(received, outerWidth), radius, radius);
-	p.setBrush(_colors->sent);
+	p.setBrush(_colors ? _colors->sent : st::windowBg->c);
 	p.drawRoundedRect(style::rtlrect(sent, outerWidth), radius, radius);
 
-	if (_emoji) {
+	if (!_colors) {
+		return;
+	} else if (_emoji) {
 		paintEmoji(p, outerWidth);
 		paintOutline(p, outerWidth);
 		return;

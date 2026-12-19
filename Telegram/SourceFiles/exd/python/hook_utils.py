@@ -53,8 +53,10 @@ def java_class(clazz: Any) -> Any:
     import exd_java
     if isinstance(clazz, str):
         name = clazz.strip()
-        while name.endswith("[]"):
-            name = name[:-2]
+        if name.endswith("[]"):
+            return exd_java.JavaClassInfo(name, list) if java_class(name[:-2]) is not None else None
+        if name in ("int", "long", "double", "float", "byte", "short", "boolean", "char", "void"):
+            return exd_java._type_info(name)
         found = find_class(name)
         if found is None or type(found).__name__ == "Missing":
             return None

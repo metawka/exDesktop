@@ -76,7 +76,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "countries/countries_manager.h"
 #include "iv/iv_delegate_impl.h"
 #include "iv/iv_instance.h"
-#include "iv/iv_data.h"
 #include "iv/editor/iv_editor_session.h"
 #include "iv/editor/iv_editor_window.h"
 #include "lang/lang_translator.h"
@@ -130,7 +129,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/abstract_box.h"
 #include "boxes/keys_legend.h"
 #include "base/qthelp_regex.h"
-#include "base/qthelp_url.h"
 #include "boxes/premium_limits_box.h"
 #include "ui/accessible/ui_accessible_factory.h"
 #include "ui/boxes/confirm_box.h"
@@ -352,6 +350,18 @@ Application::Application()
 				ghostSent->remove(session);
 				ghostPolled->remove(session);
 			});
+			const auto readAfter = [=](not_null<HistoryItem*> item) {
+				if (!Exd::GhostRead() || !Exd::GhostReadAfterAction()) {
+					return;
+				}
+				const auto history = item->history();
+				Exd::AllowGhostRead(history->peer->id.value);
+				if (const auto topic = item->topic()) {
+					topic->readTillEnd();
+				} else {
+					history->owner().histories().readInbox(history);
+				}
+			};
 			session->data().newItemAdded(
 			) | rpl::filter([](not_null<HistoryItem*> item) {
 				return item->out() && item->isRegular();
@@ -362,23 +372,19 @@ Application::Application()
 						MTP_bool(true)
 					)).send();
 				}
-				if (Exd::GhostRead() && Exd::GhostReadAfterAction()) {
-					const auto history = item->history();
-					if (const auto topic = item->topic()) {
-						Exd::AllowGhostRead(history->peer->id.value);
-						topic->readTillEnd();
-					} else {
-						Exd::AllowGhostRead(history->peer->id.value);
-						history->owner().histories().readInbox(history);
-					}
-				}
+				readAfter(item);
 			}, session->lifetime());
 			session->data().itemIdChanged(
 			) | rpl::filter([](const Data::Session::IdChange &change) {
-				return change.newId.peer && Exd::GhostOffline();
+				return change.newId.peer
+					&& (Exd::GhostOffline() || Exd::GhostReadAfterAction());
 			}) | rpl::on_next([=](const Data::Session::IdChange &change) {
 				const auto item = session->data().message(change.newId);
 				if (!item || !item->out()) {
+					return;
+				}
+				readAfter(item);
+				if (!Exd::GhostOffline()) {
 					return;
 				}
 				ghostOnline->emplace(session);
@@ -466,11 +472,8 @@ Application::Application()
 	_platformIntegration->init();
 
 	passcodeLockChanges(
-	) | rpl::on_next([=](bool locked) {
+	) | rpl::on_next([=] {
 		_shouldLockAt = 0;
-		if (locked) {
-			closeAdditionalWindows();
-		}
 	}, _lifetime);
 
 	passcodeLockChanges(
@@ -1673,7 +1676,7 @@ bool Application::openLocalUrl(const QString &url, QVariant context) {
 			: _lastActivePrimaryWindow
 			? _lastActivePrimaryWindow->sessionController()
 			: nullptr;
-		if (TryRouterForLocalUrl(controller, command)) {
+		if (TryRouterForLocalUrl(controller, command, context)) {
 			return true;
 		}
 	}
@@ -1743,6 +1746,8 @@ void Application::updateWindowTitles() {
 
 void Application::lockByPasscode() {
 	_passcodeLock = true;
+	// After the lock observers: closing windows may run queued callbacks.
+	closeAdditionalWindows();
 	enumerateWindows([&](not_null<Window::Controller*> w) {
 		w->setupPasscodeLock();
 	});
@@ -2028,12 +2033,13 @@ Window::Controller *Application::activeWindow() const {
 }
 
 bool Application::closeNonLastAsync(not_null<Window::Controller*> window) {
+	const auto news = (window->id().type == Window::SeparateType::News);
 	const auto hasOther = [&] {
 		for (const auto &[id, controller] : _windows) {
 			if (id.primary()
 				&& !_closingAsyncWindows.contains(controller.get())
 				&& controller.get() != window
-				&& controller->maybeSession()) {
+				&& (news || controller->maybeSession())) {
 				return true;
 			}
 		}

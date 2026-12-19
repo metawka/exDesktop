@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/stories/media_stories_view.h"
 #include "media/view/media_view_group_thumbs.h"
 #include "platform/platform_specific.h"
+#include "ui/gl/gl_window.h"
 #include "ui/widgets/rp_window.h"
 
 #include <QtGui/QWindow>
@@ -27,8 +28,10 @@ bool OverlayWidget::contentNeedsScreenshotProtection() const {
 	if (const auto story = _stories ? _stories->story() : nullptr) {
 		return story->forbidsForward();
 	}
-	return (_history && !_history->peer->allowsForwarding())
-		|| (_message && _message->forbidsSaving());
+	return (_history && !_history->peer->allowsForwardingRaw())
+		|| (_message
+			&& (_message->forbidsForwardRaw()
+				|| _message->forbidsSaving()));
 }
 
 void OverlayWidget::applyScreenshotProtection() {
@@ -55,6 +58,14 @@ void OverlayWidget::refreshScreenshotProtection(bool carry) {
 		}
 	}
 	applyScreenshotProtection();
+#ifdef Q_OS_MACOS
+	if (!was
+		&& _screenshotProtected
+		&& !isHidden()
+		&& _wrap->backend() == Ui::GL::Backend::OpenGL) {
+		Platform::FlushWindowScreenshotProtection();
+	}
+#endif // Q_OS_MACOS
 	if (_screenshotProtected
 		&& _smtcDocument
 		&& base::take(_smtcThumbnailSet)) {

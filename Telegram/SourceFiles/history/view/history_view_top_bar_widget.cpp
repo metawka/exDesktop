@@ -5,6 +5,8 @@ the official desktop application for the Telegram messaging service.
 For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
+#include <QtCore/QJsonArray>
+#include <QtCore/QPointer>
 #include "history/view/history_view_top_bar_widget.h"
 #include "boxes/peers/edit_participants_box.h"
 #include "history/admin_log/history_admin_log_section.h"
@@ -49,7 +51,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "storage/storage_media_prepare.h"
 #include "storage/storage_shared_media.h"
 #include "support/support_helper.h"
-#include "ui/boxes/confirm_box.h"
 #include "ui/boxes/report_box_graphics.h" // Ui::ReportReason
 #include "ui/controls/button_context_menu.h"
 #include "ui/controls/userpic_button.h"
@@ -304,7 +305,10 @@ TopBarWidget::TopBarWidget(
 			return;
 		}
 		auto actions = std::vector<std::pair<QString, Fn<void()>>>();
-		Exd::Plugins::AddChatMenuItems([&](QString text, Fn<void()> callback) {
+		Exd::Plugins::AddChatMenuItems([&](
+				QString text,
+				Fn<void()> callback,
+				const style::icon*) {
 			actions.emplace_back(std::move(text), std::move(callback));
 		}, peer);
 		if (actions.empty()) {
@@ -592,7 +596,7 @@ void TopBarWidget::paintEvent(QPaintEvent *e) {
 		return;
 	}
 	updateConnectingState();
-	Painter p(this);
+	auto p = QPainter(this);
 
 	const auto selectedButtonsTop = countSelectedButtonsTop(
 		_selectedShown.value(showSelectedActions() ? 1. : 0.));
@@ -660,7 +664,7 @@ bool TopBarWidget::exdFloating() const {
 	return _exdFloating && style::Md3Enabled() && style::Md3Floating();
 }
 
-void TopBarWidget::paintTopBar(Painter &p) {
+void TopBarWidget::paintTopBar(QPainter &p) {
 	if (!_activeChat.key || _narrowRatio == 1.) {
 		return;
 	}
@@ -686,11 +690,12 @@ void TopBarWidget::paintTopBar(Painter &p) {
 		const auto text = _chooseForReportReason->optionText;
 		p.setPen(st::dialogsNameFg);
 		p.setFont(st::semiboldFont);
-		p.drawTextLeft(nameleft, nametop, width(), text);
+		Ui::DrawTextLeft(p, nameleft, nametop, width(), text);
 
 		p.setFont(st::dialogsTextFont);
 		p.setPen(st::historyStatusFg);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			nameleft,
 			statustop,
 			width(),
@@ -724,7 +729,12 @@ void TopBarWidget::paintTopBar(Painter &p) {
 				st::historyStatusFgTyping,
 				now)) {
 			p.setPen(st::historyStatusFg);
-			p.drawTextLeft(nameleft, statustop, width(), _customTitleText);
+			Ui::DrawTextLeft(
+				p,
+				nameleft,
+				statustop,
+				width(),
+				_customTitleText);
 		}
 	} else if (folder
 		|| (peer
@@ -760,7 +770,8 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			p.setOpacity(opacity);
 			p.setPen(st::dialogsNameFg);
 			p.setFont(st::historySavedFont);
-			p.drawTextLeft(
+			Ui::DrawTextLeft(
+				p,
 				nameleft,
 				(height() - st::historySavedFont->height) / 2,
 				width(),
@@ -770,7 +781,8 @@ void TopBarWidget::paintTopBar(Painter &p) {
 	} else if (_activeChat.section == Section::Replies) {
 		p.setPen(st::dialogsNameFg);
 		p.setFont(st::semiboldFont);
-		p.drawTextLeft(
+		Ui::DrawTextLeft(
+			p,
 			nameleft,
 			nametop,
 			width(),
@@ -789,7 +801,9 @@ void TopBarWidget::paintTopBar(Painter &p) {
 			paintStatus(p, statusleft, statustop, statuswidth, width());
 		}
 	} else if (namePeer) {
-		if (_titleNameVersion < namePeer->nameVersion()) {
+		const auto generation = Exd::Plugins::UiHookGeneration();
+		if (_titleNameVersion < namePeer->nameVersion() || _exdTitleGeneration != generation) {
+			_exdTitleGeneration = generation;
 			_titleNameVersion = namePeer->nameVersion();
 			auto titleText = TopBarNameText(namePeer, _activeChat);
 			if (Exd::Plugins::HasUiHook(u"chat_title"_q)) {
@@ -805,6 +819,84 @@ void TopBarWidget::paintTopBar(Painter &p) {
 				st::msgNameStyle,
 				titleText,
 				Ui::NameTextOptions());
+		}
+		const auto layoutEnabled = Exd::Plugins::HasUiHook(u"chat_layout"_q)
+			&& namewidth > 0
+			&& !_searchMode;
+		auto avatarTarget = QRect();
+		auto statusRect = QRect();
+		if (layoutEnabled) {
+			const auto right = nameleft + namewidth;
+			const auto avatar = (_info && !_info->isHidden()) ? _exdAvatarBase : QRect();
+			const auto left = avatar.isEmpty() ? nameleft : avatar.x();
+			const auto input = QJsonObject{
+				{ u"generation"_q, generation },
+				{ u"width"_q, right },
+				{ u"height"_q, height() },
+				{ u"titleText"_q, _title.toString() },
+				{ u"subtitleText"_q, _titlePeerText.toString() },
+				{ u"titleWidth"_q, _title.maxWidth() },
+				{ u"subtitleWidth"_q, _titlePeerText.maxWidth() },
+				{ u"title"_q, QJsonArray{ nameleft, nametop, namewidth, st::msgNameStyle.font->height } },
+				{ u"subtitle"_q, QJsonArray{ statusleft, statustop, statuswidth, st::dialogsTextFont->height } },
+				{ u"avatar"_q, QJsonArray{ avatar.x(), avatar.y(), avatar.width(), avatar.height() } },
+			};
+			if (input != _exdHeaderInput) {
+				const auto guard = QPointer<TopBarWidget>(this);
+				const auto output = Exd::Plugins::ChatHeaderLayout(namePeer, input);
+				if (!guard || namePeer != titleNamePeer()) {
+					return;
+				}
+				_exdHeaderInput = input;
+				_exdHeaderOutput = output;
+			}
+			const auto rect = [&](const QString &key, QRect fallback) {
+				const auto values = _exdHeaderOutput.value(key).toArray();
+				if (values.size() != 4 || right < left) {
+					return fallback;
+				}
+				const auto x = std::clamp(values.at(0).toInt(fallback.x()), left, right);
+				const auto h = std::clamp(values.at(3).toInt(fallback.height()), 0, height());
+				return QRect(
+					x,
+					std::clamp(values.at(1).toInt(fallback.y()), 0, height() - h),
+					std::clamp(values.at(2).toInt(fallback.width()), 0, right - x),
+					h);
+			};
+			const auto title = rect(u"title"_q,
+				QRect(nameleft, nametop, namewidth, st::msgNameStyle.font->height));
+			statusRect = rect(u"subtitle"_q,
+				QRect(statusleft, statustop, statuswidth, st::dialogsTextFont->height));
+			nameleft = title.x();
+			nametop = title.y();
+			namewidth = title.width();
+			statusleft = statusRect.x();
+			statustop = statusRect.y();
+			statuswidth = statusRect.width();
+			if (!avatar.isEmpty()) {
+				avatarTarget = rect(u"avatar"_q, avatar);
+				if (avatarTarget != avatar && !avatarTarget.isEmpty()) {
+					avatarTarget.moveLeft(std::clamp(
+						avatarTarget.x(), left, std::max(left, right - avatar.width())));
+				}
+			}
+		} else {
+			_exdHeaderInput = {};
+			_exdHeaderOutput = {};
+		}
+		if (_exdStatusRect != statusRect) {
+			_exdStatusRect = statusRect;
+			crl::on_main(this, [=] { updateMembersShowArea(); });
+		}
+		if (_exdAvatarTarget != avatarTarget) {
+			_exdAvatarTarget = avatarTarget;
+			if (!_exdAvatarPending) {
+				_exdAvatarPending = true;
+				crl::on_main(this, [=] {
+					_exdAvatarPending = false;
+					updateControlsGeometry();
+				});
+			}
 		}
 		if (const auto info = namePeer->botVerifyDetails()) {
 			if (!_titleBadge.ready(info)) {
@@ -845,12 +937,17 @@ void TopBarWidget::paintTopBar(Painter &p) {
 		});
 		namewidth -= badgeWidth;
 
-		p.setPen(st::dialogsNameFg);
-		_title.draw(p, {
-			.position = { nameleft, nametop },
-			.availableWidth = namewidth,
-			.elisionLines = 1,
-		});
+		if (namewidth > 0) {
+			p.setPen(st::dialogsNameFg);
+			_title.draw(p, {
+				.position = { nameleft, nametop },
+				.availableWidth = namewidth,
+				.elisionLines = 1,
+			});
+		}
+		if (statuswidth <= 0) {
+			return;
+		}
 
 		p.setFont(st::dialogsTextFont);
 		if (!paintConnectingState(p, statusleft, statustop, width())
@@ -883,7 +980,7 @@ PeerData *TopBarWidget::titleNamePeer() const {
 }
 
 bool TopBarWidget::paintSendAction(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int availableWidth,
@@ -915,7 +1012,7 @@ bool TopBarWidget::paintSendAction(
 }
 
 bool TopBarWidget::paintConnectingState(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int outerWidth) {
@@ -933,12 +1030,17 @@ bool TopBarWidget::paintConnectingState(
 		+ st::topBarConnectingAnimation.size.width()
 		+ st::topBarConnectingSkip;
 	p.setPen(st::historyStatusFg);
-	p.drawTextLeft(left, top, outerWidth, tr::lng_status_connecting(tr::now));
+	Ui::DrawTextLeft(
+		p,
+		left,
+		top,
+		outerWidth,
+		tr::lng_status_connecting(tr::now));
 	return true;
 }
 
 void TopBarWidget::paintStatus(
-		Painter &p,
+		QPainter &p,
 		int left,
 		int top,
 		int availableWidth,
@@ -947,7 +1049,7 @@ void TopBarWidget::paintStatus(
 	const auto section = _activeChat.section;
 	if (section == Section::Replies || section == Section::SavedSublist) {
 		p.setPen(st::historyStatusFg);
-		p.drawTextLeft(left, top, outerWidth, _customTitleText);
+		Ui::DrawTextLeft(p, left, top, outerWidth, _customTitleText);
 	} else {
 		p.setPen(_titlePeerTextOnline
 			? st::historyStatusFgActive
@@ -962,6 +1064,10 @@ void TopBarWidget::paintStatus(
 }
 
 QRect TopBarWidget::getMembersShowAreaGeometry() const {
+	if (!_exdStatusRect.isNull()) {
+		return myrtlrect(_exdStatusRect.x(), _exdStatusRect.y(),
+			std::min(_exdStatusRect.width(), _titlePeerText.maxWidth()), _exdStatusRect.height());
+	}
 	int membersTextLeft = _leftTaken;
 	int membersTextTop = st::topBarHeight - st::topBarArrowPadding.bottom() - st::dialogsTextFont->height;
 	int membersTextWidth = _titlePeerText.maxWidth();
@@ -1052,6 +1158,10 @@ void TopBarWidget::setActiveChat(
 	if (peerChanged || topicChanged) {
 		_titleBadge.unload();
 		_titleNameVersion = 0;
+		_exdHeaderInput = {};
+		_exdHeaderOutput = {};
+		_exdAvatarTarget = {};
+		_exdStatusRect = {};
 		_emojiInteractionSeen = nullptr;
 		_activeChatLifetime.destroy();
 		if (const auto peer = _activeChat.key.peer()) {
@@ -1272,11 +1382,21 @@ void TopBarWidget::updateSearchVisibility() {
 			&& _activeChat.key.sublist());
 	_search->setVisible(searchAllowedMode && !_chooseForReportReason);
 	auto pluginActions = 0;
+	auto pluginIcon = (const style::icon*)nullptr;
 	if (const auto peer = _activeChat.key.peer();
 		peer && Exd::Plugins::Started()) {
-		Exd::Plugins::AddChatMenuItems([&](QString, Fn<void()>) {
+		Exd::Plugins::AddChatMenuItems([&](
+				QString,
+				Fn<void()>,
+				const style::icon *icon) {
 			++pluginActions;
+			pluginIcon = icon;
 		}, peer);
+	}
+	if (pluginActions == 1 && pluginIcon) {
+		_exdPlugins->setIconOverride(pluginIcon, pluginIcon);
+	} else {
+		_exdPlugins->setIconOverride(nullptr, nullptr);
 	}
 	_exdPlugins->setVisible(searchAllowedMode
 		&& !_chooseForReportReason
@@ -1418,7 +1538,16 @@ void TopBarWidget::updateControlsGeometry() {
 				middle - infoSt.photoPosition.x(),
 				_narrowRatio);
 		}
-		_info->moveToLeft(_leftTaken, otherButtonsTop);
+		_exdAvatarBase = QRect(_leftTaken, otherButtonsTop, _info->width(), _info->height());
+		if (_exdAvatarTarget.isNull() && _exdHeaderOutput.isEmpty()) {
+			_info->moveToLeft(_leftTaken, otherButtonsTop);
+		} else if (_exdAvatarTarget.isEmpty()) {
+			_info->moveToLeft(-_info->width(), otherButtonsTop);
+		} else {
+			_info->moveToLeft(_exdAvatarTarget.x(),
+				std::clamp(_exdAvatarTarget.center().y() - (_info->height() - 1) / 2,
+					0, std::max(0, height() - _info->height())));
+		}
 		_leftTaken += _info->width();
 	} else if (_activeChat.key.topic()
 		|| _activeChat.section == Section::ChatsList) {

@@ -68,13 +68,14 @@ void ShowPermissionAlert(
 	Fn<void(QJsonValue)> answer);
 
 void AddChatMenuItems(
-	const Fn<void(QString, Fn<void()>)> &add,
+	const Fn<void(QString, Fn<void()>, const style::icon*)> &add,
 	not_null<PeerData*> peer);
 
 void AddProfileMenuItems(
-	const Fn<void(QString, Fn<void()>)> &add,
+	const Fn<void(QString, Fn<void()>, const style::icon*)> &add,
 	not_null<PeerData*> peer);
-void AddDrawerMenuItems(const Fn<void(QString, Fn<void()>)> &add);
+[[nodiscard]] const style::icon *PluginMenuIcon(const QString &name);
+void AddDrawerMenuItems(const Fn<void(QString, Fn<void()>, const style::icon*)> &add);
 void AddMessageMenuItems(
 	not_null<Ui::PopupMenu*> menu,
 	not_null<HistoryItem*> item);

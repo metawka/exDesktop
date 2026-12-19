@@ -22,7 +22,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "dialogs/dialogs_entry.h"
 #include "history/history.h"
 #include "history/history_item.h"
-#include "lang/lang_keys.h"
 #include "ui/chat/chat_theme.h" // CountAverageColor.
 #include "ui/effects/credits_graphics.h"
 #include "ui/effects/outline_segments.h"
@@ -30,10 +29,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/effects/round_checkbox.h"
 #include "ui/effects/ttl_icon.h"
 #include "ui/image/image_prepare.h"
-#include "ui/text/custom_emoji_text_badge.h"
 #include "ui/text/format_values.h"
 #include "ui/text/text_options.h"
-#include "ui/text/text_utilities.h"
 #include "ui/color_contrast.h"
 #include "ui/painter.h"
 
@@ -398,7 +395,7 @@ void BasicRow::paintRipple(
 }
 
 void BasicRow::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		not_null<Entry*> entry,
 		PeerData *peer,
 		Ui::VideoUserpic *videoUserpic,
@@ -527,7 +524,7 @@ void Row::PaintCornerBadgeFrame(
 		bool hidden) {
 	data->frame.fill(Qt::transparent);
 
-	Painter q(&data->frame);
+	auto q = QPainter(&data->frame);
 	q.translate(framePadding, framePadding);
 	auto hq = std::optional<PainterHighQualityEnabler>();
 	const auto photoSize = context.st->photoSize;
@@ -711,7 +708,7 @@ void Row::PaintCornerBadgeFrame(
 }
 
 void Row::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		not_null<Entry*> entry,
 		PeerData *peer,
 		Ui::VideoUserpic *videoUserpic,

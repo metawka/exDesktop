@@ -9,7 +9,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "apiwrap.h"
 #include "data/data_changes.h"
-#include "data/data_channel.h"
 #include "data/data_histories.h"
 #include "data/data_session.h"
 #include "dialogs/ui/dialogs_layout.h"
@@ -19,10 +18,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/main_account.h"
 #include "main/main_session.h"
-#include "mtproto/mtproto_config.h"
-#include "storage/storage_facade.h"
 #include "ui/text/text_options.h"
-#include "ui/text/text_utilities.h"
 #include "ui/painter.h"
 
 #include "styles/style_dialogs.h"
@@ -239,7 +235,7 @@ void Folder::chatListPreloadData() {
 }
 
 void Folder::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		Ui::PeerUserpicView &view,
 		const Dialogs::Ui::PaintContext &context) const {
 	paintUserpic(
@@ -249,12 +245,12 @@ void Folder::paintUserpic(
 		context.st->photoSize);
 }
 
-void Folder::paintUserpic(Painter &p, int x, int y, int size) const {
+void Folder::paintUserpic(QPainter &p, int x, int y, int size) const {
 	paintUserpic(p, x, y, size, nullptr, nullptr);
 }
 
 void Folder::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int size,
@@ -264,13 +260,12 @@ void Folder::paintUserpic(
 }
 
 void Folder::paintUserpic(
-		Painter &p,
+		QPainter &p,
 		int x,
 		int y,
 		int size,
 		const style::color *overrideBg,
 		const style::color *overrideFg) const {
-	// MD3 chat card: a tonal circle with the accent icon, no green fill.
 	const auto tonal = !overrideBg && Dialogs::Ui::ExdGroupedList();
 	const auto tonalFg = tonal ? &st::windowActiveTextFg : overrideFg;
 	overrideFg = tonalFg;

@@ -22,6 +22,11 @@ void Install();
 void Note(const char *format, ...);
 void NoteRequest(unsigned id);
 void SetPluginContext(const QString &method, const QString &plugin);
+[[nodiscard]] QString CurrentPluginId();
+void EnterPluginUi(const QString &plugin);
+void LeavePluginUi();
+[[nodiscard]] bool PluginCrashSince(const QDateTime &since);
+[[nodiscard]] int PluginCrashCount(const QString &plugin, int days);
 void EnterPython();
 void LeavePython();
 
