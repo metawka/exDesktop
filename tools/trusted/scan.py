@@ -208,6 +208,10 @@ def report():
 def main():
     trusted = trusted_chats()
     state = load_state()
+    allowed = {bare(chat) for chat in trusted}
+    state['hashes'] = [entry for entry in state['hashes'] if entry.get('channel') in allowed]
+    for field in ('scanned', 'latest'):
+        state[field] = {key: value for key, value in state[field].items() if int(key) in allowed}
     known = {entry['sha256'] for entry in state['hashes']}
     try:
         read_updates(state, known, trusted)
