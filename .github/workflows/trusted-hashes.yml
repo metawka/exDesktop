@@ -32,8 +32,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
       - run: |
-          git config user.name metawka
-          git config user.email matveus0608@gmail.com
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898981+github-actions[bot]@users.noreply.github.com'
           git add trusted_hashes.json latest.json latest-beta.json
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "Edited trusted hashes and release info"
