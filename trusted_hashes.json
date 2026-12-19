@@ -3234,11 +3234,24 @@
       "channel": 2189715950,
       "message": 1299,
       "name": "ios_profile_v2.plugin"
+    },
+    {
+      "sha256": "f0cefddadf736aaeabbbf0c06db476fdf96e00cb4c5a55fef9ec15057e350702",
+      "channel": 4433892778,
+      "message": 5,
+      "name": "ai_assistant.plugin"
+    },
+    {
+      "sha256": "a6b8cc90faab509f67003b347dbfc80c2b86d4992b4d1e0ec12616e6783ef650",
+      "channel": 4433892778,
+      "message": 7,
+      "name": "msg_stats-1.11.4.plugin"
     }
   ],
   "scanned": {
     "3914431400": 9,
-    "2189715950": 0
+    "2189715950": 0,
+    "4433892778": 16
   },
   "latest": {
     "3914431400": 45
