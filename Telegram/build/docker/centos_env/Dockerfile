@@ -1081,6 +1081,9 @@ cargo new --lib --vcs none tdesktop_rust
 cd tdesktop_rust
 printf 'pub use ::tlottie;\npub use ::wallet_engine;\npub use ::tinyasr;\npub use ::tinylid;\npub use ::tmath_c;\npub use ::tmarkdown_c;\n' > src/lib.rs
 cp ../patches/tdesktop_rust/Cargo.toml ../patches/tdesktop_rust/Cargo.lock .
+# Keep both lockfiles in sync with the wallet-engine serde pin above.
+cargo update -p serde --precise 1.0.228
+cargo update --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml -p serde --precise 1.0.228
 cargo rustc --locked --lib --release \
 	--crate-type staticlib --crate-type cdylib \
 	-- --print native-static-libs
