@@ -34,8 +34,9 @@ jobs:
       - run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898981+github-actions[bot]@users.noreply.github.com'
+          python tools/trusted/changed.py || git checkout -- trusted_hashes.json
           git add trusted_hashes.json latest.json latest-beta.json
           if git diff --cached --quiet; then exit 0; fi
-          git commit -m "Edited trusted hashes and release info"
+          git commit -m "Edited trusted hashes"
           git pull --rebase origin main
           git push origin HEAD:main
