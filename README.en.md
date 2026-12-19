@@ -338,6 +338,11 @@ The `python` folder next to `Telegram.exe` is required for plugins.
 
 </details>
 
+
+## Forks
+
+You can fork exDesktop and publish it as your own client. The exDesktop settings section, the "exDesktop Catalog" name and the statement that the fork is based on exDesktop in its README are kept, and the fork's own features go into a separate section. See [FORKS.md](FORKS.md) and [ADDITIONAL-TERMS.md](ADDITIONAL-TERMS.md).
+
 ## License
 
 exDesktop is distributed under the [GNU General Public License v3.0](LICENSE).

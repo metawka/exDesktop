@@ -311,4 +311,8 @@ cmake --build out --config Release --target Telegram
 
 </details>
 
+## Форки
+
+exDesktop можно форкнуть и выпустить как свой клиент. Раздел настроек exDesktop, название «Каталог exDesktop» и указание на exDesktop в README форка сохраняются, свои функции размещаются в отдельном разделе. Подробности в [FORKS.ru.md](FORKS.ru.md) и [ADDITIONAL-TERMS.md](ADDITIONAL-TERMS.md).
+
 ## [GNU General Public License v3.0](LICENSE)
