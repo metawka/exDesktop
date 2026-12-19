@@ -914,7 +914,8 @@ git clone -b v$QT --depth=1 https://github.com/qt/qt5.git
 cd qt5
 git submodule update --init --recursive --depth=1 \
 	qtbase qtdeclarative qtwayland qtimageformats qtsvg qtshadertools
-find $PWD/../patches/qtbase_$QT -type f -print0 | sort -z | xargs -r0 git -C qtbase apply
+# Qt 6.12.1 already changed the Win32 timer code. Linux does not build it.
+find $PWD/../patches/qtbase_$QT -type f ! -name '0005-fix-race-in-windows-timers.patch' -print0 | sort -z | xargs -r0 git -C qtbase apply
 find $PWD/../patches/qtsvg_$QT -type f -print0 | sort -z | xargs -r0 git -C qtsvg apply
 find $PWD/../patches/qtwayland_$QT -type f -print0 | sort -z | xargs -r0 git -C qtwayland apply
 cmake -B build . \
