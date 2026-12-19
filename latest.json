@@ -1,0 +1,23 @@
+{
+  "tag_name": "v7.5.3.1",
+  "name": "exDesktop 7.5.3.1",
+  "body": "Added:\n- Updated to Telegram Desktop 7.5.3: News section and crash fixes\n- Character counter in all input fields, including Saved Messages, topics, file captions and editing\n- MD3: message notifications\n- MD3: Telegram toasts\n- Pixel notification sound, with a choice of Pixel, Telegram or a custom file\n- Client feature recommendations on the home screen\n- Separate home screen settings in Appearance\n- Option to turn off lyrics loading\n- Plugins: desktop compatibility score before installation\n- Plugins: icons for menu items and settings rows\n- Plugins: minimum exDesktop version with a warning on installation\n- Plugins: clickable author usernames\n- Plugins: new APIs for the player, media library, message field, folders, photo viewer, chat header and command suggestions\n- Plugins: one code base for desktop and Android\n\nImproved:\n- Plugin windows: effects, touch input, layout and backgrounds\n- MD3: AI porting, security analysis and unknown source windows\n- Mini player as three bubbles without a background\n- Home screen without overlaps and jumps when returning from a chat\n- Streamer mode on the home screen hides only messages\n- Folder highlight on click and shortened long folder names\n- Standard music view in the profile matches Telegram\n- Plugin safe mode turns on only after a crash caused by a plugin\n- AI keys and AI chat history are stored encrypted and excluded from settings export\n- Switching streamer and ghost mode by link requires confirmation\n- Readable plugin error messages\n\nFixed:\n- Username cut off next to badges\n- Premium emoji when editing and in captions\n- Ghost mode with animated emoji\n- Crash when opening windows of some plugins\n- Plugins lost their trusted source status after a restart\n- Message spacing matches Telegram again\n- Many other bugs and shortcomings\n\nInstallation:\n- `exDesktop-setup-x64.7.5.3.1.exe` - Windows installer\n- `exDesktop-portable-x64.7.5.3.1.zip` - Windows portable version\n- Linux and macOS files are added a few hours after the release\n- Windows: `irm https://raw.githubusercontent.com/metawka/exDesktop/main/install.ps1 | iex`\n- Linux / macOS: `curl -fsSL https://raw.githubusercontent.com/metawka/exDesktop/main/install.sh | sh`",
+  "published_at": "2026-12-19T13:44:14Z",
+  "prerelease": false,
+  "draft": false,
+  "html_url": "https://github.com/metawka/exDesktop/releases/tag/v7.5.3.1",
+  "assets": [
+    {
+      "name": "exDesktop-portable-x64.7.5.3.1.zip",
+      "size": 136777079,
+      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.1/exDesktop-portable-x64.7.5.3.1.zip",
+      "digest": "sha256:125286c6a9db9cf5cbb82919a9a6ba7079e2af3949d65099bb47d181462baae5"
+    },
+    {
+      "name": "exDesktop-setup-x64.7.5.3.1.exe",
+      "size": 99435617,
+      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.1/exDesktop-setup-x64.7.5.3.1.exe",
+      "digest": "sha256:9069ae8378fb096de3329449a0b2502d5460dd4f19733cd727a620ea2309566a"
+    }
+  ]
+}
