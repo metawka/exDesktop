@@ -2126,6 +2126,8 @@ win:
     echo pub use ::tmarkdown_c;>> src\\lib.rs
     copy /Y ..\\patches\\tdesktop_rust\\Cargo.toml .
     copy /Y ..\\patches\\tdesktop_rust\\Cargo.lock .
+    cargo update -p serde --precise 1.0.228
+    cargo update --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml -p serde --precise 1.0.228
     cargo rustc --locked --lib --release ^
         --crate-type staticlib --crate-type cdylib ^
         %RUST_BUILD_STD% ^
@@ -2163,6 +2165,8 @@ mac:
     cd tdesktop_rust
     printf 'pub use ::tlottie;\\npub use ::wallet_engine;\\npub use ::tinyasr;\\npub use ::tinylid;\\npub use ::tmath_c;\\npub use ::tmarkdown_c;\\n' > src/lib.rs
     cp ../patches/tdesktop_rust/Cargo.toml ../patches/tdesktop_rust/Cargo.lock .
+    cargo update -p serde --precise 1.0.228
+    cargo update --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml -p serde --precise 1.0.228
     buildOneArch() {
         cargo rustc --locked --lib --release \\
             --crate-type staticlib --crate-type cdylib \\
