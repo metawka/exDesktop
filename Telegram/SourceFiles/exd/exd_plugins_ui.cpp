@@ -6728,8 +6728,9 @@ void OpenPortBox(
 				field->setPlaceholder(tr::lng_exd_port_placeholder());
 			}
 			const auto was = box->scrollTop();
-			const auto atBottom = (was + box->scrollHeight() + px(60)
-				>= feed->height());
+			const auto height = feed->height();
+			const auto atBottom = (was + box->scrollHeight() + px(2)
+				>= height);
 			auto changed = false;
 			for (auto i = 0; i != int(events.size()); ++i) {
 				if (i == int(state->slots.size())) {
@@ -6759,7 +6760,7 @@ void OpenPortBox(
 					labels);
 				slot.widget->resizeToWidth(feed->width());
 			}
-			if (changed && atBottom) {
+			if (changed && atBottom && feed->height() != height) {
 				scroll();
 			} else if (changed && box->scrollTop() != was) {
 				box->scrollToY(was);
