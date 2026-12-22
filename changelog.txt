@@ -1,3 +1,35 @@
+7.5.3.2 (23.12.26)
+Added:
+- Custom sign-in screen and a new authorization window on first launch
+- Updated folders panel
+- Material Design improvements for proxies, stories, giveaways, language selection, storage management, emoji sets, fonts and other parts of the interface
+- Plugins: access to client interface hooks
+- Plugins: a large number of new hook methods in the client
+- Plugins: hook permissions limited by category
+- Plugins: ready-made standard MD3 elements available by default
+- Built-in warnings about a plugin that slows down the interface (beta)
+
+Improved:
+- exDesktop windows in 16:9 format
+- Mini player
+- Character counter design
+- Channel Feed removed: the News tab opens as a channel feed for users without Premium
+- Material interface blocks
+- Completely redesigned AI porting of plugins
+- Major optimization of how plugins work with the interface, client launch, and reading and writing data
+- Completed the move to new WebRTC and call libraries with AV1
+
+Fixed:
+- Empty HTML windows of some plugins
+- Clickable usernames in plugin information
+- Crashes when opening a chat in a window from search
+- Crashes with download acceleration
+- Crashes when forwarding messages with plugins
+- Crashes in ghost mode with emoji
+- Freeze after closing the player
+- Narrowed message field in bots with a keyboard
+- Sensitive information protection notice shown when its setting is off
+
 7.5.3.1 (19.12.26)
 Added:
 - Updated to Telegram Desktop 7.5.3: News section and crash fixes
