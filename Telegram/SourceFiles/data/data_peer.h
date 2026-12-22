@@ -442,6 +442,7 @@ public:
 	}
 	void loadUserpic();
 	[[nodiscard]] bool hasUserpic() const;
+	[[nodiscard]] bool userpicLoading() const;
 	[[nodiscard]] Ui::PeerUserpicView activeUserpicView();
 	[[nodiscard]] Ui::PeerUserpicView createUserpicView();
 	[[nodiscard]] bool useEmptyUserpic(Ui::PeerUserpicView &view) const;

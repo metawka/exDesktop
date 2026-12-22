@@ -1,4 +1,5 @@
 #include "exd/exd_home.h"
+#include "exd/exd_plugins.h"
 #include "exd/exd_grouped_row.h"
 #include <QtGui/QWheelEvent>
 
@@ -72,6 +73,7 @@ struct HomeScreen::Area {
 	Fn<void()> callback;
 	int radius = 0;
 	bool card = true;
+	QString pill;
 };
 
 struct HomeScreen::Waiting {
@@ -106,6 +108,7 @@ HomeScreen::HomeScreen(
 			refresh();
 		}, lifetime());
 	const auto timer = _timerLifetime.make_state<base::Timer>([=] {
+		refreshPills();
 		update();
 	});
 	timer->callEach(kClockRefresh);
@@ -137,7 +140,35 @@ void HomeScreen::resetPrivacy() {
 
 void HomeScreen::refresh() {
 	collect();
+	refreshPills();
 	update();
+}
+
+void HomeScreen::refreshPills() {
+	auto pills = std::vector<Pill>();
+	if (isVisible()) {
+		const auto result = Plugins::RunSite(u"home_pills"_q);
+		for (const auto &value : result.value(u"value"_q).toArray()) {
+			const auto pill = value.toObject();
+			pills.push_back({
+				pill.value(u"id"_q).toString(),
+				pill.value(u"text"_q).toString(),
+			});
+		}
+	}
+	_pills = std::move(pills);
+	update();
+}
+
+void HomeScreen::contextMenuEvent(QContextMenuEvent *e) {
+	const auto index = areaAt(e->pos());
+	if (index >= 0 && !_areas[index].pill.isEmpty()) {
+		Plugins::Call(u"pill_click"_q, QJsonObject{
+			{ u"id"_q, _areas[index].pill },
+			{ u"long"_q, true },
+		});
+		refreshPills();
+	}
 }
 
 void HomeScreen::collect() {
@@ -235,7 +266,11 @@ void HomeScreen::paintEvent(QPaintEvent *e) {
 		p.drawText(
 			left,
 			top + st::exdHomeDateFont->ascent,
-			st::exdHomeDateFont->elided(QLocale().toString(now.date(), u"dddd, d MMMM"_q), width));
+			st::exdHomeDateFont->elided(
+				langDayOfWeekFull(now.date())
+					+ u", "_q
+					+ langDayOfMonthFull(now.date()),
+				width));
 		top += st::exdHomeDateFont->height + st::exdHomeSkip;
 	}
 
@@ -263,6 +298,39 @@ void HomeScreen::paintEvent(QPaintEvent *e) {
 
 	const auto gap = st::exdHomeGap;
 	const auto join = grouped ? Md3::RowGap() : gap;
+	if (!_pills.empty()) {
+		auto x = left;
+		const auto chip = st::exdHomeChipHeight;
+		for (const auto &pill : _pills) {
+			const auto text = st::semiboldFont->elided(
+				pill.text,
+				width - 2 * st::exdHomeChipPadding);
+			const auto chipWidth = st::semiboldFont->width(text)
+				+ 2 * st::exdHomeChipPadding;
+			if (x > left && x + chipWidth > left + width) {
+				x = left;
+				top += chip + gap;
+			}
+			const auto rect = QRect(x, top, chipWidth, chip);
+			p.setPen(Qt::NoPen);
+			p.setBrush((int(_areas.size()) == _over)
+				? Mix(TonalBg(), st::windowBgActive->c, 0.15)
+				: TonalBg());
+			p.drawRoundedRect(rect, chip / 2., chip / 2.);
+			p.setPen(st::windowActiveTextFg);
+			p.setFont(st::semiboldFont);
+			p.drawText(rect, text, style::al_center);
+			const auto id = pill.id;
+			_areas.push_back({ rect, [=] {
+				Plugins::Call(u"pill_click"_q, QJsonObject{
+					{ u"id"_q, id },
+				});
+				refreshPills();
+			}, chip / 2, false, id });
+			x += chipWidth + gap;
+		}
+		top += chip + st::exdHomeSkip;
+	}
 	if (summary) {
 		struct Tile {
 			const style::icon *icon = nullptr;
@@ -516,10 +584,10 @@ void HomeScreen::paintEvent(QPaintEvent *e) {
 			[=] { ::Calls::ShowCallsBox(controller); },
 		});
 		recommendations.push_back({
-			&st::exdMenuIconFeed,
-			tr::lng_exd_feed(tr::now),
+			&st::menuIconNews,
+			tr::lng_menu_news(tr::now),
 			tr::lng_exd_home_feed_tip(tr::now),
-			[=] { ShowChannelFeed(controller); },
+			[=] { controller->openNews(); },
 		});
 		recommendations.push_back({
 			&st::menuIconInfo,

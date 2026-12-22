@@ -100,7 +100,7 @@ def get_setting(plugin_id, key, default=None):
 def set_setting(plugin_id, key, value, reload_settings=False):
     with _lock:
         _cached(plugin_id)[key] = value
-        _save_settings_to_file()
+        _save_settings_to_file(plugin_id)
     if reload_settings and _notifier is not None:
         try:
             _notifier(plugin_id)
@@ -117,7 +117,7 @@ def remove_setting(plugin_id, key):
     with _lock:
         if plugin_id in _settings_cache:
             _settings_cache[plugin_id].pop(key, None)
-            _save_settings_to_file()
+            _save_settings_to_file(plugin_id)
 
 
 def invalidate(plugin_id=None):
@@ -128,13 +128,15 @@ def invalidate(plugin_id=None):
             _settings_cache.pop(plugin_id, None)
 
 
-def _save_settings_to_file():
+def _save_settings_to_file(only=None):
     with _lock:
         try:
             _os.makedirs(_settings_dir, exist_ok=True)
         except Exception:
             return
         for plugin_id, values in list(_settings_cache.items()):
+            if only is not None and plugin_id != only:
+                continue
             try:
                 with open(_path(plugin_id), "w", encoding="utf-8") as handle:
                     _json.dump(values, handle, ensure_ascii=False)
@@ -170,4 +172,4 @@ def get_all_settings(plugin_id):
 def set_all_settings(plugin_id, settings):
     with _lock:
         _settings_cache[plugin_id] = dict(settings or {})
-        _save_settings_to_file()
+        _save_settings_to_file(plugin_id)

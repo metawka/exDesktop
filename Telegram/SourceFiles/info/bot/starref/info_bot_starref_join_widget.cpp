@@ -378,7 +378,7 @@ void ListController::loadMoreRows() {
 		}).send();
 	} else {
 		if (_type == JoinType::Existing) {
-			setDescriptionText(tr::lng_contacts_loading(tr::now));
+			setLoadingDescription();
 		}
 		using Flag = MTPpayments_GetSuggestedStarRefBots::Flag;
 		_requestId = session().api().request(

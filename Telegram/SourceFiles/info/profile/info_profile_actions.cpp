@@ -3158,7 +3158,9 @@ void DetailsFiller::buildBlocks() {
 				}
 			}
 			if (!_topic && !_sublist) {
-				_blocks.addSeparator();
+				if (!style::Md3Grouped()) {
+					_blocks.addSeparator();
+				}
 				_blocks.add(makeInviteToBot(user));
 			}
 		}
@@ -3174,9 +3176,6 @@ void DetailsFiller::buildBlocks() {
 	} else if (const auto channel = _peer->asChannel()) {
 		addBotVerify();
 		if (!channel->isMegagroup()) {
-			if (style::Md3Grouped()) {
-				_blocks.addSeparator();
-			}
 			_blocks.add(makeViewChannel(channel));
 		}
 		if (const auto forum = channel->forum()) {

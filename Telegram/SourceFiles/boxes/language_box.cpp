@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/language_box.h"
+#include "exd/exd_grouped_row.h"
 
 #include "base/platform/base_platform_info.h"
 #include "boxes/abstract_box.h"
@@ -982,6 +983,8 @@ void Rows::paintEvent(QPaintEvent *e) {
 	const auto selectedIndex = (_menuShownIndex >= 0)
 		? _menuShownIndex
 		: indexFromSelection(!v::is_null(_pressed) ? _pressed : _selected);
+	const auto grouped = style::Md3Grouped();
+	const auto inset = grouped ? style::ConvertScale(10) : 0;
 	for (auto i = 0, till = count(); i != till; ++i) {
 		const auto &row = rowByIndex(i);
 		if (row.top + row.height <= clip.y()) {
@@ -994,12 +997,35 @@ void Rows::paintEvent(QPaintEvent *e) {
 		const auto guard = gsl::finally([&] { p.translate(0, -row.top); });
 
 		const auto selected = (selectedIndex == i);
-		if (selected && !row.removed) {
+		const auto shape = grouped
+			? Exd::Md3::RowShape(
+				QRect(0, 0, width(), row.height).adjusted(
+					inset,
+					i ? Exd::Md3::RowGap() : 0,
+					-inset,
+					0),
+				i == 0,
+				i + 1 == till)
+			: QPainterPath();
+		if (grouped) {
+			auto hq = PainterHighQualityEnabler(p);
+			p.fillPath(shape, Ui::Md3PlaqueBg(st::boxBg->c));
+			if (selected && !row.removed) {
+				p.fillPath(shape, st::windowBgOver);
+			}
+		} else if (selected && !row.removed) {
 			p.fillRect(0, 0, width(), row.height, st::windowBgOver);
 		}
 
 		if (row.ripple) {
+			if (grouped) {
+				p.save();
+				p.setClipPath(shape, Qt::IntersectClip);
+			}
 			row.ripple->paint(p, 0, 0, width());
+			if (grouped) {
+				p.restore();
+			}
 			if (row.ripple->empty()) {
 				row.ripple.reset();
 			}

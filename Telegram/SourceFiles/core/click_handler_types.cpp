@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/click_handler_types.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_feed_events.h"
 #include "apiwrap.h"
@@ -295,6 +296,14 @@ void SearchByHashtag(ClickContext context, const QString &tag) {
 	}
 	const auto controller = my.sessionWindow.get();
 	if (!controller) {
+		return;
+	}
+	if (Exd::Plugins::SiteCancelled(u"hashtag"_q, {
+		{ u"tag"_q, tag },
+		{ u"dialog_id"_q, my.peer
+			? double(Exd::Plugins::DialogId(my.peer))
+			: 0. },
+	})) {
 		return;
 	}
 	if (controller->openedFolder().current()) {

@@ -6,6 +6,10 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/peer_list_box.h"
+#include "exd/exd_plugins.h"
+#include "exd/exd_widgets.h"
+#include "exd/exd_loading_glare.h"
+#include "exd/exd_grouped_row.h"
 #include "ui/widgets/buttons.h"
 
 #include "base/qt/qt_key_modifiers.h"
@@ -493,6 +497,30 @@ void PeerListController::peerListSearchRefreshRows() {
 	delegate()->peerListRefreshRows();
 }
 
+namespace {
+
+class PendingPeerRows final : public Ui::FlatLabel {
+public:
+	using Ui::FlatLabel::FlatLabel;
+
+private:
+	int resizeGetHeight(int newWidth) override {
+		return style::ConvertScale(124);
+	}
+
+	void paintEvent(QPaintEvent *event) override {
+		auto p = QPainter(this);
+		Exd::PaintLoadingRows(p, rect());
+	}
+};
+
+} // namespace
+
+void PeerListController::setLoadingDescription() {
+	setDescription(object_ptr<PendingPeerRows>(
+		nullptr, tr::lng_contacts_loading(tr::now), computeListSt().about));
+}
+
 void PeerListController::setDescriptionText(const QString &text) {
 	if (text.isEmpty()) {
 		setDescription(nullptr);
@@ -769,7 +797,13 @@ void PeerListRow::refreshName(const style::PeerListItem &st) {
 		: _isVerifyCodesChat
 		? tr::lng_verification_codes(tr::now)
 		: generateName();
-	_name.setText(st.nameStyle, text, Ui::NameTextOptions());
+	const auto shown = (!special()
+		&& Exd::Plugins::HasUiHook(u"peer_row"_q))
+		? Exd::Plugins::SiteValue(u"peer_row"_q, text, {
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(peer())) },
+		}).toString()
+		: text;
+	_name.setText(st.nameStyle, shown, Ui::NameTextOptions());
 }
 
 int PeerListRow::elementsCount() const {
@@ -840,7 +874,11 @@ QString PeerListRow::generateShortName() {
 		? tr::lng_replies_messages(tr::now)
 		: _isVerifyCodesChat
 		? tr::lng_verification_codes(tr::now)
-		: peer()->userpicPaintingPeer()->shortName();
+		: Exd::Plugins::SiteValue(
+			u"short_name"_q,
+			peer()->userpicPaintingPeer()->shortName(),
+			{ { u"dialog_id"_q, double(
+				Exd::Plugins::DialogId(peer())) } }).toString();
 }
 
 Ui::PeerUserpicView &PeerListRow::ensureUserpicView() {
@@ -1665,7 +1703,7 @@ void PeerListContent::setSearchMode(PeerListSearchMode mode) {
 		if (_controller->hasComplexSearch()) {
 			if (_mode == Mode::Custom) {
 				if (!_searchLoading) {
-					setSearchLoading(object_ptr<Ui::FlatLabel>(
+					setSearchLoading(object_ptr<PendingPeerRows>(
 						this,
 						tr::lng_contacts_loading(tr::now),
 						st::membersAbout));
@@ -2154,6 +2192,15 @@ crl::time PeerListContent::paintRow(
 	}
 
 	const auto activeElement = (active.index == index) ? active.element : 0;
+	if (Exd::Widgets::RowsActive("peer") && !row->special()) {
+		Exd::Widgets::PaintPeerRow(
+			"peer",
+			Exd::Plugins::DialogId(row->peer()),
+			p,
+			QRect(0, 0, width(), _rowHeight),
+			[&] { paintRowContent(p, now, index, selected, activeElement); });
+		return refreshStatusIn;
+	}
 	if (_rowsScrollCache.scrolling()
 		&& !selected
 		&& !activeElement
@@ -2162,7 +2209,10 @@ crl::time PeerListContent::paintRow(
 		&& row->opacity() == 1.
 		&& st.button.textBg->c.alpha() == 255
 		&& !(style::Md3Grouped()
-			&& property("exdGroupedList").toBool())) {
+			&& (property("exdGroupedList").toBool()
+				|| sectionsShown()
+				|| index.value == 0
+				|| index.value + 1 == shownRowsCount()))) {
 		const auto ratio = style::DevicePixelRatio();
 		_rowsScrollCache.paintRow(
 			p,
@@ -2244,39 +2294,46 @@ void PeerListContent::paintRowContent(
 		0,
 		std::max(outerWidth - 2 * exdInset, 0),
 		_rowHeight);
-	if (exdCard) {
+	const auto grouped = style::Md3Grouped() && !exdDialogsCard
+		&& (exdCard || property("exdGroupedList").toBool()
+			|| st.button.textBg->c.alpha() == 255);
+	auto clip = exdDialogsShape;
+	if (grouped) {
+		const auto i = index.value;
+		const auto separate = [&](int a, int b) {
+			return sectionsShown()
+				&& _sections->contentTop(b) - _sections->contentTop(a) > _rowHeight;
+		};
+		const auto first = (i == 0) || separate(i - 1, i);
+		const auto last = (i + 1 >= shownRowsCount()) || separate(i, i + 1);
+		const auto embedded = property("exdGroupedList").toBool();
+		const auto bounds = QRect(0, 0, outerWidth, _rowHeight);
+		const auto area = (embedded ? bounds : exdRow).adjusted(
+			0, first ? 0 : Exd::Md3::RowGap(), 0, 0);
+		if (!embedded && !exdCard) {
+			p.fillRect(bounds, st.button.textBg);
+		}
+		clip = Exd::Md3::RowShape(area, first, last);
+		auto hq = PainterHighQualityEnabler(p);
+		if (!embedded && !exdCard) {
+			p.fillPath(clip, Ui::Md3PlaqueBg(st.button.textBg->c));
+		}
+		if (selected) {
+			p.fillPath(clip, st.button.textBgOver);
+		}
+	} else if (exdCard) {
+		const auto radius = style::ConvertScale(12);
+		clip.addRoundedRect(QRectF(exdRow), radius, radius);
 		if (selected) {
 			auto hq = PainterHighQualityEnabler(p);
-			const auto radius = style::ConvertScale(12);
-			p.setPen(Qt::NoPen);
-			p.setBrush(st.button.textBgOver);
-			p.drawRoundedRect(exdRow, radius, radius);
+			p.fillPath(clip, st.button.textBgOver);
 		}
-	} else if (exdDialogsCard) {
-	} else if (!(style::Md3Grouped()
-			&& property("exdGroupedList").toBool())) {
+	} else if (!exdDialogsCard) {
 		p.fillRect(0, 0, outerWidth, _rowHeight, bg);
-	} else if (selected) {
-		auto hq = PainterHighQualityEnabler(p);
-		const auto radius = style::ConvertScale(12);
-		p.setPen(Qt::NoPen);
-		p.setBrush(st.button.textBgOver);
-		p.drawRoundedRect(
-			QRect(0, 0, outerWidth, _rowHeight),
-			radius,
-			radius);
 	}
-	if (exdDialogsCard) {
+	if (!clip.isEmpty()) {
 		p.save();
-		p.setClipPath(exdDialogsShape, Qt::IntersectClip);
-		row->paintRipple(p, st, 0, 0, outerWidth);
-		p.restore();
-	} else if (exdCard) {
-		auto path = QPainterPath();
-		const auto radius = style::ConvertScale(12);
-		path.addRoundedRect(QRectF(exdRow), radius, radius);
-		p.save();
-		p.setClipPath(path, Qt::IntersectClip);
+		p.setClipPath(clip, Qt::IntersectClip);
 		row->paintRipple(p, st, 0, 0, outerWidth);
 		p.restore();
 	} else {

@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/wrap/fade_wrap.h"
 #include "ui/style/style_core.h"
 #include "ui/painter.h"
+#include "exd/exd_grouped_row.h"
 #include "base/event_filter.h"
 #include <QtGui/QPainterPath>
 #include "ui/ui_utility.h"
@@ -97,6 +98,61 @@ void ExdSetupFieldCard(not_null<QWidget*> field) {
 		}
 	}, back->lifetime());
 }
+
+void ExdSetupRowCard(
+		not_null<QWidget*> parent,
+		std::vector<not_null<QWidget*>> fields) {
+	const auto back = Ui::CreateChild<Ui::RpWidget>(parent.get());
+	back->setAttribute(Qt::WA_TransparentForMouseEvents);
+	const auto list = back->lifetime().make_state<
+		std::vector<not_null<QWidget*>>>(std::move(fields));
+	const auto sync = [=] {
+		auto area = QRect();
+		for (const auto field : *list) {
+			area = area.united(field->geometry());
+		}
+		area.setWidth(st::introNextButton.width);
+		back->setGeometry(area);
+		back->setVisible(!list->front()->isHidden());
+		back->lower();
+	};
+	sync();
+	for (const auto field : *list) {
+		base::install_event_filter(back, field, [=](not_null<QEvent*> e) {
+			const auto type = e->type();
+			if (type == QEvent::Move
+				|| type == QEvent::Resize
+				|| type == QEvent::Show
+				|| type == QEvent::Hide) {
+				sync();
+			} else if (type == QEvent::FocusIn || type == QEvent::FocusOut) {
+				back->update();
+			}
+			return base::EventFilterResult::Continue;
+		});
+	}
+	back->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(back);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto rect = QRectF(back->rect());
+		p.fillPath(
+			Exd::Md3::RowShape(rect, false, true),
+			anim::color(st::windowBg, st::windowFg, 0.055));
+		if (ranges::any_of(*list, [](not_null<QWidget*> field) {
+				return field->hasFocus();
+			})) {
+			const auto line = style::ConvertScaleExact(2.);
+			const auto half = line / 2.;
+			p.strokePath(
+				Exd::Md3::RowShape(
+					rect.marginsRemoved({ half, half, half, half }),
+					false,
+					true),
+				QPen(st::windowActiveTextFg, line));
+		}
+	}, back->lifetime());
+}
+
 namespace {
 
 void PrepareSupportMode(not_null<Main::Session*> session) {
@@ -125,7 +181,7 @@ Step::Step(
 , _account(account)
 , _data(data)
 , _hasCover(hasCover)
-, _title(this, _hasCover ? st::introCoverTitle : st::introTitle)
+, _title(this, _hasCover ? st::introCoverTitle : st::exdIntroTitle)
 , _description(
 	this,
 	object_ptr<Ui::FlatLabel>(
@@ -339,16 +395,16 @@ void Step::updateLabelsPosition() {
 		_title->moveToLeft((width() - _title->width()) / 2, contentTop() + st::introCoverTitleTop);
 		_description->moveToLeft((width() - _description->width()) / 2, contentTop() + st::introCoverDescriptionTop);
 	} else {
-		_title->moveToLeft(contentLeft() + st::buttonRadius, contentTop() + st::introTitleTop);
+		_title->moveToLeft(contentLeft(), contentTop() + st::introTitleTop);
 		_description->resizeToWidth(st::introDescription.minWidth);
-		_description->moveToLeft(contentLeft() + st::buttonRadius, contentTop() + st::introDescriptionTop);
+		_description->moveToLeft(contentLeft(), contentTop() + st::introDescriptionTop);
 	}
 	if (_error) {
 		if (_errorCentered) {
 			_error->entity()->resizeToWidth(width());
 		}
 		Ui::SendPendingMoveResizeEvents(_error->entity());
-		auto errorLeft = _errorCentered ? 0 : (contentLeft() + st::buttonRadius);
+		auto errorLeft = _errorCentered ? 0 : contentLeft();
 		_error->moveToLeft(errorLeft, errorTop());
 	}
 }
@@ -375,7 +431,7 @@ void Step::showFinished() {
 
 bool Step::paintAnimated(QPainter &p, QRect clip) {
 	if (_slideAnimation) {
-		_slideAnimation->paintFrame(p, (width() - st::introStepWidth) / 2, contentTop(), width());
+		_slideAnimation->paintFrame(p, (width() - st::introStepWidth) / 2, 0, width());
 		if (!_slideAnimation->animating()) {
 			showFinished();
 			return false;
@@ -545,9 +601,17 @@ int Step::contentLeft() const {
 	return (width() - st::introNextButton.width) / 2;
 }
 
+int Step::exdContentHeight() const {
+	return st::introNextTop + st::introNextButton.height;
+}
+
+int Step::exdNextTop() const {
+	return st::introNextTop;
+}
+
 int Step::contentTop() const {
-	auto result = (height() - st::introHeight) / 2;
-	accumulate_max(result, st::introStepTopMin);
+	auto result = (height() - exdContentHeight()) / 2;
+	accumulate_max(result, st::exdIntroTop);
 	if (_hasCover) {
 		const auto currentHeightFull = result + st::introNextTop + st::introContentTopAdd;
 		auto added = 1. - std::clamp(
@@ -630,10 +694,9 @@ QPixmap Step::prepareContentSnapshot() {
 
 QPixmap Step::prepareSlideAnimation() {
 	auto grabLeft = (width() - st::introStepWidth) / 2;
-	auto grabTop = contentTop();
 	return Ui::GrabWidget(
 		this,
-		QRect(grabLeft, grabTop, st::introStepWidth, st::introStepHeight));
+		QRect(grabLeft, 0, st::introStepWidth, height()));
 }
 
 void Step::showAnimated(Animate animate) {
@@ -644,7 +707,7 @@ void Step::showAnimated(Animate animate) {
 		auto slideLeft = (animate == Animate::Back);
 		_slideAnimation->start(
 			slideLeft,
-			[=] { update(0, contentTop(), width(), st::introStepHeight); },
+			[=] { update(); },
 			st::introSlideDuration);
 	} else {
 		_a_show.start([this] { update(); }, 0., 1., st::introCoverDuration);

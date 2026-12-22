@@ -4,3 +4,7 @@ mainMenuButton: SettingsButton(mainMenuButton) {
 	textBg: transparent;
 	padding: margins(61px, 13px, 20px, 11px);
 }
+windowFiltersWidth: 88px;
+windowFiltersMainMenu: SideBarButton(windowFiltersMainMenu) {
+	minHeight: 68px;
+}

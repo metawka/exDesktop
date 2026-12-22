@@ -1,4 +1,5 @@
 #include "exd/exd_feed.h"
+#include "exd/exd_loading_glare.h"
 
 #include "apiwrap.h"
 #include "data/data_changes.h"
@@ -347,6 +348,9 @@ public:
 		QWidget *parent,
 		not_null<Window::SessionController*> controller);
 
+	bool exdPlainBackground() const override {
+		return style::Md3Enabled();
+	}
 	bool hasTopBarShadow() const override {
 		return true;
 	}
@@ -553,6 +557,8 @@ private:
 	void exdCountUnread();
 	rpl::event_stream<> _refreshes;
 	bool _skipScrollEvent = false;
+	bool _fetching = true;
+	bool _emptyFeed = true;
 
 };
 
@@ -633,6 +639,8 @@ FeedWidget::FeedWidget(
 	const auto weak = base::make_weak(this);
 	Request(&controller->session(), FeedChannels(_owner), [=] {
 		if (weak) {
+			_fetching = false;
+			_inner->update();
 			refresh();
 		}
 	});
@@ -978,6 +986,7 @@ rpl::producer<Data::MessagesSlice> FeedWidget::listSource(
 	) | rpl::map([=] {
 		auto result = Data::MessagesSlice();
 		result.ids = Gather(_owner);
+		_emptyFeed = result.ids.empty();
 		result.fullCount = int(result.ids.size());
 		result.skippedBefore = 0;
 		result.skippedAfter = 0;
@@ -1001,6 +1010,9 @@ bool FeedWidget::listScrollTo(int top, bool syntetic) {
 void FeedWidget::listPaintEmpty(
 		QPainter &p,
 		const Ui::ChatPaintContext &context) {
+	if (_fetching && _emptyFeed) {
+		Exd::PaintLoadingMessages(p, _inner->rect(), true);
+	}
 }
 
 QPixmap FeedWidget::grabForShowAnimation(
@@ -1460,10 +1472,6 @@ void ShowFeedSettings(not_null<Window::SessionController*> controller) {
 		box->setTitle(tr::lng_exd_feed_settings());
 		box->setWidth(st::boxWideWidth);
 		const auto content = box->verticalLayout();
-		AddSettingsToggle(
-			content,
-			u"feed_in_menu"_q,
-			tr::lng_exd_feed_in_menu());
 		AddSettingsToggle(
 			content,
 			u"feed_wide_posts"_q,

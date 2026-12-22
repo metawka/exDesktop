@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "passport/ui/passport_form_row.h"
+#include "exd/exd_grouped_row.h"
 
 #include "ui/text/text_options.h"
 
@@ -87,7 +88,9 @@ int FormRow::countAvailableWidth() const {
 void FormRow::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
-	paintRipple(p, 0, 0);
+	if (!Exd::Md3::PaintRow(p, this, isOver(), [&] { paintRipple(p, 0, 0); })) {
+		paintRipple(p, 0, 0);
+	}
 
 	const auto left = st::passportRowPadding.left();
 	const auto availableWidth = countAvailableWidth();

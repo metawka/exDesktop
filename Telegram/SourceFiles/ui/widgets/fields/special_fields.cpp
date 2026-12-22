@@ -274,7 +274,7 @@ void PhonePartInput::updatePattern(QVector<int> &&pattern) {
 		_additionalPlaceholder.reserve(20);
 		for (const auto &part : _pattern) {
 			_additionalPlaceholder.append(' ');
-			_additionalPlaceholder.append(QString(part, QChar(0x2212)));
+			_additionalPlaceholder.append(QString(part, QChar('0')));
 		}
 	}
 	setPlaceholderHidden(!_additionalPlaceholder.isEmpty());

@@ -373,6 +373,9 @@ struct PeerListState;
 
 class PeerListDelegate {
 public:
+	[[nodiscard]] virtual Ui::RpWidget *peerListContentWidget() const {
+		return nullptr;
+	}
 	virtual void peerListSetTitle(rpl::producer<QString> title) = 0;
 	virtual void peerListSetAdditionalTitle(rpl::producer<QString> title) = 0;
 	virtual void peerListSetHideEmpty(bool hide) = 0;
@@ -671,6 +674,7 @@ protected:
 	}
 
 	void setDescriptionText(const QString &text);
+	void setLoadingDescription();
 	void setSearchNoResultsText(const QString &text);
 	void setDescription(object_ptr<Ui::FlatLabel> description) {
 		delegate()->peerListSetDescription(std::move(description));
@@ -1011,6 +1015,9 @@ private:
 
 class PeerListContentDelegate : public PeerListDelegate {
 public:
+	Ui::RpWidget *peerListContentWidget() const override {
+		return _content;
+	}
 	void setContent(PeerListContent *content) {
 		_content = content;
 	}

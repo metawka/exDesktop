@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_forum_topic.h"
 
 #include "exd/exd_hidden_topics.h"
+#include "exd/exd_plugins.h"
 #include "api/api_unread_things.h"
 #include "apiwrap.h"
 #include "base/unixtime.h"
@@ -761,7 +762,11 @@ void ForumTopic::exdSetHidden(bool hidden) {
 }
 
 bool ForumTopic::shouldBeInChatList() const {
-	if (_exdHidden) {
+	if (_exdHidden || !Exd::Plugins::SiteValue(u"topic_visible"_q, true, {
+		{ u"dialog_id"_q, double(Exd::Plugins::DialogId(channel())) },
+		{ u"topic_id"_q, double(rootId().bare) },
+		{ u"title"_q, title() },
+	}).toBool()) {
 		return false;
 	}
 	return isPinnedDialog(FilterId())

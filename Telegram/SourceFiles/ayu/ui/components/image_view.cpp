@@ -64,7 +64,7 @@ void ImageView::setImage(const QImage &image) {
 		return;
 	}
 
-	dispatchToMainThread(set, 100);
+	dispatchToMainThread(crl::guard(this, set), 100);
 }
 
 void ImageView::computeDiffImages(const QImage &prev, const QImage &curr) {

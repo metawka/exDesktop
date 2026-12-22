@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "main/main_app_config.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_authorizations.h"
 #include "apiwrap.h"
@@ -409,6 +410,22 @@ void AppConfig::refresh(bool force) {
 			_groupCallColorings = {};
 
 			DEBUG_LOG(("getAppConfig result handled."));
+			if (Exd::Plugins::HasUiHook(u"app_config"_q)) {
+				auto values = QJsonObject();
+				for (const auto &[key, value] : _data) {
+					value.match([&](const MTPDjsonBool &data) {
+						values.insert(key, mtpIsTrue(data.vvalue()));
+					}, [&](const MTPDjsonNumber &data) {
+						values.insert(key, data.vvalue().v);
+					}, [&](const MTPDjsonString &data) {
+						values.insert(key, qs(data.vvalue()));
+					}, [](const auto &) {
+					});
+				}
+				Exd::Plugins::NotifySite(u"app_config"_q, {
+					{ u"config"_q, values },
+				});
+			}
 			_refreshed.fire({});
 		}, [&](const MTPDhelp_appConfigNotModified &) {
 			_notModified.fire({});

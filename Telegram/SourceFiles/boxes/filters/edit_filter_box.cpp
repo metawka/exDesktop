@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/filters/edit_filter_box.h"
+#include "exd/exd_plugins.h"
 
 #include "apiwrap.h"
 #include "base/event_filter.h"
@@ -140,6 +141,13 @@ void EditExceptions(
 		Fn<void()> refresh) {
 	const auto include = (options & Flag::Contacts) != Flags(0);
 	const auto rules = data->current();
+	if (Exd::Plugins::SiteCancelled(u"filter_pick"_q, {
+		{ u"filter_id"_q, rules.id() },
+		{ u"title"_q, rules.titleText().text },
+		{ u"include"_q, include },
+	})) {
+		return;
+	}
 	const auto session = &window->session();
 	const auto limit = Data::PremiumLimits(
 		session
@@ -159,6 +167,9 @@ void EditExceptions(
 		showLimitReached);
 	const auto rawController = controller.get();
 	auto initBox = [=](not_null<PeerListBox*> box) {
+		box->boxClosing() | rpl::on_next([] {
+			Exd::Plugins::NotifySite(u"filter_picked"_q);
+		}, box->lifetime());
 		box->setCloseByOutsideClick(false);
 		box->addButton(tr::lng_settings_save(), crl::guard(context, [=] {
 			const auto peers = box->collectSelectedRows();
@@ -1204,6 +1215,26 @@ void EditExistingFilter(
 	const auto doneCallback = [=](const Data::ChatFilter &result) {
 		Expects(id == result.id());
 
+		if (Exd::Plugins::HasUiHook(u"filter_save"_q)) {
+			const auto ids = [](const auto &list) {
+				auto result = QJsonArray();
+				for (const auto &history : list) {
+					result.push_back(
+						double(Exd::Plugins::DialogId(history->peer)));
+				}
+				return result;
+			};
+			if (Exd::Plugins::SiteCancelled(u"filter_save"_q, {
+				{ u"filter_id"_q, id },
+				{ u"title"_q, result.titleText().text },
+				{ u"flags"_q, int(result.flags().value()) },
+				{ u"color"_q, int(result.colorIndex().value_or(-1)) },
+				{ u"always"_q, ids(result.always()) },
+				{ u"never"_q, ids(result.never()) },
+			})) {
+				return;
+			}
+		}
 		const auto tl = result.tl();
 		session->data().chatsFilters().apply(MTP_updateDialogFilter(
 			MTP_flags(MTPDupdateDialogFilter::Flag::f_filter),
@@ -1221,6 +1252,10 @@ void EditExistingFilter(
 		doneCallback(data);
 		next(data);
 	};
+	Exd::Plugins::NotifySite(u"filter_open"_q, {
+		{ u"filter_id"_q, id },
+		{ u"title"_q, i->titleText().text },
+	});
 	window->window().show(Box(
 		EditFilterBox,
 		window,

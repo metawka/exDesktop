@@ -363,7 +363,28 @@ void NewsSection::TopBar::resizeEvent(QResizeEvent *e) {
 
 void NewsSection::TopBar::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
-	p.fillRect(e->rect(), st::topBarBg);
+	const auto md3 = style::Md3Enabled();
+	if (md3) {
+		p.fillRect(e->rect(), st::windowBg);
+		const auto plaque = QRectF(rect().marginsRemoved(
+			st::exdTopBarPlaqueMargins));
+		const auto radius = float64(st::exdTopBarPlaqueRadius);
+		auto hq = PainterHighQualityEnabler(p);
+		if (style::Md3Floating()) {
+			Ui::PaintMd3StackPlaque(
+				p,
+				this,
+				plaque,
+				radius,
+				st::topBarBg->c);
+		} else {
+			auto path = QPainterPath();
+			path.addRoundedRect(plaque, radius, radius);
+			p.fillPath(path, st::topBarBg);
+		}
+	} else {
+		p.fillRect(e->rect(), st::topBarBg);
+	}
 
 	const auto shift = searchTop() + height();
 	if (shift >= height()) {
@@ -377,7 +398,7 @@ void NewsSection::TopBar::paintEvent(QPaintEvent *e) {
 	const auto available = std::max(
 		width() - left - rightTaken - st::topBarNameRightPadding,
 		0);
-	const auto &font = st::historySavedFont;
+	const auto &font = md3 ? st::semiboldFont : st::historySavedFont;
 	const auto text = (font->width(_title) > available)
 		? font->elided(_title, available)
 		: _title;
@@ -394,6 +415,8 @@ void NewsSection::TopBar::paintEvent(QPaintEvent *e) {
 int NewsSection::TopBar::titleLeft() const {
 	return _back->isHidden()
 		? st::topBarArrowPadding.right()
+		: style::Md3Enabled()
+		? (_back->width() + st::exdTopBarPlaqueMargins.left())
 		: (_back->width() + st::normalFont->spacew);
 }
 
@@ -408,10 +431,12 @@ void NewsSection::TopBar::updateControlsGeometry() {
 		_searchCancel.destroy();
 	}
 	const auto top = searchTop();
-	_back->moveToLeft(0, 0);
-	_menuToggle->moveToRight(0, top + height());
+	const auto md3 = style::Md3Enabled();
+	const auto inset = md3 ? st::exdTopBarPlaqueMargins.right() : 0;
+	_back->moveToLeft(md3 ? st::exdTopBarPlaqueMargins.left() : 0, 0);
+	_menuToggle->moveToRight(inset, top + height());
 	_expand->moveToRight(
-		_menuToggle->width() + st::topBarSkip,
+		inset + _menuToggle->width() + st::topBarSkip,
 		top + height());
 	if (!_searchField) {
 		return;
@@ -868,7 +893,9 @@ void NewsSection::paintEvent(QPaintEvent *e) {
 		return;
 	}
 	auto p = QPainter(this);
-	p.fillRect(e->rect(), st::dialogsBg);
+	p.fillRect(
+		e->rect(),
+		style::Md3Enabled() ? st::windowBg : st::dialogsBg);
 }
 
 void NewsSection::keyPressEvent(QKeyEvent *e) {

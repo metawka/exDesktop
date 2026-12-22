@@ -1,10 +1,12 @@
 #include "exd/exd_port_bar.h"
 
 #include "ui/widgets/buttons.h"
+#include "ui/widgets/popup_menu.h"
 #include "ui/text/text_utilities.h"
 #include "ui/painter.h"
 #include "lang/lang_keys.h"
 #include "styles/style_dialogs.h"
+#include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
 
 namespace Exd {
@@ -25,6 +27,21 @@ PortBar::PortBar(
 	) | rpl::on_next([=](QRect clip) {
 		auto p = Painter(_button.entity());
 		paint(p, clip);
+	}, lifetime());
+
+	_button.entity()->setAcceptBoth(true);
+	_button.entity()->clicks(
+	) | rpl::filter([](Qt::MouseButton button) {
+		return (button == Qt::RightButton);
+	}) | rpl::on_next([=] {
+		_menu = base::make_unique_q<Ui::PopupMenu>(
+			_button.entity(),
+			st::popupMenuWithIcons);
+		_menu->addAction(
+			tr::lng_exd_port_bar_hide(tr::now),
+			[] { Exd::Plugins::HidePortTask(); },
+			&st::menuIconUserHide);
+		_menu->popup(QCursor::pos());
 	}, lifetime());
 
 	std::move(
@@ -77,7 +94,10 @@ void PortBar::setGeometry(int left, int top, int width, int height) {
 }
 
 rpl::producer<> PortBar::clicks() const {
-	return _button.entity()->clicks() | rpl::to_empty;
+	return _button.entity()->clicks() | rpl::filter([](
+			Qt::MouseButton button) {
+		return (button == Qt::LeftButton);
+	}) | rpl::to_empty;
 }
 
 rpl::lifetime &PortBar::lifetime() {
@@ -136,7 +156,7 @@ void PortBar::paint(QPainter &p, QRect clip) {
 				: st::windowBgActive);
 			p.drawEllipse(ellipse);
 		}
-		const auto &icon = st::exdInstallTranslate;
+		const auto &icon = st::exdMenuIconAi;
 		icon.paint(
 			p,
 			full.x() + (full.width() - icon.width()) / 2,

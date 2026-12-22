@@ -301,27 +301,7 @@ void RefreshOwnFromSite(
 }
 
 void RefreshOwn(QNetworkAccessManager *manager, bool fresh = false) {
-	auto request = QNetworkRequest(QUrl(u"https://exdesktop.xyz/api/badges/"_q));
-	request.setRawHeader("User-Agent", "exDesktop");
-	request.setAttribute(
-		QNetworkRequest::CacheLoadControlAttribute,
-		QNetworkRequest::AlwaysNetwork);
-	request.setTransferTimeout(10000);
-	const auto reply = manager->get(request);
-	QObject::connect(reply, &QNetworkReply::finished, [=] {
-		reply->deleteLater();
-		const auto bytes = (reply->error() == QNetworkReply::NoError)
-			? reply->readAll()
-			: QByteArray();
-		if (!bytes.isEmpty() && ApplyOwn(bytes)) {
-			auto file = QFile(OwnCachePath());
-			if (file.open(QIODevice::WriteOnly)) {
-				file.write(bytes);
-			}
-			return;
-		}
-		RefreshOwnFromRepo(manager, fresh);
-	});
+	RefreshOwnFromRepo(manager, fresh, nullptr, true);
 }
 
 [[nodiscard]] uint64 BareId(not_null<PeerData*> peer) {

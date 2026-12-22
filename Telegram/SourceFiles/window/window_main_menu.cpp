@@ -829,46 +829,6 @@ void MainMenu::setupMenu() {
 			controller->showPeerHistory(controller->session().user());
 		});
 		tag("saved");
-		if (Exd::Bool(u"feed_in_menu"_q)) {
-			const auto feed = addAction(
-				tr::lng_exd_feed(),
-				{ &st::exdMenuIconFeed });
-			feed->setClickedCallback([=] {
-				Exd::ShowChannelFeed(controller);
-			});
-			tag("feed");
-			if (const auto unread = Exd::FeedUnreadCount(
-					&controller->session())) {
-				const auto text = QString::number(unread);
-				const auto &font = st::dialogsUnreadFont;
-				const auto height = st::dialogsUnreadHeight;
-				const auto width = std::max(
-					height,
-					font->width(text) + 2 * st::dialogsUnreadPadding);
-				const auto badge = Ui::CreateChild<Ui::RpWidget>(feed.get());
-				badge->resize(width, height);
-				badge->setAttribute(Qt::WA_TransparentForMouseEvents);
-				badge->paintRequest() | rpl::on_next([=] {
-					auto p = QPainter(badge);
-					auto hq = PainterHighQualityEnabler(p);
-					p.setPen(Qt::NoPen);
-					p.setBrush(st::dialogsUnreadBgMuted);
-					p.drawRoundedRect(
-						badge->rect(),
-						height / 2.,
-						height / 2.);
-					p.setPen(st::dialogsUnreadFg);
-					p.setFont(font);
-					p.drawText(badge->rect(), Qt::AlignCenter, text);
-				}, badge->lifetime());
-				feed->sizeValue() | rpl::on_next([=](QSize size) {
-					badge->moveToRight(
-						st::mainMenuButton.padding.right(),
-						(size.height() - height) / 2,
-						size.width());
-				}, badge->lifetime());
-			}
-		}
 		addAction(
 			tr::lng_exd_plugins(),
 			{ &st::exdIconPlugins }
@@ -895,7 +855,7 @@ void MainMenu::setupMenu() {
 			controller->window().hideSettingsAndLayer();
 			if (!(modifiers & Qt::ControlModifier)) {
 				controller->openNews();
-			} else if (Api::NewsAvailable(session)) {
+			} else if (Api::ExdNewsAccess(session)) {
 				controller->showInNewWindow(Window::SeparateId(
 					Window::SeparateType::News,
 					session));
@@ -905,7 +865,7 @@ void MainMenu::setupMenu() {
 		const auto news = addBadgedAction(
 			tr::lng_menu_news(),
 			{ &st::menuIconNews },
-			Api::NewsAvailableValue(session),
+			rpl::single(true),
 			QDate(2026, 12, 3));
 		news->setClickedCallback([=] {
 			showNews(news->clickModifiers());
@@ -920,6 +880,38 @@ void MainMenu::setupMenu() {
 				},
 				&st::menuIconNewWindow);
 		});
+		if (const auto unread = Api::ExdNewsAccess(session)
+			? 0
+			: Exd::FeedUnreadCount(session)) {
+			const auto text = QString::number(unread);
+			const auto &font = st::dialogsUnreadFont;
+			const auto height = st::dialogsUnreadHeight;
+			const auto width = std::max(
+				height,
+				font->width(text) + 2 * st::dialogsUnreadPadding);
+			const auto badge = Ui::CreateChild<Ui::RpWidget>(news);
+			badge->resize(width, height);
+			badge->setAttribute(Qt::WA_TransparentForMouseEvents);
+			badge->paintRequest() | rpl::on_next([=] {
+				auto p = QPainter(badge);
+				auto hq = PainterHighQualityEnabler(p);
+				p.setPen(Qt::NoPen);
+				p.setBrush(st::dialogsUnreadBgMuted);
+				p.drawRoundedRect(
+					badge->rect(),
+					height / 2.,
+					height / 2.);
+				p.setPen(st::dialogsUnreadFg);
+				p.setFont(font);
+				p.drawText(badge->rect(), Qt::AlignCenter, text);
+			}, badge->lifetime());
+			news->sizeValue() | rpl::on_next([=](QSize size) {
+				badge->moveToRight(
+					st::mainMenuButton.padding.right(),
+					(size.height() - height) / 2,
+					size.width());
+			}, badge->lifetime());
+		}
 		tag("news");
 	} else {
 		addAction(

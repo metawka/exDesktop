@@ -144,6 +144,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat.h"
 #include "styles/style_menu_icons.h"
 #include "exd/exd_plugins.h"
+#include "exd/exd_widgets.h"
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QMimeData>
@@ -487,6 +488,14 @@ HistoryInner::HistoryInner(
 	) | rpl::on_next(
 		[this](auto item) { itemRemoved(item); },
 		lifetime());
+	Exd::Config::Instance().boolChanges(
+		u"exd_noise_collapse"_q
+	) | rpl::skip(1) | rpl::on_next([=] {
+		Exd::Flood::Refresh(_history);
+		if (_migrated) {
+			Exd::Flood::Refresh(_migrated);
+		}
+	}, lifetime());
 	session().data().newItemAdded(
 	) | rpl::filter([=](not_null<HistoryItem*> item) {
 		const auto history = item->history();
@@ -1413,6 +1422,11 @@ void HistoryInner::paintEmpty(
 		not_null<const Ui::ChatStyle*> st,
 		int width,
 		int height) {
+	if (!Exd::Plugins::SiteValue(u"chat_empty"_q, true, {
+		{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_peer)) },
+	}).toBool(true)) {
+		return;
+	}
 	if (!_emptyPainter) {
 		_emptyPainter = std::make_unique<HistoryView::EmptyPainter>(
 			_history);
@@ -1476,7 +1490,9 @@ void HistoryInner::paintEvent(QPaintEvent *e) {
 			context.fullMessageSelected = selection.fullMessageSelected;
 			context.messageSelection = selection.messageSelection;
 			p.translate(0, top);
-			view->draw(p, context);
+			Exd::Widgets::PaintMessage(p, view, [&] {
+				view->draw(p, context);
+			});
 			context.translate(0, top);
 			p.translate(0, -top);
 		}
@@ -1656,7 +1672,9 @@ void HistoryInner::paintEvent(QPaintEvent *e) {
 			context.fullMessageSelected = selection.fullMessageSelected;
 			context.messageSelection = selection.messageSelection;
 			context.highlight = _widget->itemHighlight(view->data());
-			view->draw(p, context);
+			Exd::Widgets::PaintMessage(p, view, [&] {
+				view->draw(p, context);
+			});
 			processPainted(view, top, height);
 
 			top += height;
@@ -1725,7 +1743,9 @@ void HistoryInner::paintEvent(QPaintEvent *e) {
 				context.fullMessageSelected = selection.fullMessageSelected;
 				context.messageSelection = selection.messageSelection;
 				context.highlight = _widget->itemHighlight(item);
-				view->draw(p, context);
+				Exd::Widgets::PaintMessage(p, view, [&] {
+					view->draw(p, context);
+				});
 				processPainted(view, top, height);
 			}
 			top += height;
@@ -6289,9 +6309,13 @@ void HistoryInner::changeSelection(
 	}
 	auto total = int(toItems->size());
 	const auto add = (action == SelectAction::Select);
+	const auto fresh = (toItems == &_selected) && !isSelected(toItems, item);
 	if (add
 		&& goodForSelection(toItems, item, total)
-		&& total <= MaxSelectedItems) {
+		&& total <= MaxSelectedItems
+		&& !(fresh && Exd::Plugins::InterceptClientEvent(
+			u"select_message"_q,
+			item))) {
 		addToSelection(toItems, item);
 	} else {
 		removeFromSelection(toItems, item);
@@ -6318,9 +6342,19 @@ void HistoryInner::changeSelectionAsGroup(
 				return false;
 			}
 		}
-		return (total <= MaxSelectedItems);
+		return (total <= MaxSelectedItems)
+			&& !Exd::Plugins::SiteValue(u"select_limit"_q, false, {
+				{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_peer)) },
+				{ u"count"_q, total },
+			}).toBool(false);
 	}();
-	if (action == SelectAction::Select && canSelect) {
+	if (action == SelectAction::Select
+		&& canSelect
+		&& !(toItems == &_selected
+			&& !isSelectedAsGroup(toItems, item)
+			&& Exd::Plugins::InterceptClientEvent(
+				u"select_message"_q,
+				item))) {
 		for (const auto &other : group->items) {
 			addToSelection(toItems, other);
 		}

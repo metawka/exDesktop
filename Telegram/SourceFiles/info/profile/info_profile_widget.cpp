@@ -14,6 +14,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "data/data_user.h"
 #include "dialogs/ui/dialogs_stories_content.h"
+#include "exd/exd_plugins.h"
 #include "history/history.h"
 #include "info/profile/tabs/info_profile_tabs_host.h"
 #include "info/profile/info_profile_bot_widget_page.h"
@@ -319,6 +320,18 @@ void Widget::enableBackButton() {
 }
 
 void Widget::showFinished() {
+	if (const auto peer = controller()->peer()
+			; peer && !controller()->key().savedMessages()) {
+		const auto dialog = Exd::Plugins::DialogId(peer);
+		if (!_pluginViewId) {
+			static auto nextId = int64(0);
+			const auto id = _pluginViewId = ++nextId;
+			lifetime().add([=] {
+				Exd::Plugins::NotifyScreen(u"profile_closed"_q, dialog, id);
+			});
+		}
+		Exd::Plugins::NotifyScreen(u"profile"_q, dialog, _pluginViewId);
+	}
 	_inner->showFinished();
 }
 

@@ -27,7 +27,7 @@ namespace {
 
 constexpr auto kExdBase = AppVersionStr;
 constexpr auto kExdBaseNumber = AppVersion;
-constexpr auto kExdBuild = 1;
+constexpr auto kExdBuild = 2;
 constexpr auto kExdSuffix = "";
 constexpr auto kCheckInterval = 6 * 60 * 60 * crl::time(1000);
 constexpr auto kFirstCheckDelay = 10 * crl::time(1000);
@@ -40,6 +40,7 @@ struct State {
 	QString assetUrl;
 	QString assetName;
 	QString assetDigest;
+	qint64 assetSize = 0;
 	QString downloaded;
 	QString notes;
 	QDateTime published;
@@ -437,6 +438,7 @@ void Apply(const QJsonObject &object, Fn<void(CheckResult)> done) {
 	state.assetUrl = QString();
 	state.assetName = QString();
 	state.assetDigest = QString();
+	state.assetSize = 0;
 	for (const auto &asset : object.value(u"assets"_q).toArray()) {
 		const auto info = asset.toObject();
 		const auto name = info.value(u"name"_q).toString();
@@ -451,6 +453,7 @@ void Apply(const QJsonObject &object, Fn<void(CheckResult)> done) {
 			state.assetName = name;
 			state.assetUrl = url;
 			state.assetDigest = digest.mid(7).toLower();
+			state.assetSize = info.value(u"size"_q).toInteger();
 			break;
 		}
 	}
@@ -468,7 +471,7 @@ void Apply(const QJsonObject &object, Fn<void(CheckResult)> done) {
 	}
 }
 
-void Check(Fn<void(CheckResult)> done = nullptr) {
+void CheckApi(Fn<void(CheckResult)> done) {
 	auto &state = Instance();
 	if (!state.manager) {
 		state.manager = new QNetworkAccessManager(qApp);
@@ -503,6 +506,34 @@ void Check(Fn<void(CheckResult)> done = nullptr) {
 		if (done) {
 			done(CheckResult::Failed);
 		}
+	});
+}
+
+void Check(Fn<void(CheckResult)> done = nullptr) {
+	auto &state = Instance();
+	if (!state.manager) {
+		state.manager = new QNetworkAccessManager(qApp);
+	}
+	const auto beta = Exd::Bool(u"exd_update_beta"_q);
+	auto request = QNetworkRequest(QUrl(
+		u"https://raw.githubusercontent.com/metawka/exDesktop/main/"_q
+		+ (beta ? u"latest-beta.json"_q : u"latest.json"_q)));
+	request.setRawHeader("User-Agent", "exDesktop");
+	request.setAttribute(
+		QNetworkRequest::CacheLoadControlAttribute,
+		QNetworkRequest::AlwaysNetwork);
+	request.setTransferTimeout(10000);
+	const auto reply = state.manager->get(request);
+	QObject::connect(reply, &QNetworkReply::finished, [=] {
+		reply->deleteLater();
+		const auto object = (reply->error() == QNetworkReply::NoError)
+			? QJsonDocument::fromJson(reply->readAll()).object()
+			: QJsonObject();
+		if (object.value(u"tag_name"_q).toString().isEmpty()) {
+			CheckApi(done);
+			return;
+		}
+		Apply(object, done);
 	});
 }
 
@@ -565,6 +596,7 @@ Release LatestRelease() {
 		.prerelease = state.prerelease,
 		.newer = state.newer,
 		.installable = Installable(),
+		.size = state.assetSize,
 	};
 }
 

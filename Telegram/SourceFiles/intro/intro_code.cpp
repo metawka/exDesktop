@@ -31,7 +31,7 @@ CodeWidget::CodeWidget(
 	not_null<Main::Account*> account,
 	not_null<Data*> data)
 : Step(parent, account, data)
-, _noTelegramCode(this, tr::lng_code_no_telegram(tr::now), st::introLink)
+, _noTelegramCode(this, tr::lng_exd_intro_sms(), st::exdIntroText)
 , _code(this)
 , _callTimer([=] { sendCall(); })
 , _callStatus(getData()->callStatus)
@@ -43,6 +43,8 @@ CodeWidget::CodeWidget(
 		refreshLang();
 	}, lifetime());
 
+	_noTelegramCode->setTextTransform(
+		Ui::RoundButtonTextTransform::NoTransform);
 	_noTelegramCode->addClickHandler([=] { noTelegramCode(); });
 
 	_code->setDigitsCountMax(getData()->codeLength);
@@ -51,7 +53,7 @@ CodeWidget::CodeWidget(
 	setTitleText(_isFragment.value(
 	) | rpl::map([=](bool isFragment) {
 		return !isFragment
-			? rpl::single(Ui::FormatPhone(getData()->phone))
+			? tr::lng_exd_intro_code()
 			: tr::lng_intro_fragment_title();
 	}) | rpl::flatten_latest());
 
@@ -69,14 +71,14 @@ CodeWidget::CodeWidget(
 
 void CodeWidget::refreshLang() {
 	if (_noTelegramCode) {
-		_noTelegramCode->setText(tr::lng_code_no_telegram(tr::now));
+		_noTelegramCode->setText(tr::lng_exd_intro_sms());
 	}
 	updateDescText();
 	updateControlsGeometry();
 }
 
 int CodeWidget::errorTop() const {
-	return contentTop() + st::introErrorBelowLinkTop;
+	return contentTop() + exdContentHeight() + style::ConvertScale(8);
 }
 
 void CodeWidget::updateDescText() {
@@ -97,8 +99,9 @@ void CodeWidget::updateDescText() {
 			rpl::single(
 				TextWithEntities::Simple(Ui::FormatPhone(getData()->phone))),
 			tr::rich)
-		: (byTelegram ? tr::lng_code_from_telegram : tr::lng_code_desc)(
-			tr::rich));
+		: byTelegram
+		? tr::lng_exd_intro_code_app(tr::rich)
+		: tr::lng_code_desc(tr::rich));
 	if (getData()->codeByTelegram) {
 		_noTelegramCode->show();
 		_callTimer.cancel();
@@ -156,11 +159,21 @@ void CodeWidget::resizeEvent(QResizeEvent *e) {
 
 void CodeWidget::updateControlsGeometry() {
 	_code->moveToLeft(
-		contentLeft() - st::shakeShift - st::lineWidth,
-		contentTop() + st::introStepFieldTop + st::introPhoneTop * 3);
-	auto linkTop = _code->y() + _code->height() + st::introLinkTop;
-	_noTelegramCode->moveToLeft(contentLeft() + st::buttonRadius, linkTop);
-	_callLabel->moveToLeft(contentLeft() + st::buttonRadius, linkTop);
+		contentLeft() - st::introCodeDigitSkip,
+		contentTop() + style::ConvertScale(101));
+	auto linkTop = _code->y() + _code->height() + style::ConvertScale(18);
+	_noTelegramCode->moveToLeft(contentLeft(), linkTop);
+	_callLabel->moveToLeft(contentLeft(), linkTop);
+}
+
+int CodeWidget::exdNextTop() const {
+	return exdContentHeight() + style::ConvertScale(40);
+}
+
+int CodeWidget::exdContentHeight() const {
+	return style::ConvertScale(101 + 18)
+		+ _code->height()
+		+ st::introNextButton.height;
 }
 
 void CodeWidget::showCodeError(rpl::producer<QString> text) {
@@ -422,8 +435,8 @@ rpl::producer<QString> CodeWidget::nextButtonText() const {
 	return _isFragment.value(
 	) | rpl::map([=](bool isFragment) {
 		return isFragment
-			? tr::lng_intro_fragment_button()
-			: Step::nextButtonText();
+			? (tr::lng_intro_fragment_button() | rpl::type_erased)
+			: (rpl::single(QString()) | rpl::type_erased);
 	}) | rpl::flatten_latest();
 }
 

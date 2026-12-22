@@ -56,4 +56,17 @@ private:
 
 };
 
+struct CountryList {
+	object_ptr<RpWidget> widget = { nullptr };
+	Fn<void(QString)> filter;
+	Fn<void()> submit;
+	Fn<bool(QKeyEvent*, int)> navigate;
+	rpl::producer<CountrySelectBox::Entry> chosen;
+	rpl::producer<ScrollToRequest> scroll;
+};
+[[nodiscard]] CountryList CreateCountryList(
+	QWidget *parent,
+	const QString &iso);
+void PaintCountryFlag(QPainter &p, const QString &iso, QRect rect);
+
 } // namespace Ui

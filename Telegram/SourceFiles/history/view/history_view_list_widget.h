@@ -790,6 +790,7 @@ private:
 		not_null<HistoryItem*> item,
 		ViewsMap &old);
 
+	[[nodiscard]] bool exdMessageTouch(int action);
 	void mouseActionStart(
 		const QPoint &globalPosition,
 		Qt::MouseButton button,

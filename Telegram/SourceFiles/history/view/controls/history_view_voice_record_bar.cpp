@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_voice_record_bar.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_send_progress.h"
 #include "base/event_filter.h"
@@ -2958,6 +2959,15 @@ bool VoiceRecordBar::startRefused() {
 	}
 	if (_startRecordingFilter && _startRecordingFilter()) {
 		return true;
+	} else if (!isRecording() && Exd::Plugins::SiteCancelled(
+			u"record_start"_q,
+			{
+				{ u"dialog_id"_q, peer
+					? double(Exd::Plugins::DialogId(peer))
+					: 0. },
+				{ u"round"_q, _send->type() == Ui::SendButton::Type::Round },
+			})) {
+		return true;
 	} else if (!isRecording()) {
 		_textOnlyRefusal = VoiceMessagesForbidden(peer)
 			? Data::RestrictionError(
@@ -3485,6 +3495,14 @@ Ui::RoundVideoResult VoiceRecordBar::mergeWithResumePrefix(
 
 void VoiceRecordBar::stopRecording(StopType type, bool ttlBeforeHide) {
 	using namespace ::Media::Capture;
+	const auto peer = currentPeer();
+	Exd::Plugins::NotifySite(u"record_stop"_q, {
+		{ u"dialog_id"_q, peer
+			? double(Exd::Plugins::DialogId(peer))
+			: 0. },
+		{ u"send"_q, type == StopType::Send },
+		{ u"listen"_q, type == StopType::Listen },
+	});
 	if (type == StopType::Cancel) {
 		clearResumeState();
 		if (_videoRecorder) {

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/main_window.h"
+#include "exd/exd_plugins.h"
 
 #include "exd/exd_app_icon.h"
 
@@ -1005,7 +1006,11 @@ void MainWindow::updateTitle() {
 	const auto key = session ? session->activeChatCurrent() : Dialogs::Key();
 	const auto thread = key ? key.thread() : nullptr;
 	if (!thread || settings.hideChatName) {
-		const auto title = user.isEmpty() ? u"exDesktop"_q : user;
+		const auto title = user.isEmpty()
+			? Exd::Plugins::SiteValue(
+				u"app_title"_q,
+				u"exDesktop"_q).toString()
+			: user;
 		setDialogTitle(title + added + suffix, thread);
 		return;
 	}

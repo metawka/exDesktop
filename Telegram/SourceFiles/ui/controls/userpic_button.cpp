@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/userpic_button.h"
+#include "exd/exd_loading_glare.h"
 #include "exd/exd_streamer.h"
 
 #include "api/api_peer_photo.h"
@@ -657,6 +658,18 @@ void UserpicButton::paintEvent(QPaintEvent *e) {
 			p.setOpacity(_a_appearance.value(1.));
 		}
 		paintUserpicFrame(p, photoPosition);
+		if (_waiting && _peer
+				&& !Exd::Streamer::HideAvatarOf(_peer)
+				&& !(_peer->isSelf() && Exd::Streamer::HideAvatar())
+				&& (_showPeerUserpic
+					? _peer->userpicLoading()
+					: (_nonPersonalView && _nonPersonalView->owner()->loading()))) {
+			const auto size = _st.photoSize;
+			Exd::PaintLoading(
+				p,
+				QRect(photoPosition, QSize(size, size)),
+				useForumShape() ? int(size * ForumUserpicRadiusMultiplier()) : size * UserpicCorners() / 56);
+		}
 	}
 
 	const auto fillTranslatedShape = [&](QBrush brush) {

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_webpage_processor.h"
+#include "exd/exd_loading_glare.h"
 
 #include "base/unixtime.h"
 #include "data/data_chat_participant_status.h"
@@ -90,6 +91,10 @@ bool DrawWebPageDataPreview(
 				: QRect(0, (h - w) / 2, w, w);
 			p.drawPixmap(to, preview->pix(), from);
 		}
+	}
+	if ((photo && photo->loading(Data::PhotoSize::Small))
+			|| (document && document->thumbnailLoading())) {
+		Exd::PaintLoading(p, to, style::ConvertScale(4));
 	}
 	return true;
 }
@@ -309,7 +314,8 @@ void WebpageProcessor::updateFromData() {
 	if (ShowWebPagePreview(_data)) {
 		if (const auto till = _data->pendingTill) {
 			parsed.drawPreview = [](QPainter &p, QRect to) {
-				return false;
+				Exd::PaintLoading(p, to, style::ConvertScale(4));
+				return true;
 			};
 			parsed.title = tr::lng_preview_loading(tr::now);
 			parsed.description = _link;

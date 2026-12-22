@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_local_storage.h"
+#include "exd/exd_plugins.h"
+#include "exd/exd_grouped_row.h"
 
 #include "base/call_delayed.h"
 #include "data/data_session.h"
@@ -221,6 +223,25 @@ const QImage &ParticleImage(int index) {
 	return image;
 }
 
+[[nodiscard]] int IslandRadius() {
+	return style::Md3Grouped()
+		? style::ConvertScale(18)
+		: st::localStorageIslandRadius;
+}
+
+void PaintIsland(not_null<QWidget*> island) {
+	auto p = QPainter(island);
+	auto hq = PainterHighQualityEnabler(p);
+	if (style::Md3Grouped()) {
+		Exd::Md3::PaintCard(p, island->rect());
+		return;
+	}
+	const auto radius = IslandRadius();
+	p.setPen(Qt::NoPen);
+	p.setBrush(st::boxBg);
+	p.drawRoundedRect(island->rect(), radius, radius);
+}
+
 not_null<Ui::VerticalLayout*> AddIsland(
 		not_null<Ui::VerticalLayout*> parent,
 		bool topSkip = true) {
@@ -229,12 +250,7 @@ not_null<Ui::VerticalLayout*> AddIsland(
 		st::localStorageIslandMargin);
 	island->paintRequest(
 	) | rpl::on_next([=] {
-		auto p = QPainter(island);
-		auto hq = PainterHighQualityEnabler(p);
-		const auto radius = st::localStorageIslandRadius;
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::boxBg);
-		p.drawRoundedRect(island->rect(), radius, radius);
+		PaintIsland(island);
 	}, island->lifetime());
 	if (topSkip) {
 		Ui::AddSkip(island, st::localStorageIslandPadding);
@@ -252,12 +268,7 @@ not_null<Ui::SlideWrap<Ui::VerticalLayout>*> AddIslandWrap(
 	const auto island = wrap->entity();
 	island->paintRequest(
 	) | rpl::on_next([=] {
-		auto p = QPainter(island);
-		auto hq = PainterHighQualityEnabler(p);
-		const auto radius = st::localStorageIslandRadius;
-		p.setPen(Qt::NoPen);
-		p.setBrush(st::boxBg);
-		p.drawRoundedRect(island->rect(), radius, radius);
+		PaintIsland(island);
 	}, island->lifetime());
 	return wrap;
 }
@@ -940,7 +951,10 @@ void LocalStorage::Chart::paintEvent(QPaintEvent *e) {
 		const auto text = QString::number(_percent[i]) + '%';
 		const auto twidth = percentFont->width(text);
 		p.setOpacity(appear * labelAlpha);
-		p.setPen(QColor(255, 255, 255));
+		const auto base = PartColor(i);
+		p.setPen((base.lightnessF() > 0.72)
+			? QColor(32, 32, 32)
+			: QColor(255, 255, 255));
 		p.save();
 		p.translate(point);
 		const auto scale = 1. + selected * 0.1;
@@ -1436,7 +1450,7 @@ QImage LocalStorage::Row::prepareRippleMask() const {
 	if (!_roundedTop) {
 		return Ui::RippleAnimation::RectMask(size());
 	}
-	const auto radius = st::localStorageIslandRadius;
+	const auto radius = IslandRadius();
 	return Ui::RippleAnimation::MaskByDrawer(size(), false, [&](QPainter &p) {
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
@@ -1465,6 +1479,7 @@ LocalStorage::LocalStorage(
 , _db(&_session->data().cache())
 , _dbBig(&_session->data().cacheBigFile())
 , _bottomSkipRounding(st::boxRadius, st::windowBgOver) {
+	Exd::Plugins::NotifySite(u"screen_storage"_q);
 	const auto &settings = _session->local().cacheSettings();
 	const auto &settingsBig = _session->local().cacheBigFileSettings();
 	_totalSizeLimit = settings.totalSizeLimit + settingsBig.totalSizeLimit;

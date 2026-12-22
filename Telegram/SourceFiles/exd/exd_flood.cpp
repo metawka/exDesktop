@@ -50,7 +50,8 @@ constexpr auto kMaxGap = TimeId(300);
 }
 
 [[nodiscard]] QString RepeatKey(not_null<HistoryItem*> item) {
-	if (item->isService() || item->media() || item->replyToId()) {
+	if (item->isService() || item->media() || item->replyToId()
+		|| item->Get<HistoryMessageForwarded>() || item->inlineReplyMarkup()) {
 		return QString();
 	}
 	const auto text = item->originalText().text.trimmed().toLower();
@@ -94,60 +95,56 @@ void Refresh(not_null<History*> history) {
 void RefreshViews(
 		not_null<History*> history,
 		const std::vector<not_null<HistoryView::Element*>> &views) {
-	const auto enabled = Enabled(history);
+	const auto reset = [](not_null<HistoryView::Element*> element) {
+		if (element->exdCollapsed() || element->hasExdFloodBar()
+			|| element->exdFloodHead()) {
+			element->setExdCollapsed(false);
+			element->setExdFloodBar({}, nullptr);
+			element->setExdFloodHead(0);
+		}
+	};
+	if (!Enabled(history)) {
+		for (const auto element : views) {
+			reset(element);
+		}
+		return;
+	}
 	auto run = std::vector<not_null<HistoryView::Element*>>();
 	const auto flush = [&] {
-		if (run.empty()) {
-			return;
-		}
-		const auto id = run.front()->data()->fullId();
-		if (!enabled || int(run.size()) < kMinRun) {
+		if (int(run.size()) < kMinRun) {
 			for (const auto element : run) {
-				element->setExdCollapsed(false);
-				element->setExdFloodBar({}, nullptr);
-				element->setExdFloodHead(0);
+				reset(element);
 			}
 		} else {
-			Apply(run, !Expanded().contains(id));
+			Apply(run, !Expanded().contains(run.front()->data()->fullId()));
 		}
 		run.clear();
 	};
+	// Keep the first text until the next item determines whether it repeats.
+	// Clearing and restoring its header on each layout schedules another resize.
 	auto lastKey = QString();
-	auto previous = (HistoryView::Element*)nullptr;
+	auto symbols = false;
 	for (const auto element : views) {
 		const auto item = element->data();
 		const auto key = RepeatKey(item);
-		const auto beforeView = previous;
-		const auto before = previous ? previous->data().get() : nullptr;
-		const auto repeated = !key.isEmpty()
-			&& (key == lastKey)
-			&& before
-			&& (before->from() == item->from())
-			&& (item->date() - before->date()) <= kMaxGap;
-		lastKey = key;
-		previous = element;
-		if (enabled && repeated && run.empty()) {
-			run.push_back(not_null(beforeView));
-		}
-		if (!enabled || !(IsFlood(item) || repeated)) {
-			flush();
-			if (element->exdCollapsed()
-				|| element->hasExdFloodBar()
-				|| element->exdFloodHead()) {
-				element->setExdCollapsed(false);
-				element->setExdFloodBar({}, nullptr);
-				element->setExdFloodHead(0);
-			}
-			continue;
-		}
+		const auto flood = IsFlood(item);
 		if (!run.empty()) {
 			const auto last = run.back()->data();
+			const auto repeats = !key.isEmpty() && key == lastKey;
 			if (last->from() != item->from()
-				|| (item->date() - last->date()) > kMaxGap) {
+				|| last->history() != item->history()
+				|| (item->date() - last->date()) > kMaxGap
+				|| (!repeats && !(symbols && flood))) {
 				flush();
 			}
 		}
-		run.push_back(element);
+		if (flood || !key.isEmpty()) {
+			run.push_back(element);
+		} else {
+			reset(element);
+		}
+		symbols = flood;
+		lastKey = key;
 	}
 	flush();
 }

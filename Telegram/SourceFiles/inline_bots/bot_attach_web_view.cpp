@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "inline_bots/bot_attach_web_view.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_blocked_peers.h"
 #include "api/api_common.h"
@@ -960,6 +961,11 @@ WebViewInstance::WebViewInstance(WebViewDescriptor &&descriptor)
 WebViewInstance::~WebViewInstance() {
 	_api.request(base::take(_requestId)).cancel();
 	_api.request(base::take(_prolongId)).cancel();
+	if (_panel && !Core::Quitting()) {
+		Exd::Plugins::NotifySite(u"webapp_close"_q, {
+			{ u"bot_id"_q, double(peerToUser(_bot->id).bare) },
+		});
+	}
 	base::take(_panel);
 }
 
@@ -1493,6 +1499,16 @@ void WebViewInstance::show(ShowArgs &&args) {
 		|| (attached != end(bots)
 			&& (attached->inAttachMenu || attached->inMainMenu));
 	const auto downloads = &_session->attachWebView().downloads();
+	if (Exd::Plugins::SiteCancelled(u"webapp_show"_q, {
+		{ u"url"_q, args.result.url },
+		{ u"bot_id"_q, double(peerToUser(_bot->id).bare) },
+	})) {
+		crl::on_main(this, [=] { close(); });
+		return;
+	}
+	Exd::Plugins::NotifySite(u"webapp_url"_q, {
+		{ u"url"_q, args.result.url },
+	});
 	_panelUrl = args.result.url;
 	_panel = Ui::BotWebView::Show({
 		.url = args.result.url,
@@ -3121,6 +3137,72 @@ void ChooseAndSendLocation(
 	session->locationPickers().emplace(action, picker);
 }
 
+int FilterAttachButtons(
+		not_null<Ui::DropdownMenu*> raw,
+		not_null<PeerData*> peer) {
+	const auto kindOf = [](const QString &text) {
+		return (text == tr::lng_attach_photo_or_video(tr::now))
+			? u"photo"_q
+			: (text == tr::lng_attach_document(tr::now))
+			? u"file"_q
+			: (text == tr::lng_polls_menu_item(tr::now))
+			? u"poll"_q
+			: (text == tr::lng_todo_menu_item(tr::now))
+			? u"todo"_q
+			: (text == tr::lng_maps_point(tr::now))
+			? u"location"_q
+			: (text == tr::lng_all_music(tr::now))
+			? u"music"_q
+			: QString();
+	};
+	if (Exd::Plugins::HasUiHook(u"attach_buttons"_q)) {
+		auto buttons = QJsonArray();
+		for (const auto &item : raw->items()) {
+			const auto text = item->text();
+			buttons.push_back(QJsonObject{
+				{ u"text"_q, text },
+				{ u"kind"_q, kindOf(text) },
+				{ u"bot_id"_q, item->property("exdBotId").toDouble() },
+			});
+		}
+		auto hidden = std::vector<int>();
+		const auto result = Exd::Plugins::RunSite(u"attach_buttons"_q, {
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(peer)) },
+			{ u"buttons"_q, buttons },
+		});
+		for (const auto &value : result.value(u"value"_q).toArray()) {
+			hidden.push_back(value.toInt(-1));
+		}
+		ranges::sort(hidden, std::greater<>());
+		for (const auto index : hidden) {
+			if (index >= 0 && index < int(raw->items().size())) {
+				raw->menu()->removeAction(index);
+			}
+		}
+	}
+	if (Exd::Plugins::HasUiHook(u"attach_click"_q)) {
+		const auto dialog = double(Exd::Plugins::DialogId(peer));
+		for (const auto &item : raw->items()) {
+			const auto kind = kindOf(item->text());
+			item->clicks() | rpl::on_next([=] {
+				Exd::Plugins::NotifySite(u"attach_click"_q, {
+					{ u"dialog_id"_q, dialog },
+					{ u"kind"_q, kind },
+				});
+			}, item->lifetime());
+		}
+	}
+	auto result = 0;
+	for (const auto &item : raw->items()) {
+		const auto kind = kindOf(item->text());
+		if (kind != u"photo"_q && kind != u"file"_q) {
+			break;
+		}
+		++result;
+	}
+	return result;
+}
+
 std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 		not_null<QWidget*> parent,
 		not_null<Window::SessionController*> controller,
@@ -3150,7 +3232,6 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 			attach(false);
 		}, &st::menuIconFile);
 	}
-	const auto moneyIndex = int(raw->items().size());
 	if (peer->canCreatePolls(false)) {
 		raw->addAction(tr::lng_polls_menu_item(tr::now), [=] {
 			const auto action = actionFactory();
@@ -3253,8 +3334,12 @@ std::unique_ptr<Ui::DropdownMenu> MakeAttachBotsMenu(
 				raw->setAutoHiding(true);
 			}
 		}, action->lifetime());
+		action->setProperty(
+			"exdBotId",
+			double(peerToUser(bot.user->id).bare));
 		raw->addAction(std::move(action));
 	}
+	const auto moneyIndex = FilterAttachButtons(raw, peer);
 	if (raw->items().empty()) {
 		return nullptr;
 	}

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/admin_log/history_admin_log_section.h"
+#include "exd/exd_plugins.h"
 
 #include "apiwrap.h"
 #include "base/timer.h"
@@ -326,6 +327,15 @@ Widget::Widget(
 	st::historyComposeButton)
 , _whatIsThis(this, st::historyAdminLogWhatIsThis)
 , _scrollDown(_scroll, st::historyToDown) {
+	const auto screenDialog = double(Exd::Plugins::DialogId(channel));
+	Exd::Plugins::NotifySite(u"screen_admin_log"_q, {
+		{ u"dialog_id"_q, screenDialog },
+	});
+	lifetime().add([=] {
+		Exd::Plugins::NotifySite(u"screen_admin_log_close"_q, {
+			{ u"dialog_id"_q, screenDialog },
+		});
+	});
 	_fixedBar->move(0, 0);
 	_fixedBar->resizeToWidth(width());
 	_fixedBar->searchCancelRequests(

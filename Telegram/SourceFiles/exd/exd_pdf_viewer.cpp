@@ -1,4 +1,5 @@
 #include "exd/exd_pdf_viewer.h"
+#include "exd/exd_loading_skeleton.h"
 
 #include "core/file_utilities.h"
 #include "lang/lang_keys.h"
@@ -388,8 +389,10 @@ void Show(
 				tr::lng_exd_pdf_loading(),
 				st::boxLabel),
 			st::boxRowPadding);
+		const auto opening = LoadingSkeleton::Add(content, LoadingSkeleton::Shape::Text, 7);
 		struct State {
 			std::vector<Ui::RpWidget*> pages;
+			std::vector<QPointer<LoadingSkeleton>> rendering;
 			std::vector<QImage> images;
 			std::vector<bool> requested;
 			std::shared_ptr<Shared> shared = std::make_shared<Shared>();
@@ -422,6 +425,9 @@ void Show(
 				return;
 			}
 			const auto widget = state->pages[index];
+			if (const auto pending = state->rendering[index]) {
+				pending->finish();
+			}
 			if (!image.isNull()) {
 				widget->resize(
 					pageWidth,
@@ -450,6 +456,12 @@ void Show(
 						continue;
 					}
 					state->requested[i] = true;
+					auto &pending = state->rendering[i];
+					if (!pending) {
+						pending = new LoadingSkeleton(page, LoadingSkeleton::Shape::Text);
+					}
+					pending->setGeometry(page->rect());
+					pending->begin();
 					crl::async([=] {
 						auto image = QImage();
 						{
@@ -465,6 +477,9 @@ void Show(
 				} else if ((bottom < keepFrom || y > keepTill)
 					&& state->requested[i]) {
 					state->requested[i] = false;
+					if (const auto pending = state->rendering[i]) {
+						pending->hide();
+					}
 					state->images[i] = QImage();
 				}
 			}
@@ -473,6 +488,7 @@ void Show(
 			if (!guard) {
 				return;
 			}
+			opening->setRows(0);
 			if (!count) {
 				status->setText(tr::lng_exd_pdf_failed(tr::now));
 				return;
@@ -480,6 +496,7 @@ void Show(
 			status->hide();
 			*pagesCount = count;
 			state->images.resize(count);
+			state->rendering.resize(count);
 			state->requested.resize(count, false);
 			for (auto i = 0; i != count; ++i) {
 				const auto page = content->add(

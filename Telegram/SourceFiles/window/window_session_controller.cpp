@@ -1665,9 +1665,6 @@ void SessionNavigation::showPeerInfo(
 	//	Core::App().saveSettingsDelayed();
 	//}
 	showSection(std::make_shared<Info::Memento>(peer), params);
-	Exd::Plugins::NotifyScreen(
-		u"profile"_q,
-		Exd::Plugins::DialogId(peer));
 }
 
 void SessionNavigation::showPeerInfo(
@@ -2033,11 +2030,9 @@ SessionController::SessionController(
 	activeChatChanges(
 	) | rpl::on_next([=](Dialogs::Key key) {
 		const auto peer = key.peer();
-		crl::on_main(this, [=] {
-			Exd::Plugins::NotifyScreen(
-				u"chat"_q,
-				peer ? Exd::Plugins::DialogId(peer) : 0);
-		});
+		Exd::Plugins::NotifyScreen(
+			u"chat"_q,
+			peer ? Exd::Plugins::DialogId(peer) : 0);
 	}, lifetime());
 
 	const auto processFiltersMenu = [this] {
@@ -2585,11 +2580,8 @@ SessionController::openedCommunity() const {
 }
 
 void SessionController::openNews() {
-	if (!session().user()->isPremiumReal()) {
+	if (!Api::ExdNewsAccess(&session())) {
 		Exd::ShowChannelFeed(this);
-		return;
-	}
-	if (!Api::NewsAvailable(&session())) {
 		return;
 	}
 	const auto shown = Dialogs::FindNewsSection(&session());
@@ -3619,6 +3611,9 @@ void SessionController::toggleChooseChatTheme(
 }
 
 void SessionController::finishChatThemeEdit(not_null<PeerData*> peer) {
+	Exd::Plugins::NotifySite(u"chat_theme"_q, {
+		{ u"dialog_id"_q, double(Exd::Plugins::DialogId(peer)) },
+	});
 	toggleChooseChatTheme(peer, false);
 	const auto weak = base::make_weak(this);
 	const auto history = activeChatCurrent().history();

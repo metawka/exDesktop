@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/peer_gifts/info_peer_gifts_widget.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_credits.h"
 #include "api/api_hash.h"
@@ -1268,6 +1269,28 @@ void InnerWidget::showMenuFor(not_null<GiftButton*> button, QPoint point) {
 void InnerWidget::showGift(int index) {
 	Expects(index >= 0 && index < _list->size());
 
+	if (!_addingToCollectionId) {
+		const auto &saved = (*_list)[index].gift;
+		const auto &info = saved.info;
+		auto data = QJsonObject{
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_peer)) },
+			{ u"gift_id"_q, QString::number(info.id) },
+			{ u"base_id"_q, QString::number(info.id) },
+			{ u"title"_q, info.unique ? info.unique->title : info.resellTitle },
+			{ u"stars"_q, double(info.stars) },
+			{ u"convert_stars"_q, double(saved.starsConverted) },
+			{ u"date"_q, double(saved.date) },
+			{ u"hidden"_q, saved.hidden },
+		};
+		if (info.unique) {
+			data.insert(u"gift_id"_q, QString::number(info.unique->id));
+			data.insert(u"num"_q, info.unique->number);
+			data.insert(u"slug"_q, info.unique->slug);
+		}
+		if (Exd::Plugins::SiteCancelled(u"gift_click"_q, std::move(data))) {
+			return;
+		}
+	}
 	if (const auto id = _addingToCollectionId) {
 		const auto &gift = (*_list)[index].gift;
 		auto changes = _collectionChanges.current();

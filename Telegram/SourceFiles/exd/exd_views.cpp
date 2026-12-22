@@ -1,8 +1,13 @@
 #include "exd/exd_views.h"
+#include "exd/exd_view_kit.h"
+#include "ffmpeg/ffmpeg_frame_generator.h"
+#include "lottie/lottie_frame_generator.h"
+#include "ui/effects/frame_generator.h"
 
 #include "exd/exd_crash_log.h"
 
 #include "ui/image/image_prepare.h"
+#include "ui/effects/animation_value.h"
 #include "core/application.h"
 #include "exd/exd_plugins.h"
 #include "ui/layers/generic_box.h"
@@ -19,6 +24,8 @@
 #include "styles/style_layers.h"
 #include "styles/style_window.h"
 
+#include <QtCore/QFile>
+#include <QtGui/QPainterPath>
 #include <QtWidgets/QScrollBar>
 
 #include <QtCore/QJsonArray>
@@ -306,6 +313,18 @@ private:
 
 };
 
+[[nodiscard]] std::unique_ptr<Ui::FrameGenerator> MakeFrames(
+		const QString &path) {
+	if (path.endsWith(u".tgs"_q, Qt::CaseInsensitive)
+		|| path.endsWith(u".json"_q, Qt::CaseInsensitive)) {
+		auto file = QFile(path);
+		return file.open(QIODevice::ReadOnly)
+			? std::make_unique<Lottie::FrameGenerator>(file.readAll())
+			: nullptr;
+	}
+	return std::make_unique<FFmpeg::FrameGenerator>(path);
+}
+
 class ImageLabel : public QLabel {
 public:
 	using QLabel::QLabel;
@@ -322,6 +341,53 @@ public:
 	void setTint(std::optional<QColor> color) {
 		_tint = color;
 		update();
+	}
+	void setRadii(const QJsonArray &radii) {
+		_radii.clear();
+		for (const auto &value : radii) {
+			_radii.push_back(value.toDouble());
+		}
+		update();
+	}
+	void setAnimation(const QJsonObject &data) {
+		_timer.stop();
+		_generator = nullptr;
+		_storage = QImage();
+		_path = data.value(u"path"_q).toString();
+		_loop = data.value(u"loop"_q).toBool();
+		_index = 0;
+		if (_path.isEmpty()) {
+			return;
+		}
+		_generator = MakeFrames(_path);
+		_timer.setSingleShot(true);
+		_timer.disconnect();
+		connect(&_timer, &QTimer::timeout, this, [=] { nextFrame(); });
+		nextFrame();
+		if (!data.value(u"play"_q).toBool()) {
+			_timer.stop();
+		}
+	}
+	void playAnimation(bool play) {
+		if (!_generator) {
+			return;
+		} else if (!play) {
+			_timer.stop();
+		} else if (!_timer.isActive()) {
+			nextFrame();
+		}
+	}
+	void showFrame(int index) {
+		if (!_generator || index < 0) {
+			return;
+		}
+		if (index < _index) {
+			_generator->jumpToStart();
+			_index = 0;
+		}
+		while (_index <= index && renderFrame()) {
+		}
+		_timer.stop();
 	}
 	QSize sizeHint() const override {
 		const auto margins = contentsMargins();
@@ -366,11 +432,83 @@ protected:
 		}
 		QPainter p(this);
 		p.setClipRect(area);
+		if (!_radii.empty()) {
+			const auto outer = QRectF(area);
+			const auto radius = [&](int index) {
+				return std::min(
+					_radii[index % _radii.size()],
+					std::min(outer.width(), outer.height()) / 2.);
+			};
+			auto path = QPainterPath();
+			path.moveTo(outer.left() + radius(0), outer.top());
+			path.lineTo(outer.right() - radius(1), outer.top());
+			path.quadTo(outer.topRight(), QPointF(
+				outer.right(),
+				outer.top() + radius(1)));
+			path.lineTo(outer.right(), outer.bottom() - radius(2));
+			path.quadTo(outer.bottomRight(), QPointF(
+				outer.right() - radius(2),
+				outer.bottom()));
+			path.lineTo(outer.left() + radius(3), outer.bottom());
+			path.quadTo(outer.bottomLeft(), QPointF(
+				outer.left(),
+				outer.bottom() - radius(3)));
+			path.lineTo(outer.left(), outer.top() + radius(0));
+			path.quadTo(outer.topLeft(), QPointF(
+				outer.left() + radius(0),
+				outer.top()));
+			p.setRenderHint(QPainter::Antialiasing);
+			p.setClipPath(path, Qt::IntersectClip);
+		}
 		p.setRenderHint(QPainter::SmoothPixmapTransform);
 		p.drawPixmap(target, pixmap, QRectF(pixmap.rect()));
 	}
 
 private:
+	bool renderFrame() {
+		const auto ratio = devicePixelRatioF();
+		auto box = contentsRect().size();
+		if (box.width() < 8 || box.height() < 8) {
+			box = QSize(96, 96);
+		}
+		const auto frame = _generator->renderNext(
+			std::move(_storage),
+			box * ratio,
+			Qt::KeepAspectRatio);
+		if (frame.image.isNull()) {
+			return false;
+		}
+		++_index;
+		_delay = int(std::clamp(frame.duration, crl::time(10), crl::time(1000)));
+		_last = frame.last;
+		_source = QPixmap::fromImage(frame.image);
+		_source.setDevicePixelRatio(1.);
+		_storage = frame.image;
+		update();
+		return true;
+	}
+	void nextFrame() {
+		if (!renderFrame()) {
+			return;
+		} else if (_last) {
+			if (!_loop) {
+				return;
+			}
+			_generator->jumpToStart();
+			_index = 0;
+		}
+		_timer.start(_delay);
+	}
+
+	std::unique_ptr<Ui::FrameGenerator> _generator;
+	std::vector<double> _radii;
+	QTimer _timer;
+	QImage _storage;
+	QString _path;
+	int _index = 0;
+	int _delay = 0;
+	bool _loop = false;
+	bool _last = false;
 	QPixmap _source;
 	QString _mode;
 	std::optional<QColor> _tint;
@@ -564,12 +702,26 @@ public:
 	bool focus = false;
 	bool layout = false;
 	bool keys = false;
+	QPixmap canvas;
+	std::array<QPixmap, 4> compound;
 
 protected:
 	bool eventFilter(QObject *object, QEvent *event) override {
 		const auto widget = static_cast<QWidget*>(object);
 		const auto type = event->type();
 		switch (type) {
+		case QEvent::Paint:
+			if ((!canvas.isNull() || hasCompound()) && !_painting) {
+				_painting = true;
+				object->event(event);
+				_painting = false;
+				if (!canvas.isNull()) {
+					QPainter(widget).drawPixmap(0, 0, canvas);
+				}
+				paintCompound(widget);
+				return true;
+			}
+			break;
 		case QEvent::Resize:
 		case QEvent::Move:
 		case QEvent::Show: {
@@ -645,6 +797,36 @@ protected:
 	}
 
 private:
+	[[nodiscard]] bool hasCompound() const {
+		return ranges::any_of(compound, [](const QPixmap &image) {
+			return !image.isNull();
+		});
+	}
+	void paintCompound(QWidget *widget) {
+		if (!hasCompound()) {
+			return;
+		}
+		QPainter p(widget);
+		const auto outer = widget->rect();
+		const auto base = widget->property("exdPadding").value<QMargins>();
+		for (auto i = 0; i != 4; ++i) {
+			const auto &image = compound[i];
+			if (image.isNull()) {
+				continue;
+			}
+			const auto x = (i == 0)
+				? base.left()
+				: (i == 2)
+				? (outer.width() - base.right() - image.width())
+				: ((outer.width() - image.width()) / 2);
+			const auto y = (i == 1)
+				? base.top()
+				: (i == 3)
+				? (outer.height() - base.bottom() - image.height())
+				: ((outer.height() - image.height()) / 2);
+			p.drawPixmap(x, y, image);
+		}
+	}
 	[[nodiscard]] bool active() const {
 		return click || hold || touch;
 	}
@@ -673,6 +855,7 @@ private:
 	bool _pressed = false;
 	bool _held = false;
 	bool _layoutQueued = false;
+	bool _painting = false;
 
 };
 
@@ -699,6 +882,181 @@ private:
 		int((argb >> 24) & 0xFF));
 }
 
+class PluginSeekBar final : public QSlider {
+public:
+	PluginSeekBar(QWidget *parent, const QJsonObject &node, bool material = false)
+	: QSlider(Qt::Horizontal, parent)
+	, _material(material) {
+		setSingleStep(material ? 1 : 100);
+		setPageStep(material ? 10 : 1000);
+		setMinimumHeight(style::ConvertScale(28));
+		setCursor(Qt::PointingHandCursor);
+		applyStyle(node);
+		_motion.setDuration(160);
+		_motion.setEasingCurve(QEasingCurve::OutCubic);
+		connect(&_motion, &QVariantAnimation::valueChanged, this, [=] {
+			update();
+		});
+		connect(this, &QSlider::valueChanged, this, [=] { _motion.stop(); });
+	}
+
+	void applyStyle(const QJsonObject &data) {
+		for (const auto &key : { u"inner_color"_q, u"outer_color"_q,
+				u"buffered"_q, u"line_width"_q, u"separators"_q }) {
+			if (data.contains(key)) {
+				_style.insert(key, data.value(key));
+			}
+		}
+		update();
+	}
+
+	void moveTo(int target, bool animated) {
+		const auto from = visualValue();
+		_motion.stop();
+		setValue(target);
+		if (animated && !anim::Disabled() && !isSliderDown() && from != value()) {
+			_motion.setStartValue(from);
+			_motion.setEndValue(double(value()));
+			_motion.start();
+		}
+	}
+
+private:
+	double visualValue() const {
+		return (_motion.state() == QAbstractAnimation::Running)
+			? _motion.currentValue().toDouble()
+			: double(value());
+	}
+
+	int inset() const {
+		return std::min(width() / 2, style::ConvertScale(_material ? 2 : 10));
+	}
+
+	void paintMaterial(QPainter &p) {
+		const auto range = std::max(1., maximum() - double(minimum()));
+		const auto position = std::clamp(
+			(visualValue() - minimum()) / range,
+			0.,
+			1.);
+		const auto shown = isRightToLeft() ? (1. - position) : position;
+		const auto handle = style::ConvertScale(isSliderDown() ? 2 : 4);
+		const auto track = std::min(height(), style::ConvertScale(14));
+		const auto gap = style::ConvertScale(5);
+		const auto mid = inset() + shown * (width() - 2 * inset());
+		const auto top = (height() - track) / 2.;
+		const auto active = st::windowBgActive->c;
+		const auto part = [&](double from, double till, QColor color) {
+			if (till <= from) {
+				return;
+			}
+			const auto radius = std::min(track, int(till - from)) / 2.;
+			p.setBrush(color);
+			p.drawRoundedRect(
+				QRectF(from, top, till - from, track),
+				radius,
+				radius);
+		};
+		p.setPen(Qt::NoPen);
+		part(0., mid - handle / 2. - gap, active);
+		part(mid + handle / 2. + gap, width(), Kit::Tonal());
+		p.setBrush(active);
+		const auto tall = std::min(height(), style::ConvertScale(26));
+		p.drawRoundedRect(
+			QRectF(mid - handle / 2., (height() - tall) / 2., handle, tall),
+			handle / 2.,
+			handle / 2.);
+	}
+
+	void drag(QMouseEvent *event) {
+		const auto span = std::max(1, width() - 2 * inset());
+		const auto ratio = std::clamp((event->position().x() - inset()) / span, 0., 1.);
+		setSliderPosition(qRound(minimum()
+			+ (maximum() - double(minimum())) * (isRightToLeft() ? 1. - ratio : ratio)));
+	}
+
+	void mousePressEvent(QMouseEvent *event) override {
+		if (event->button() != Qt::LeftButton) {
+			event->ignore();
+			return;
+		}
+		_motion.stop();
+		const auto guard = QPointer<PluginSeekBar>(this);
+		setSliderDown(true);
+		if (guard) {
+			drag(event);
+		}
+	}
+
+	void mouseMoveEvent(QMouseEvent *event) override {
+		if (isSliderDown()) {
+			drag(event);
+		}
+	}
+
+	void mouseReleaseEvent(QMouseEvent *event) override {
+		if (event->button() == Qt::LeftButton && isSliderDown()) {
+			const auto guard = QPointer<PluginSeekBar>(this);
+			drag(event);
+			if (guard) {
+				setSliderDown(false);
+			}
+		}
+	}
+
+	void paintEvent(QPaintEvent*) override {
+		auto p = QPainter(this);
+		p.setRenderHint(QPainter::Antialiasing);
+		if (!isEnabled()) {
+			p.setOpacity(.45);
+		}
+		if (_material) {
+			paintMaterial(p);
+			return;
+		}
+		const auto color = [&](QString key, QColor fallback) {
+			return _style.contains(key)
+				? FromArgb(int64(_style.value(key).toDouble()))
+				: fallback;
+		};
+		const auto track = color(u"inner_color"_q, st::windowBgOver->c);
+		const auto active = color(u"outer_color"_q, st::windowActiveTextFg->c);
+		const auto span = width() - 2 * inset();
+		const auto x = [&](double fraction) {
+			return inset() + span * (isRightToLeft() ? 1. - fraction : fraction);
+		};
+		const auto y = height() / 2.;
+		const auto line = style::ConvertScale(std::clamp(
+			_style.value(u"line_width"_q).toInt(4), 1, 16));
+		const auto draw = [&](double a, double b, QColor c) {
+			p.setPen(QPen(c, line, Qt::SolidLine, Qt::RoundCap));
+			p.drawLine(QPointF(x(a), y), QPointF(x(b), y));
+		};
+		draw(0., 1., track);
+		const auto buffered = std::clamp(_style.value(u"buffered"_q).toDouble(), 0., 1.);
+		if (buffered > 0.) {
+			auto muted = active;
+			muted.setAlphaF(active.alphaF() * .35);
+			draw(0., buffered, muted);
+		}
+		const auto range = std::max(1., maximum() - double(minimum()));
+		const auto position = std::clamp((visualValue() - minimum()) / range, 0., 1.);
+		draw(std::max(0., -double(minimum()) / range), position, active);
+		const auto count = std::clamp(_style.value(u"separators"_q).toInt(), 0, 1000);
+		p.setPen(QPen(st::windowBg->c, style::ConvertScale(2)));
+		for (auto i = 1; i < count - 1; ++i) {
+			p.drawPoint(QPointF(x(i / double(count - 1)), y));
+		}
+		p.setPen(Qt::NoPen);
+		p.setBrush(active);
+		const auto radius = style::ConvertScale((isSliderDown() || hasFocus()) ? 9 : 7);
+		p.drawEllipse(QPointF(x(position), y), radius, radius);
+	}
+
+	QVariantAnimation _motion;
+	QJsonObject _style;
+	const bool _material = false;
+};
+
 [[nodiscard]] int SheetWidth() {
 	return std::clamp(
 		WidthPx - int(st::boxPadding.left() + st::boxPadding.right()),
@@ -708,13 +1066,16 @@ private:
 
 [[nodiscard]] Qt::Alignment AlignmentFromGravity(int gravity) {
 	auto result = Qt::Alignment();
-	if (gravity & 0x1) result |= Qt::AlignHCenter;
-	if (gravity & 0x2) result |= Qt::AlignLeft;
-	if (gravity & 0x4) result |= Qt::AlignRight;
-	if (gravity & 0x10) result |= Qt::AlignVCenter;
-	if (gravity & 0x20) result |= Qt::AlignTop;
-	if (gravity & 0x40) result |= Qt::AlignBottom;
-	if (gravity & 0x200) result |= Qt::AlignRight;
+	switch (gravity & 0x7) {
+	case 0x1: result |= Qt::AlignHCenter; break;
+	case 0x3: result |= Qt::AlignLeft; break;
+	case 0x5: result |= Qt::AlignRight; break;
+	}
+	switch (gravity & 0x70) {
+	case 0x10: result |= Qt::AlignVCenter; break;
+	case 0x30: result |= Qt::AlignTop; break;
+	case 0x50: result |= Qt::AlignBottom; break;
+	}
 	if (!result) result = Qt::AlignLeft | Qt::AlignVCenter;
 	return result;
 }
@@ -846,6 +1207,8 @@ void ApplyFont(QWidget *widget, Fn<void(QFont&)> change) {
 	}
 }
 
+[[nodiscard]] QPixmap CanvasPixmap(int64 id);
+
 [[nodiscard]] bool ApplyProp(
 		QWidget *widget,
 		int64 id,
@@ -882,6 +1245,101 @@ void ApplyFont(QWidget *widget, Fn<void(QFont&)> change) {
 		FilterFor(widget, id)->focus = value.toBool();
 	} else if (name == u"layout_watch"_q) {
 		FilterFor(widget, id)->layout = value.toBool();
+	} else if (name == u"canvas"_q) {
+		const auto filter = FilterFor(widget, id);
+		filter->canvas = CanvasPixmap(value.toInteger());
+		widget->update();
+	} else if (name == u"accent"_q || name == u"track"_q) {
+		widget->setProperty(
+			(name == u"accent"_q) ? "exdAccent" : "exdTrack",
+			value.isDouble() ? QVariant(value.toInteger()) : QVariant());
+		const auto pick = [&](const char *key, const style::color &fallback) {
+			const auto set = widget->property(key);
+			return set.isValid()
+				? ColorText(set.toLongLong())
+				: fallback->c.name(QColor::HexArgb);
+		};
+		const auto accent = pick("exdAccent", st::windowActiveTextFg);
+		const auto track = pick("exdTrack", st::windowBgOver);
+		if (qobject_cast<QProgressBar*>(widget)) {
+			widget->setStyleSheet(u"QProgressBar { border: none;"
+				" border-radius: 2px; background: %1; }"
+				" QProgressBar::chunk { border-radius: 2px;"
+				" background: %2; }"_q.arg(track, accent));
+		} else if (qobject_cast<QCheckBox*>(widget)) {
+			RefreshStyle(widget);
+			widget->setStyleSheet(widget->styleSheet()
+				+ u" QCheckBox::indicator { width: 16px; height: 16px;"
+				" border-radius: 5px; border: 2px solid %1; }"
+				" QCheckBox::indicator:checked { background: %2;"
+				" border-color: %2; }"_q.arg(track, accent));
+		} else if (qobject_cast<QSlider*>(widget)) {
+			widget->setStyleSheet(u"QSlider::groove:horizontal {"
+				" height: 4px; border-radius: 2px; background: %1; }"
+				" QSlider::sub-page:horizontal { border-radius: 2px;"
+				" background: %2; }"
+				" QSlider::handle:horizontal { width: 14px; margin: -5px 0;"
+				" border-radius: 7px; background: %2; }"_q.arg(track, accent));
+		}
+	} else if (name == u"compound"_q) {
+		const auto list = value.toArray();
+		const auto filter = FilterFor(widget, id);
+		if (!widget->property("exdPadding").isValid()) {
+			widget->setProperty(
+				"exdPadding",
+				QVariant::fromValue(widget->contentsMargins()));
+		}
+		for (auto i = 0; i != 4; ++i) {
+			filter->compound[i] = CanvasPixmap(list[i].toInteger());
+		}
+		const auto gap = list[4].toInt();
+		const auto extra = [&](int index, bool wide) {
+			const auto &image = filter->compound[index];
+			return image.isNull()
+				? 0
+				: ((wide ? image.width() : image.height()) + gap);
+		};
+		const auto base = widget->property("exdPadding").value<QMargins>();
+		widget->setContentsMargins(base + QMargins(
+			extra(0, true),
+			extra(1, false),
+			extra(2, true),
+			extra(3, false)));
+		widget->updateGeometry();
+		widget->update();
+	} else if (name == u"scroll_v"_q || name == u"scroll_h"_q) {
+		if (const auto area = qobject_cast<QScrollArea*>(widget)) {
+			const auto policy = value.toBool()
+				? Qt::ScrollBarAsNeeded
+				: Qt::ScrollBarAlwaysOff;
+			if (name == u"scroll_v"_q) {
+				area->setVerticalScrollBarPolicy(policy);
+			} else {
+				area->setHorizontalScrollBarPolicy(policy);
+			}
+		}
+	} else if (name == u"link_color"_q || name == u"highlight_color"_q) {
+		auto palette = widget->palette();
+		palette.setColor(
+			(name == u"link_color"_q) ? QPalette::Link : QPalette::Highlight,
+			FromArgb(value.toInteger()));
+		widget->setPalette(palette);
+	} else if (name == u"corners"_q) {
+		if (image) {
+			image->setRadii(value.toArray());
+		}
+	} else if (name == u"animation"_q) {
+		if (image) {
+			image->setAnimation(value.toObject());
+		}
+	} else if (name == u"animation_play"_q) {
+		if (image) {
+			image->playAnimation(value.toBool());
+		}
+	} else if (name == u"animation_frame"_q) {
+		if (image) {
+			image->showFrame(value.toInt());
+		}
 	} else if (name == u"editor_watch"_q) {
 		FilterFor(widget, id)->keys = value.toBool();
 	} else if (name == u"enabled"_q) {
@@ -1200,7 +1658,8 @@ void ApplyCommon(QWidget *widget, const QJsonObject &node) {
 		const auto single = node.value(u"single_line"_q).toBool(false)
 			|| (node.value(u"max_lines"_q).toInt(0) == 1);
 		label->setWordWrap(!single);
-		auto font = label->font();
+		auto font = st::normalFont->f;
+		font.setPixelSize(label->fontInfo().pixelSize());
 		const auto size = node.value(u"size"_q);
 		if (size.isDouble()) {
 			font.setPixelSize(std::max(size.toInt(), 1));
@@ -1228,7 +1687,7 @@ void ApplyCommon(QWidget *widget, const QJsonObject &node) {
 		return label;
 	}
 	if (type == u"button"_q) {
-		auto button = new QPushButton(node.value(u"text"_q).toString(), parent);
+		auto button = new Kit::Button(parent, node);
 		button->setObjectName(u"exd%1"_q.arg(id));
 		button->setCursor(Qt::PointingHandCursor);
 		const auto color = node.value(u"color"_q);
@@ -1251,9 +1710,11 @@ void ApplyCommon(QWidget *widget, const QJsonObject &node) {
 		return button;
 	}
 	if (type == u"checkbox"_q || type == u"switch"_q) {
-		auto box = new QCheckBox(node.value(u"text"_q).toString(), parent);
-		box->setChecked(node.value(u"checked"_q).toBool());
-		box->setCursor(Qt::PointingHandCursor);
+		auto box = new Kit::Check(
+			parent,
+			node.value(u"text"_q).toString(),
+			node.value(u"checked"_q).toBool(),
+			type == u"switch"_q);
 		const auto color = node.value(u"color"_q);
 		if (color.isDouble()) {
 			box->setProperty("exdColor", color.toInteger());
@@ -1271,7 +1732,9 @@ void ApplyCommon(QWidget *widget, const QJsonObject &node) {
 		return box;
 	}
 	if (type == u"seekbar"_q) {
-		auto slider = new QSlider(Qt::Horizontal, parent);
+		const auto slider = node.value(u"telegram_seek"_q).toBool()
+			? new PluginSeekBar(parent, node)
+			: new PluginSeekBar(parent, node, true);
 		slider->setRange(
 			node.value(u"min"_q).toInt(0),
 			node.value(u"max"_q).toInt(100));
@@ -1336,9 +1799,53 @@ void ApplyCommon(QWidget *widget, const QJsonObject &node) {
 		Widgets[id] = label;
 		return label;
 	}
-	auto widget = new QWidget(parent);
-	widget->setObjectName(u"exd%1"_q.arg(id));
-	widget->setAttribute(Qt::WA_StyledBackground);
+	if (type == u"md3_header"_q) {
+		const auto header = new Kit::Header(
+			parent,
+			node.value(u"text"_q).toString());
+		Widgets[id] = header;
+		return header;
+	}
+	if (type == u"md3_row"_q) {
+		const auto row = new Kit::Row(parent, node);
+		if (const auto color = node.value(u"color"_q); color.isDouble()) {
+			row->setProperty("exdColor", color.toInteger());
+		}
+		QObject::connect(row, &QAbstractButton::clicked, [=] {
+			const auto toggles = row->toggles();
+			if (toggles) {
+				row->setToggled(!row->toggled());
+			}
+			auto data = QJsonObject{ { u"id"_q, double(id) } };
+			if (toggles) {
+				data.insert(u"checked"_q, row->toggled());
+			}
+			Exd::Plugins::Call(
+				toggles ? u"view_checked"_q : u"view_click"_q,
+				data);
+		});
+		Widgets[id] = row;
+		return row;
+	}
+	if (type == u"md3_chips"_q) {
+		const auto chips = new Kit::Chips(parent, node);
+		chips->chosen = [=](int index) {
+			Exd::Plugins::Call(u"view_progress"_q, QJsonObject{
+				{ u"id"_q, double(id) },
+				{ u"progress"_q, index },
+			});
+		};
+		Widgets[id] = chips;
+		return chips;
+	}
+	const auto card = node.value(u"card"_q).toBool();
+	auto widget = card
+		? static_cast<QWidget*>(new Kit::Card(parent))
+		: new QWidget(parent);
+	if (!card) {
+		widget->setObjectName(u"exd%1"_q.arg(id));
+		widget->setAttribute(Qt::WA_StyledBackground);
+	}
 	auto layout = MakeLayout(node);
 	const auto frame = type == u"framelayout"_q;
 	widget->setProperty("exdFrame", frame);
@@ -1468,10 +1975,32 @@ void ApplyUpdate(const QJsonObject &payload) {
 		return;
 	}
 	auto widget = it->second;
+	if (op == u"md3"_q) {
+		if (const auto row = dynamic_cast<Kit::Row*>(widget.data())) {
+			row->apply(payload);
+		} else if (const auto list = dynamic_cast<Kit::Chips*>(widget.data())) {
+			list->apply(payload);
+		} else if (const auto header = dynamic_cast<Kit::Header*>(
+				widget.data())) {
+			header->setText(payload.value(u"text"_q).toString());
+		}
+		return;
+	}
+	if (op == u"seek_style"_q) {
+		if (const auto slider = dynamic_cast<PluginSeekBar*>(widget.data())) {
+			slider->applyStyle(payload);
+		}
+		return;
+	}
 	if (op == u"checked"_q) {
 		if (const auto box = qobject_cast<QCheckBox*>(widget.data())) {
 			const auto blocker = QSignalBlocker(box);
 			box->setChecked(payload.value(u"value"_q).toBool());
+			if (const auto check = dynamic_cast<Kit::Check*>(box)) {
+				check->sync();
+			}
+		} else if (const auto row = dynamic_cast<Kit::Row*>(widget.data())) {
+			row->setToggled(payload.value(u"value"_q).toBool());
 		}
 		return;
 	} else if (op == u"progress"_q || op == u"max"_q || op == u"min"_q
@@ -1480,7 +2009,11 @@ void ApplyUpdate(const QJsonObject &payload) {
 		if (const auto slider = qobject_cast<QSlider*>(widget.data())) {
 			const auto blocker = QSignalBlocker(slider);
 			if (op == u"progress"_q) {
-				slider->setValue(value);
+				if (const auto seek = dynamic_cast<PluginSeekBar*>(slider)) {
+					seek->moveTo(value, payload.value(u"animated"_q).toBool());
+				} else {
+					slider->setValue(value);
+				}
 			} else if (op == u"max"_q) {
 				slider->setMaximum(value);
 			} else if (op == u"min"_q) {
@@ -1581,9 +2114,17 @@ void ApplyUpdate(const QJsonObject &payload) {
 				padding[0].toInt(), padding[1].toInt(),
 				padding[2].toInt(), padding[3].toInt());
 		} else if (padding.size() == 4) {
-			widget->setContentsMargins(
+			const auto was = widget->property("exdPadding");
+			const auto margins = QMargins(
 				padding[0].toInt(), padding[1].toInt(),
 				padding[2].toInt(), padding[3].toInt());
+			const auto extra = was.isValid()
+				? (widget->contentsMargins() - was.value<QMargins>())
+				: QMargins();
+			if (was.isValid()) {
+				widget->setProperty("exdPadding", QVariant::fromValue(margins));
+			}
+			widget->setContentsMargins(margins + extra);
 		}
 	} else if (op == u"orientation"_q) {
 		const auto vertical = payload.value(u"value"_q).toInt(0) == 1;
@@ -1645,23 +2186,302 @@ void EnsureMetrics() {
 	HeightPx = std::min(usable.height(), size.height());
 }
 
+[[nodiscard]] QTransform ReadMatrix(const QJsonArray &m) {
+	return (m.size() < 6)
+		? QTransform()
+		: QTransform(
+			m[0].toDouble(), m[3].toDouble(), m[6].toDouble(0.),
+			m[1].toDouble(), m[4].toDouble(), m[7].toDouble(0.),
+			m[2].toDouble(), m[5].toDouble(), m[8].toDouble(1.));
+}
+
+[[nodiscard]] QRectF ReadRect(const QJsonArray &r) {
+	return QRectF(
+		QPointF(r[0].toDouble(), r[1].toDouble()),
+		QPointF(r[2].toDouble(), r[3].toDouble()));
+}
+
+[[nodiscard]] QPainterPath ReadPath(const QJsonObject &data) {
+	auto result = QPainterPath();
+	result.setFillRule(data.value(u"even_odd"_q).toBool()
+		? Qt::OddEvenFill
+		: Qt::WindingFill);
+	for (const auto &value : data.value(u"parts"_q).toArray()) {
+		const auto row = value.toArray();
+		const auto kind = row[0].toString();
+		const auto at = [&](int index) { return row[index].toDouble(); };
+		if (kind == u"M"_q) {
+			result.moveTo(at(1), at(2));
+		} else if (kind == u"L"_q) {
+			result.lineTo(at(1), at(2));
+		} else if (kind == u"Q"_q) {
+			result.quadTo(at(1), at(2), at(3), at(4));
+		} else if (kind == u"C"_q) {
+			result.cubicTo(at(1), at(2), at(3), at(4), at(5), at(6));
+		} else if (kind == u"Z"_q) {
+			result.closeSubpath();
+		} else if (kind == u"R"_q) {
+			result.addRect(QRectF(QPointF(at(1), at(2)), QPointF(at(3), at(4))));
+		} else if (kind == u"O"_q) {
+			result.addEllipse(QRectF(QPointF(at(1), at(2)), QPointF(at(3), at(4))));
+		} else if (kind == u"RR"_q) {
+			result.addRoundedRect(
+				QRectF(QPointF(at(1), at(2)), QPointF(at(3), at(4))),
+				at(5),
+				at(6));
+		} else if (kind == u"A"_q) {
+			const auto rect = QRectF(
+				QPointF(at(1), at(2)),
+				QPointF(at(3), at(4)));
+			if (row[7].toBool()) {
+				result.arcMoveTo(rect, -at(5));
+			}
+			result.arcTo(rect, -at(5), -at(6));
+		}
+	}
+	return data.contains(u"matrix"_q)
+		? ReadMatrix(data.value(u"matrix"_q).toArray()).map(result)
+		: result;
+}
+
+[[nodiscard]] QImage CanvasImage(int64 id) {
+	QMutexLocker lock(&CanvasMutex);
+	const auto i = Canvases.find(id);
+	return (i != Canvases.end()) ? i->second : QImage();
+}
+
+[[nodiscard]] QBrush ReadShader(const QJsonObject &data) {
+	const auto kind = data.value(u"kind"_q).toString();
+	const auto c = data.value(u"coords"_q).toArray();
+	auto result = QBrush();
+	if (kind == u"bitmap"_q) {
+		result = QBrush(CanvasImage(data.value(u"bitmap"_q).toInteger()));
+	} else {
+		auto linear = QLinearGradient();
+		auto radial = QRadialGradient();
+		auto sweep = QConicalGradient();
+		if (kind == u"linear"_q) {
+			linear = QLinearGradient(
+				c[0].toDouble(), c[1].toDouble(),
+				c[2].toDouble(), c[3].toDouble());
+		} else if (kind == u"radial"_q) {
+			radial = QRadialGradient(
+				QPointF(c[0].toDouble(), c[1].toDouble()),
+				c[2].toDouble());
+		} else {
+			sweep = QConicalGradient(c[0].toDouble(), c[1].toDouble(), 0.);
+		}
+		auto gradient = (kind == u"linear"_q)
+			? static_cast<QGradient*>(&linear)
+			: (kind == u"radial"_q)
+			? static_cast<QGradient*>(&radial)
+			: static_cast<QGradient*>(&sweep);
+		const auto colors = data.value(u"colors"_q).toArray();
+		const auto stops = data.value(u"stops"_q).toArray();
+		for (auto i = 0; i != colors.size(); ++i) {
+			const auto position = (i < stops.size())
+				? stops[i].toDouble()
+				: (i / double(std::max(int(colors.size()) - 1, 1)));
+			gradient->setColorAt(
+				std::clamp(
+					(kind == u"sweep"_q) ? (1. - position) : position,
+					0.,
+					1.),
+				FromArgb(colors[i].toInteger()));
+		}
+		const auto tile = data.value(u"tile"_q).toInt();
+		gradient->setSpread((tile == 1)
+			? QGradient::RepeatSpread
+			: (tile == 2)
+			? QGradient::ReflectSpread
+			: QGradient::PadSpread);
+		result = QBrush(*gradient);
+	}
+	if (data.contains(u"matrix"_q)) {
+		result.setTransform(ReadMatrix(data.value(u"matrix"_q).toArray()));
+	}
+	return result;
+}
+
+[[nodiscard]] QPainter::CompositionMode ReadMode(const QString &name) {
+	static const auto modes = base::flat_map<QString, QPainter::CompositionMode>{
+		{ u"CLEAR"_q, QPainter::CompositionMode_Clear },
+		{ u"SRC"_q, QPainter::CompositionMode_Source },
+		{ u"DST"_q, QPainter::CompositionMode_Destination },
+		{ u"SRC_OVER"_q, QPainter::CompositionMode_SourceOver },
+		{ u"DST_OVER"_q, QPainter::CompositionMode_DestinationOver },
+		{ u"SRC_IN"_q, QPainter::CompositionMode_SourceIn },
+		{ u"DST_IN"_q, QPainter::CompositionMode_DestinationIn },
+		{ u"SRC_OUT"_q, QPainter::CompositionMode_SourceOut },
+		{ u"DST_OUT"_q, QPainter::CompositionMode_DestinationOut },
+		{ u"SRC_ATOP"_q, QPainter::CompositionMode_SourceAtop },
+		{ u"DST_ATOP"_q, QPainter::CompositionMode_DestinationAtop },
+		{ u"XOR"_q, QPainter::CompositionMode_Xor },
+		{ u"ADD"_q, QPainter::CompositionMode_Plus },
+		{ u"MULTIPLY"_q, QPainter::CompositionMode_Multiply },
+		{ u"SCREEN"_q, QPainter::CompositionMode_Screen },
+		{ u"OVERLAY"_q, QPainter::CompositionMode_Overlay },
+		{ u"DARKEN"_q, QPainter::CompositionMode_Darken },
+		{ u"LIGHTEN"_q, QPainter::CompositionMode_Lighten },
+	};
+	const auto i = modes.find(name);
+	return (i != modes.end())
+		? i->second
+		: QPainter::CompositionMode_SourceOver;
+}
+
+void PaintShape(
+		QPainter &p,
+		const QString &name,
+		const QJsonObject &op,
+		const QJsonObject &paint,
+		const QColor &color) {
+	if (name == u"rrect"_q) {
+		p.drawRoundedRect(
+			ReadRect(op.value(u"rect"_q).toArray()),
+			op.value(u"rx"_q).toDouble(),
+			op.value(u"ry"_q).toDouble());
+	} else if (name == u"rect"_q) {
+		p.drawRect(ReadRect(op.value(u"rect"_q).toArray()));
+	} else if (name == u"oval"_q) {
+		p.drawEllipse(ReadRect(op.value(u"rect"_q).toArray()));
+	} else if (name == u"path"_q) {
+		p.drawPath(ReadPath(op.value(u"path"_q).toObject()));
+	} else if (name == u"points"_q) {
+		const auto list = op.value(u"points"_q).toArray();
+		for (auto i = 0; i + 1 < list.size(); i += 2) {
+			p.drawPoint(QPointF(list[i].toDouble(), list[i + 1].toDouble()));
+		}
+	} else if (name == u"circle"_q) {
+		p.drawEllipse(
+			QPointF(op.value(u"cx"_q).toDouble(), op.value(u"cy"_q).toDouble()),
+			op.value(u"radius"_q).toDouble(),
+			op.value(u"radius"_q).toDouble());
+	} else if (name == u"line"_q) {
+		const auto from = op.value(u"from"_q).toArray();
+		const auto to = op.value(u"to"_q).toArray();
+		p.drawLine(
+			QPointF(from[0].toDouble(), from[1].toDouble()),
+			QPointF(to[0].toDouble(), to[1].toDouble()));
+	} else if (name == u"arc"_q) {
+		const auto rect = ReadRect(op.value(u"rect"_q).toArray());
+		const auto start = int(-op.value(u"start"_q).toDouble() * 16.);
+		const auto sweep = int(-op.value(u"sweep"_q).toDouble() * 16.);
+		if (op.value(u"center"_q).toBool()) {
+			p.drawPie(rect, start, sweep);
+		} else if (p.brush().style() != Qt::NoBrush) {
+			p.drawChord(rect, start, sweep);
+		} else {
+			p.drawArc(rect, start, sweep);
+		}
+	} else if (name == u"text"_q) {
+		auto font = QGuiApplication::font();
+		const auto family = paint.value(u"family"_q).toString();
+		if (!family.isEmpty()) {
+			font.setFamily(family);
+		}
+		font.setPixelSize(std::max(
+			int(base::SafeRound(paint.value(u"text_size"_q).toDouble(16.))),
+			1));
+		font.setBold(paint.value(u"bold"_q).toBool(false));
+		font.setItalic(paint.value(u"italic"_q).toBool());
+		font.setUnderline(paint.value(u"underline"_q).toBool());
+		font.setStrikeOut(paint.value(u"strike"_q).toBool());
+		if (const auto spacing = paint.value(u"spacing"_q).toDouble()) {
+			font.setLetterSpacing(
+				QFont::PercentageSpacing,
+				100. + spacing * 100.);
+		}
+		p.setFont(font);
+		const auto text = op.value(u"text"_q).toString();
+		const auto align = paint.value(u"text_align"_q).toInt(0);
+		const auto width = QFontMetricsF(font).horizontalAdvance(text);
+		const auto shift = (align == 1) ? (width / 2.) : (align == 2) ? width : 0.;
+		const auto point = QPointF(
+			op.value(u"x"_q).toDouble() - shift,
+			op.value(u"y"_q).toDouble());
+		if (paint.value(u"style"_q).toInt() || paint.contains(u"shader"_q)) {
+			auto path = QPainterPath();
+			path.addText(point, font, text);
+			p.drawPath(path);
+		} else {
+			p.setPen(color);
+			p.drawText(point, text);
+		}
+	} else if (name == u"bitmap"_q) {
+		auto image = CanvasImage(op.value(u"bitmap"_q).toInteger());
+		if (image.isNull()) {
+			return;
+		}
+		const auto filter = paint.value(u"filter"_q).toArray();
+		if (filter.size() == 2) {
+			QPainter q(&image);
+			q.setCompositionMode(ReadMode(filter[1].toString()));
+			q.fillRect(image.rect(), FromArgb(filter[0].toInteger()));
+		}
+		p.save();
+		p.setOpacity(p.opacity() * color.alphaF());
+		p.setRenderHint(QPainter::SmoothPixmapTransform);
+		if (op.contains(u"matrix"_q)) {
+			p.setTransform(ReadMatrix(op.value(u"matrix"_q).toArray()), true);
+		}
+		const auto target = op.value(u"target"_q).toArray();
+		const auto source = op.value(u"source"_q).toArray();
+		if (target.size() == 4) {
+			p.drawImage(
+				ReadRect(target),
+				image,
+				(source.size() == 4) ? ReadRect(source) : QRectF(image.rect()));
+		} else {
+			p.drawImage(
+				QPointF(op.value(u"x"_q).toDouble(), op.value(u"y"_q).toDouble()),
+				image);
+		}
+		p.restore();
+	}
+}
+
 void PaintOps(QPainter &p, const QJsonArray &ops) {
+	auto saved = 0;
 	for (const auto &value : ops) {
 		const auto op = value.toObject();
-		const auto paint = op.value(u"paint"_q).toObject();
-		const auto color = FromArgb(paint.value(u"color"_q).toInteger(0xFF000000));
-		const auto style = paint.value(u"style"_q).toInt(0);
-		QPen pen(color);
-		if (style == 1) {
-			pen.setWidthF(paint.value(u"stroke_width"_q).toDouble(1.));
-			p.setPen(pen);
-			p.setBrush(Qt::NoBrush);
-		} else {
-			p.setPen(Qt::NoPen);
-			p.setBrush(color);
-		}
 		const auto name = op.value(u"op"_q).toString();
-		if (name == u"blur"_q) {
+		if (name == u"save"_q) {
+			p.save();
+			++saved;
+			if (op.contains(u"alpha"_q)) {
+				p.setOpacity(p.opacity() * op.value(u"alpha"_q).toDouble(1.));
+			}
+			continue;
+		} else if (name == u"restore"_q) {
+			if (saved > 0) {
+				p.restore();
+				--saved;
+			}
+			continue;
+		} else if (name == u"concat"_q) {
+			p.setTransform(ReadMatrix(op.value(u"matrix"_q).toArray()), true);
+			continue;
+		} else if (name == u"clip"_q) {
+			const auto path = ReadPath(op.value(u"path"_q).toObject());
+			if (op.value(u"out"_q).toBool()) {
+				auto whole = QPainterPath();
+				whole.addRect(QRectF(-1e5, -1e5, 2e5, 2e5));
+				p.setClipPath(whole.subtracted(path), Qt::IntersectClip);
+			} else {
+				p.setClipPath(path, Qt::IntersectClip);
+			}
+			continue;
+		} else if (name == u"fill"_q) {
+			p.save();
+			p.setCompositionMode(ReadMode(op.value(u"mode"_q).toString()));
+			p.resetTransform();
+			p.fillRect(
+				QRect(0, 0, p.device()->width(), p.device()->height()),
+				FromArgb(op.value(u"color"_q).toInteger()));
+			p.restore();
+			continue;
+		} else if (name == u"blur"_q) {
 			if (const auto image = dynamic_cast<QImage*>(p.device())) {
 				const auto radius = std::clamp(op.value(u"radius"_q).toInt(8), 1, 64);
 				auto blurred = Images::BlurLargeImage(image->copy(), radius);
@@ -1672,68 +2492,81 @@ void PaintOps(QPainter &p, const QJsonArray &ops) {
 			}
 			continue;
 		}
-		if (name == u"rrect"_q) {
-			const auto rect = op.value(u"rect"_q).toArray();
-			p.drawRoundedRect(
-				QRectF(
-					rect[0].toDouble(), rect[1].toDouble(),
-					rect[2].toDouble() - rect[0].toDouble(),
-					rect[3].toDouble() - rect[1].toDouble()),
-				op.value(u"rx"_q).toDouble(),
-				op.value(u"ry"_q).toDouble());
-		} else if (name == u"rect"_q) {
-			const auto rect = op.value(u"rect"_q).toArray();
-			p.drawRect(QRectF(
-				rect[0].toDouble(), rect[1].toDouble(),
-				rect[2].toDouble() - rect[0].toDouble(),
-				rect[3].toDouble() - rect[1].toDouble()));
-		} else if (name == u"circle"_q) {
-			p.drawEllipse(
-				QPointF(op.value(u"cx"_q).toDouble(), op.value(u"cy"_q).toDouble()),
-				op.value(u"radius"_q).toDouble(),
-				op.value(u"radius"_q).toDouble());
-		} else if (name == u"line"_q) {
-			const auto from = op.value(u"from"_q).toArray();
-			const auto to = op.value(u"to"_q).toArray();
-			p.drawLine(
-				QPointF(from[0].toDouble(), from[1].toDouble()),
-				QPointF(to[0].toDouble(), to[1].toDouble()));
-		} else if (name == u"arc"_q) {
-			const auto rect = op.value(u"rect"_q).toArray();
-			p.drawArc(
-				QRectF(
-					rect[0].toDouble(), rect[1].toDouble(),
-					rect[2].toDouble() - rect[0].toDouble(),
-					rect[3].toDouble() - rect[1].toDouble()),
-				int(op.value(u"start"_q).toDouble() * 16.),
-				int(op.value(u"sweep"_q).toDouble() * 16.));
-		} else if (name == u"text"_q) {
-			auto font = QGuiApplication::font();
-			font.setPixelSize(int(paint.value(u"text_size"_q).toDouble(16.)));
-			font.setBold(paint.value(u"bold"_q).toBool(false));
-			p.setFont(font);
-			p.setPen(color);
-			const auto text = op.value(u"text"_q).toString();
-			const auto x = op.value(u"x"_q).toDouble();
-			const auto y = op.value(u"y"_q).toDouble();
-			const auto align = paint.value(u"text_align"_q).toInt(0);
-			const auto width = QFontMetricsF(font).horizontalAdvance(text);
-			auto point = QPointF(x, y);
-			if (align == 1) {
-				point.setX(x - width / 2.);
-			} else if (align == 2) {
-				point.setX(x - width);
+		const auto paint = op.value(u"paint"_q).toObject();
+		const auto color = FromArgb(paint.value(u"color"_q).toInteger(0xFF000000));
+		const auto style = paint.value(u"style"_q).toInt(0);
+		const auto shader = paint.value(u"shader"_q).toObject();
+		const auto brush = shader.isEmpty()
+			? QBrush(color)
+			: ReadShader(shader);
+		auto pen = QPen(brush, std::max(paint.value(u"stroke_width"_q).toDouble(1.), 0.));
+		const auto cap = paint.value(u"cap"_q).toInt();
+		const auto join = paint.value(u"join"_q).toInt();
+		pen.setCapStyle((cap == 1)
+			? Qt::RoundCap
+			: (cap == 2)
+			? Qt::SquareCap
+			: Qt::FlatCap);
+		pen.setJoinStyle((join == 1)
+			? Qt::RoundJoin
+			: (join == 2)
+			? Qt::BevelJoin
+			: Qt::MiterJoin);
+		const auto dash = paint.value(u"dash"_q).toArray();
+		if (!dash.isEmpty() && pen.widthF() > 0.) {
+			auto pattern = QList<qreal>();
+			for (const auto &length : dash) {
+				pattern.push_back(length.toDouble() / pen.widthF());
 			}
-			p.drawText(point, text);
-		} else if (name == u"bitmap"_q) {
-			QMutexLocker lock(&CanvasMutex);
-			const auto it = Canvases.find(op.value(u"bitmap"_q).toInteger());
-			if (it != Canvases.end()) {
-				p.drawImage(
-					QPointF(op.value(u"x"_q).toDouble(), op.value(u"y"_q).toDouble()),
-					it->second);
+			if (pattern.size() % 2) {
+				pattern += pattern;
 			}
+			pen.setDashPattern(pattern);
+			pen.setDashOffset(
+				paint.value(u"dash_phase"_q).toDouble() / pen.widthF());
 		}
+		const auto stroked = (style != 0)
+			|| (name == u"line"_q)
+			|| (name == u"points"_q);
+		const auto setup = [&](QPainter &q) {
+			q.setPen(stroked ? pen : QPen(Qt::NoPen));
+			q.setBrush((style == 1) ? QBrush(Qt::NoBrush) : brush);
+			q.setRenderHint(QPainter::Antialiasing);
+		};
+		p.save();
+		const auto shadow = paint.value(u"shadow"_q).toArray();
+		if (shadow.size() == 4 && shadow[0].toDouble() > 0.) {
+			auto layer = QImage(
+				QSize(p.device()->width(), p.device()->height()),
+				QImage::Format_ARGB32_Premultiplied);
+			layer.fill(Qt::transparent);
+			{
+				QPainter q(&layer);
+				q.setTransform(p.transform());
+				q.translate(shadow[1].toDouble(), shadow[2].toDouble());
+				setup(q);
+				PaintShape(q, name, op, paint, color);
+				q.resetTransform();
+				q.setCompositionMode(QPainter::CompositionMode_SourceIn);
+				q.fillRect(layer.rect(), FromArgb(shadow[3].toInteger()));
+			}
+			layer = Images::BlurLargeImage(
+				std::move(layer),
+				std::clamp(int(shadow[0].toDouble()), 1, 64));
+			const auto transform = p.transform();
+			p.resetTransform();
+			p.drawImage(0, 0, layer);
+			p.setTransform(transform);
+		}
+		if (paint.contains(u"mode"_q)) {
+			p.setCompositionMode(ReadMode(paint.value(u"mode"_q).toString()));
+		}
+		setup(p);
+		PaintShape(p, name, op, paint, color);
+		p.restore();
+	}
+	while (saved-- > 0) {
+		p.restore();
 	}
 }
 
@@ -1800,6 +2633,40 @@ void ReadOverlayGeometry(OverlayEntry &entry, const QJsonObject &data) {
 }
 
 } // namespace
+
+void StoreCanvas(int64 id, QImage image) {
+	QMutexLocker lock(&CanvasMutex);
+	Canvases[id] = std::move(image);
+	if (Canvases.size() > 4096) {
+		Canvases.erase(Canvases.begin());
+	}
+}
+
+void Paint(QPainter &p, const QJsonArray &ops) {
+	PaintOps(p, ops);
+}
+
+QWidget *Build(const QJsonObject &node, QWidget *parent) {
+	EnsureMetrics();
+	return BuildNode(node, parent);
+}
+
+void AddSiteViews(
+		not_null<Ui::GenericBox*> box,
+		const QString &site,
+		QJsonObject args) {
+	const auto result = Exd::Plugins::RunSite(site, std::move(args));
+	for (const auto &value : result.value(u"views"_q).toArray()) {
+		const auto root = Build(value.toObject(), nullptr);
+		if (!root) {
+			continue;
+		}
+		auto holder = object_ptr<SheetHolder>(new SheetHolder(box));
+		const auto raw = holder.data();
+		raw->setContent(root);
+		box->addRow(std::move(holder), QMargins());
+	}
+}
 
 bool FillBox(not_null<Ui::GenericBox*> box, int64 id, const QJsonObject &rootJson) {
 	EnsureMetrics();
@@ -2002,9 +2869,84 @@ void RenderCanvas(int64 id, int width, int height, const QString &ops) {
 	}
 	QMutexLocker lock(&CanvasMutex);
 	Canvases[id] = std::move(image);
-	if (Canvases.size() > 128) {
+	if (Canvases.size() > 4096) {
 		Canvases.erase(Canvases.begin());
 	}
+}
+
+void ReleaseCanvas(int64 id) {
+	QMutexLocker lock(&CanvasMutex);
+	Canvases.erase(id);
+}
+
+namespace {
+
+struct FrameSource {
+	std::unique_ptr<Ui::FrameGenerator> generator;
+	int index = 0;
+};
+
+QMutex FramesMutex;
+base::flat_map<QString, FrameSource> FrameSources;
+
+[[nodiscard]] FrameSource *FindFrames(const QString &path) {
+	const auto i = FrameSources.find(path);
+	if (i != FrameSources.end()) {
+		return &i->second;
+	}
+	auto generator = MakeFrames(path);
+	if (!generator || !generator->count()) {
+		return nullptr;
+	} else if (FrameSources.size() > 15) {
+		FrameSources.erase(FrameSources.begin());
+	}
+	return &FrameSources.emplace(
+		path,
+		FrameSource{ std::move(generator) }).first->second;
+}
+
+} // namespace
+
+QString FramesInfo(const QString &path) {
+	QMutexLocker lock(&FramesMutex);
+	const auto source = FindFrames(path);
+	return source
+		? QString::fromUtf8(QJsonDocument(QJsonObject{
+			{ u"frames"_q, source->generator->count() },
+			{ u"rate"_q, source->generator->rate() },
+		}).toJson(QJsonDocument::Compact))
+		: u"{}"_q;
+}
+
+bool RenderFrame(const QString &path, int index, QSize size, int64 id) {
+	if (size.isEmpty() || size.width() > 4096 || size.height() > 4096) {
+		return false;
+	}
+	QMutexLocker lock(&FramesMutex);
+	const auto source = FindFrames(path);
+	if (!source) {
+		return false;
+	}
+	index = std::clamp(index, 0, std::max(source->generator->count() - 1, 0));
+	if (index < source->index) {
+		source->generator->jumpToStart();
+		source->index = 0;
+	}
+	auto image = QImage();
+	while (source->index <= index) {
+		const auto frame = source->generator->renderNext(
+			std::move(image),
+			size,
+			Qt::KeepAspectRatio);
+		if (frame.image.isNull()) {
+			return false;
+		}
+		image = frame.image;
+		++source->index;
+	}
+	StoreCanvas(id, image.convertToFormat(
+		QImage::Format_ARGB32_Premultiplied));
+	return true;
 }
 
 double MeasureText(const QString &text, int sizePx, bool bold) {

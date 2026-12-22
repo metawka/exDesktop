@@ -58,6 +58,7 @@ public:
 
 		QDateTime date;
 		QDateTime editedDate;
+		QString exdTime;
 		QString author;
 		EffectId effectId = 0;
 		int64 tonStake = 0;

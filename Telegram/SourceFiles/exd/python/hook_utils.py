@@ -8,7 +8,7 @@ def find_class(class_name: str = None, **kwargs) -> Any:
     found = exd_java.lookup(str(name))
     if found is not None:
         return found
-    return _compat.Missing(str(name))
+    return _compat.MissingClass(str(name))
 
 
 def _as_class(obj):
@@ -58,7 +58,7 @@ def java_class(clazz: Any) -> Any:
         if name in ("int", "long", "double", "float", "byte", "short", "boolean", "char", "void"):
             return exd_java._type_info(name)
         found = find_class(name)
-        if found is None or type(found).__name__ == "Missing":
+        if found is None or not found:
             return None
         clazz = found
     if isinstance(clazz, exd_java.JavaClassInfo):
@@ -78,8 +78,9 @@ def get_method(clazz: Any, method_name: str, *param_types: Any) -> Any:
     owner = java_class(clazz)
     if owner is None:
         return None
-    method = owner.getDeclaredMethod(method_name, *param_types)
-    if method is None or type(method).__name__ == "Missing":
+    try:
+        method = owner.getDeclaredMethod(method_name, *param_types)
+    except Exception:
         return None
     try:
         method.setAccessible(True)
@@ -92,8 +93,9 @@ def get_constructor(clazz: Any, *param_types: Any) -> Any:
     owner = java_class(clazz)
     if owner is None:
         return None
-    constructor = owner.getDeclaredConstructor(*param_types)
-    if constructor is None or type(constructor).__name__ == "Missing":
+    try:
+        constructor = owner.getDeclaredConstructor(*param_types)
+    except Exception:
         return None
     try:
         constructor.setAccessible(True)
@@ -106,8 +108,11 @@ def get_field(clazz: Any, field_name: str = None, *args) -> Any:
     import exd_java
     owner = java_class(clazz) if isinstance(clazz, (str, type, exd_java.JavaClassInfo)) else None
     if owner is not None and field_name is not None and not args:
-        field = owner.getDeclaredField(field_name)
-        if field is not None and type(field).__name__ != "Missing":
+        try:
+            field = owner.getDeclaredField(field_name)
+        except Exception:
+            return None
+        if field is not None:
             try:
                 field.setAccessible(True)
             except Exception:

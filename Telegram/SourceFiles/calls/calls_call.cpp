@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "calls/calls_call.h"
+#include "exd/exd_plugins.h"
 
 #include "apiwrap.h"
 #include "base/platform/base_platform_info.h"
@@ -1455,6 +1456,41 @@ void Call::setState(State state) {
 	}
 	if (was != state) {
 		_state = state;
+		if (Exd::Plugins::HasUiHook(u"call_state"_q)) {
+			const auto name = [&] {
+				switch (state) {
+				case State::Requesting: return u"requesting"_q;
+				case State::Ringing: return u"ringing"_q;
+				case State::Waiting: return u"waiting"_q;
+				case State::WaitingIncoming: return u"waiting_incoming"_q;
+				case State::ExchangingKeys: return u"exchanging"_q;
+				case State::WaitingInit: return u"init"_q;
+				case State::WaitingInitAck: return u"init_ack"_q;
+				case State::Established: return u"established"_q;
+				case State::HangingUp: return u"hanging_up"_q;
+				case State::Ended:
+				case State::EndedByOtherDevice: return u"ended"_q;
+				case State::Failed: return u"failed"_q;
+				case State::Busy: return u"busy"_q;
+				default: return QString();
+				}
+			}();
+			const auto last = (state == State::Ended)
+				|| (state == State::EndedByOtherDevice)
+				|| (state == State::Failed)
+				|| (state == State::Busy);
+			const auto first = (was == State::Starting)
+				|| (state == State::WaitingIncoming);
+			const auto dialog = double(Exd::Plugins::DialogId(_user));
+			crl::on_main([=] {
+				Exd::Plugins::NotifySite(u"call_state"_q, {
+					{ u"dialog_id"_q, dialog },
+					{ u"state"_q, name },
+					{ u"first"_q, first },
+					{ u"last"_q, last },
+				});
+			});
+		}
 
 		if (true
 			&& state != State::Starting

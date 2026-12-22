@@ -4630,6 +4630,20 @@ void ApiWrap::sendFiles(
 			return;
 		}
 	}
+	if (list.files.size() == 1
+		&& Exd::Plugins::SiteCancelled(
+			(list.files.front().type == Ui::PreparedFile::Type::Video)
+				? u"send_video"_q
+				: (list.files.front().type == Ui::PreparedFile::Type::Photo
+					&& type == SendMediaType::Photo)
+				? u"send_photo"_q
+				: u"send_document"_q, {
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(action.history->peer)) },
+			{ u"path"_q, list.files.front().path },
+			{ u"caption"_q, list.files.front().caption.text },
+		})) {
+		return;
+	}
 	if (_session->data().exdIsDeleted(action.replyTo.messageId)) {
 		auto quote = list.files.empty()
 			? TextWithTags()
@@ -5470,6 +5484,20 @@ void ApiWrap::sendInlineResult(
 		SendAction action,
 		std::optional<MsgId> localMessageId,
 		Fn<void(bool)> done) {
+	if (Exd::Plugins::SiteCancelled(u"inline_result"_q, {
+		{ u"dialog_id"_q, double(Exd::Plugins::DialogId(action.history->peer)) },
+		{ u"result_id"_q, data->getId() },
+		{ u"query_id"_q, QString::number(data->getQueryId()) },
+		{ u"url"_q, data->contentUrl() },
+		{ u"bot_id"_q, double(peerToUser(bot->id).bare) },
+		{ u"silent"_q, action.options.silent.value_or(false) },
+		{ u"schedule"_q, double(action.options.scheduled) },
+	})) {
+		if (done) {
+			done(false);
+		}
+		return;
+	}
 	StripEphemeralReply(_session, action.replyTo);
 	sendAction(action);
 

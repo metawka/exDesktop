@@ -34,6 +34,8 @@ public:
 	bool hasBack() const override {
 		return true;
 	}
+	int exdNextTop() const override;
+	int exdContentHeight() const override;
 	void setInnerFocus() override;
 	void activate() override;
 	void finished() override;
@@ -75,7 +77,7 @@ private:
 
 	void stopCheck();
 
-	object_ptr<Ui::LinkButton> _noTelegramCode;
+	object_ptr<Ui::RoundButton> _noTelegramCode;
 	mtpRequestId _noTelegramCodeRequestId = 0;
 
 	object_ptr<Ui::CodeInput> _code;

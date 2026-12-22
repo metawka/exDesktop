@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_chat_filters_remove_manager.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_chat_filters.h"
 #include "apiwrap.h"
@@ -64,6 +65,12 @@ void RemoveComplexChatFilter::request(
 	const auto &list = session->data().chatsFilters().list();
 	const auto i = ranges::find(list, id, &Data::ChatFilter::id);
 	const auto filter = (i != end(list)) ? *i : Data::ChatFilter();
+	if (Exd::Plugins::SiteCancelled(u"filter_delete"_q, {
+		{ u"filter_id"_q, id },
+		{ u"title"_q, filter.titleText().text },
+	})) {
+		return;
+	}
 	const auto has = filter.hasMyLinks();
 	const auto confirm = [=](Fn<void()> action, bool onlyWhenHas = false) {
 		if (!has && onlyWhenHas) {

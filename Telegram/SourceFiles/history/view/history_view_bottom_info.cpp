@@ -34,6 +34,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/text/text_utilities.h"
 #include "ui/painter.h"
 #include "exd/exd_config.h"
+#include "exd/exd_plugins.h"
 #include "exd/exd_utils.h"
 #include "window/window_session_controller.h"
 
@@ -565,7 +566,9 @@ void BottomInfo::layoutDateText() {
 		: deleted + edited + ((_data.flags
 			& (Data::Flag::ForwardedDate | Data::Flag::FullDate))
 		? Ui::FormatDateTimeSavedFrom(_data.date)
-		: Exd::FormatTime(_data.date.time()));
+		: _data.exdTime.isEmpty()
+		? Exd::FormatTime(_data.date.time())
+		: _data.exdTime);
 	const auto afterAuthor = prefix + date;
 	const auto afterAuthorWidth = st::msgDateFont->width(afterAuthor);
 	const auto authorWidth = st::msgDateFont->width(author);
@@ -758,6 +761,15 @@ BottomInfo::Data BottomInfoDataFromMessage(not_null<Message*> message) {
 
 	auto result = BottomInfo::Data();
 	result.date = message->dateTime();
+	const auto time = Exd::FormatTime(result.date.time());
+	const auto changed = Exd::Plugins::SiteValue(
+		u"message_time"_q,
+		time,
+		{},
+		item).toString();
+	if (!changed.isEmpty() && changed != time) {
+		result.exdTime = changed;
+	}
 	result.effectId = item->effectId();
 	if (message->hasOutLayout()) {
 		result.flags |= Flag::OutLayout;

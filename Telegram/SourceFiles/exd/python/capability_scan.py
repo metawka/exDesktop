@@ -555,6 +555,43 @@ def _scan_archive(path: str) -> Dict[str, List[str]]:
 
 
 def scan(path: str) -> Dict[str, List[str]]:
+    found = _scan_path(path)
+    if found.pop(PERM_HOOKS, None) is None:
+        return found
+    try:
+        import compat_scan
+        import exd_groups
+        for cls, method in compat_scan.hook_names(path):
+            short = re.split(r"[.$]", str(cls))[-1]
+            names = found.setdefault(exd_groups.key(short, method), [])
+            name = "%s.%s" % (short, method)
+            if name not in names:
+                names.append(name)
+    except Exception:
+        pass
+    try:
+        _guess_hooks(path, found)
+    except Exception:
+        pass
+    if not any(key.startswith("hooks.") for key in found):
+        found["hooks.menu"] = ["Xposed"]
+    return found
+
+
+def _guess_hooks(path, found):
+    import base_plugin
+    import exd_alias
+    import exd_groups
+    words = set(re.findall(r"[A-Za-z_]\w*", " ".join(re.findall(r"[\"']([\w.$ ]{3,160})[\"']", _read_text(path)))))
+    for cls, method in list(base_plugin._VIRTUAL_HOOKS) + list(exd_alias.TABLE):
+        if cls in words and method in words:
+            names = found.setdefault(exd_groups.key(cls, method), [])
+            name = "%s.%s" % (cls, method)
+            if name not in names:
+                names.append(name)
+
+
+def _scan_path(path: str) -> Dict[str, List[str]]:
     try:
         if zipfile.is_zipfile(path):
             return _scan_archive(path)

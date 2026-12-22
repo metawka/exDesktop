@@ -583,7 +583,7 @@ class _Namespace:
             cls = lookup("TL_" + item[0].lower() + item[1:]) if item else None
         if cls is None:
             import _compat
-            return _compat.Stub(self._name + "." + item)
+            return _compat.member("org.telegram.tgnet." + self._name.replace("TL_", "tl.TL_") if self._name.startswith("TL_") else "org.telegram.tgnet.TLRPC", item)
         return cls
 
 

@@ -6,7 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_filters_menu.h"
+#include "exd/exd_app_icon.h"
 #include "exd/exd_config.h"
+#include "ui/painter.h"
 
 #include "api/api_chat_filters.h"
 #include "apiwrap.h"
@@ -108,8 +110,10 @@ FiltersMenu::FiltersMenu(
 , _scroll(&_outer)
 , _container(
 	_scroll.setOwnedWidget(
-		object_ptr<Ui::VerticalLayout>(&_scroll))) {
-
+		object_ptr<Ui::VerticalLayout>(&_scroll)))
+, _footer(&_outer)
+, _blocks(style::Md3Grouped()) {
+	_footer->hide();
 	_drag.timer.setCallback([=] {
 		if (_drag.filterId >= 0) {
 			_session->setActiveChatsFilter(_drag.filterId);
@@ -146,18 +150,65 @@ void FiltersMenu::setup() {
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::windowFiltersButton.textBg);
 		p.drawRect(clip);
+		if (_blocks) {
+			const auto side = style::ConvertScale(8);
+			const auto radius = style::ConvertScale(24);
+			const auto list = _list
+				? (_list->y() + _list->height() - _scroll.scrollTop())
+				: 0;
+			const auto bottom = std::clamp(
+				_scroll.y() + list + side,
+				_menu.height(),
+				std::max(_scroll.y() + _scroll.height(), _menu.height()));
+			auto hq = PainterHighQualityEnabler(p);
+			p.setBrush(Ui::Md3PlaqueBg(st::windowFiltersButton.textBg->c));
+			p.drawRoundedRect(
+				QRect(
+					side,
+					side,
+					_outer.width() - 2 * side,
+					bottom - side),
+				radius,
+				radius);
+		}
 	}, _outer.lifetime());
 
+	const auto paintBlock = [=](
+			not_null<QWidget*> canvas,
+			QRect rect,
+			float64 hover) {
+		auto p = QPainter(canvas);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto radius = style::ConvertScale(24);
+		p.setPen(Qt::NoPen);
+		p.setBrush(anim::color(
+			Ui::Md3PlaqueBg(st::windowFiltersButton.textBg->c),
+			st::windowFiltersButton.textFgActive->c,
+			.06 * hover));
+		p.drawRoundedRect(rect, radius, radius);
+	};
+	if (_blocks) {
+		_footer->show();
+		_menu.setPlaque(true, [] {});
+		_scroll.scrolls() | rpl::on_next([=] {
+			_outer.update();
+		}, _outer.lifetime());
+		_footer->paintRequest() | rpl::on_next([=] {
+			if (_setup) {
+				const auto side = style::ConvertScale(8);
+				paintBlock(
+					_footer.data(),
+					_footer->rect().marginsRemoved({ side, 0, side, side }),
+					_setup->plaqueHover());
+			}
+		}, _footer->lifetime());
+		_footer->heightValue() | rpl::on_next([=] {
+			updateGeometry();
+		}, _footer->lifetime());
+	}
 	_parent->heightValue(
-	) | rpl::on_next([=](int height) {
-		const auto width = st::windowFiltersWidth;
-		_outer.setGeometry({ 0, 0, width, height });
-		_menu.resizeToWidth(width);
-		_menu.move(0, 0);
-		_scroll.setGeometry(
-			{ 0, _menu.height(), width, height - _menu.height() });
-		_container->resizeToWidth(width);
-		_container->move(0, 0);
+	) | rpl::on_next([=] {
+		updateGeometry();
 	}, _outer.lifetime());
 
 	auto premium = Data::AmPremiumValue(&_session->session());
@@ -208,7 +259,7 @@ void FiltersMenu::setup() {
 			return;
 		}
 		_setup = prepareButton(
-			_container,
+			bottomLayout(),
 			-1,
 			{ TextWithEntities{ tr::lng_filters_setup(tr::now) } },
 			Ui::FilterIcon::Edit);
@@ -244,16 +295,79 @@ void FiltersMenu::setupDragAndDrop() {
 		});
 }
 
+not_null<Ui::VerticalLayout*> FiltersMenu::bottomLayout() {
+	return _blocks ? not_null(_footer.data()) : _container;
+}
+
+void FiltersMenu::updateGeometry() {
+	const auto width = st::windowFiltersWidth;
+	const auto height = _parent->height();
+	_outer.setGeometry({ 0, 0, width, height });
+	_menu.resizeToWidth(width);
+	_menu.move(0, 0);
+	auto bottom = height;
+	if (_blocks) {
+		_footer->resizeToWidth(width);
+		bottom = std::max(height - _footer->height(), _menu.height());
+		_footer->move(0, bottom);
+	}
+	_scroll.setGeometry(
+		{ 0, _menu.height(), width, bottom - _menu.height() });
+	_container->resizeToWidth(width);
+}
+
 void FiltersMenu::setupMainMenuIcon() {
+	const auto cache = _menu.lifetime().make_state<
+		std::pair<QString, QImage>>();
+	_menu.setIconPainter([=](QPainter &p, QRect rect, QColor) {
+		const auto size = style::ConvertScale(34);
+		const auto ratio = style::DevicePixelRatio();
+		const auto key = Exd::String(u"app_icon"_q)
+			+ '|'
+			+ QString::number(size * ratio);
+		if (cache->first != key || cache->second.isNull()) {
+			cache->first = key;
+			cache->second = Exd::AppIcon::Render(
+				size * ratio,
+				Exd::String(u"app_icon"_q),
+				true);
+			cache->second.setDevicePixelRatio(ratio);
+		}
+		const auto left = rect.x() + (rect.width() - size) / 2;
+		const auto top = rect.y()
+			+ (rect.height() - size) / 2
+			+ (_blocks ? style::ConvertScale(3) : 0);
+		p.drawImage(left, top, cache->second);
+		if (_menuDot.isValid()) {
+			auto hq = PainterHighQualityEnabler(p);
+			const auto dot = style::ConvertScale(11);
+			const auto shift = style::ConvertScale(3);
+			const auto line = style::ConvertScale(2);
+			const auto x = left + size + shift - dot;
+			const auto y = top - shift;
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::windowFiltersMainMenu.textBg);
+			p.drawEllipse(x - line, y - line, dot + 2 * line, dot + 2 * line);
+			p.setBrush(_menuDot);
+			p.drawEllipse(x, y, dot, dot);
+		}
+		return true;
+	});
+	Exd::Config::Instance().changes(
+	) | rpl::filter([](const QString &key) {
+		return (key == u"app_icon"_q);
+	}) | rpl::on_next([=] {
+		_menu.update();
+	}, _menu.lifetime());
 	OtherAccountsUnreadState(
 		&_session->session().account()
 	) | rpl::on_next([=](const OthersUnreadState &state) {
-		const auto icon = !state.count
-			? nullptr
+		_menuDot = !state.count
+			? QColor()
 			: !state.allMuted
-			? &st::windowFiltersMainMenuUnread
-			: &st::windowFiltersMainMenuUnreadMuted;
-		_menu.setIconOverride(icon, icon);
+			? st::sideBarBadgeBg->c
+			: st::sideBarBadgeBgMuted->c;
+		_menu.update();
 	}, _outer.lifetime());
 }
 
@@ -473,10 +587,18 @@ void FiltersMenu::refresh() {
 }
 
 void FiltersMenu::setupList() {
-	_list = _container->add(object_ptr<TabListLayout>(_container));
+	const auto skip = style::ConvertScale(8);
+	_list = _blocks
+		? _container->add(
+			object_ptr<TabListLayout>(_container),
+			style::margins(skip, style::ConvertScale(2), skip, 2 * skip))
+		: _container->add(object_ptr<TabListLayout>(_container));
+	_list->geometryValue() | rpl::on_next([=] {
+		_outer.update();
+	}, _list->lifetime());
 	_list->setAccessibleName(tr::lng_filters_title(tr::now));
 	_setup = prepareButton(
-		_container,
+		bottomLayout(),
 		-1,
 		{ TextWithEntities{ tr::lng_filters_setup(tr::now) } },
 		Ui::FilterIcon::Edit);
@@ -529,12 +651,12 @@ void FiltersMenu::updateFavorite() {
 
 void FiltersMenu::createFavorite() {
 	_favorite = base::unique_qptr<Ui::SlideWrap<FolderFavoriteButton>>(
-		_container->insert(
-			_container->count() - 1,
+		bottomLayout()->insert(
+			bottomLayout()->count() - 1,
 			object_ptr<Ui::SlideWrap<FolderFavoriteButton>>(
-				_container,
+				bottomLayout(),
 				object_ptr<FolderFavoriteButton>(
-					_container,
+					bottomLayout(),
 					_session,
 					buttonStyle()))));
 	_favorite->toggle(false, anim::type::instant);
@@ -617,9 +739,18 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 	prepared->setIsListItem(listItem);
 	prepared->setShowIcon(mode != Ui::ChatsFiltersTabsMode::TextOnly);
 	prepared->setShowText(mode != Ui::ChatsFiltersTabsMode::IconsOnly);
+	prepared->setPlaque(_blocks, (_blocks && id < 0)
+		? Fn<void()>([=] { _footer->update(); })
+		: nullptr);
+	const auto side = style::ConvertScale(8);
+	const auto footer = _blocks && (id < 0);
 	auto added = toBeginning
 		? container->insert(0, std::move(prepared))
-		: container->add(std::move(prepared));
+		: container->add(
+			std::move(prepared),
+			(footer
+				? style::margins(side, side, side, 2 * side)
+				: style::margins()));
 	auto button = base::unique_qptr<Ui::SideBarButton>(std::move(added));
 	const auto raw = button.get();
 	const auto nameText = id

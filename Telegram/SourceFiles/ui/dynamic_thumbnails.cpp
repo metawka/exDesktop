@@ -6,6 +6,10 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/dynamic_thumbnails.h"
+#include "exd/exd_loading_glare.h"
+#include "base/timer.h"
+#include "exd/exd_streamer.h"
+#include "ui/effects/animations.h"
 
 #include "data/stickers/data_custom_emoji.h"
 #include "data/data_changes.h"
@@ -39,6 +43,34 @@ enum class MediaThumbnailMode {
 	Fit,
 };
 
+// These thumbnails are cached offscreen. Keep the shimmer out of the cache
+// and request a new frame only while a consumer is asking for images.
+QImage LoadingThumbnail(
+		const QImage &image,
+		int size,
+		bool mask,
+		std::unique_ptr<base::Timer> &timer,
+		const Fn<void()> &callback) {
+	if (size <= 0 || image.isNull() || !callback || anim::Disabled()) {
+		return image;
+	}
+	if (!timer) {
+		timer = std::make_unique<base::Timer>(callback);
+	}
+	if (!timer->isActive()) {
+		timer->callOnce(33);
+	}
+	auto copy = image;
+	auto p = QPainter(&copy);
+	if (mask) {
+		p.setCompositionMode(QPainter::CompositionMode_SourceAtop);
+	}
+	const auto rect = QRect(0, 0, size, size);
+	p.fillRect(rect, Exd::LoadingBrush(rect, true));
+	p.end();
+	return copy;
+}
+
 class PeerUserpic final : public DynamicImage {
 public:
 	PeerUserpic(not_null<PeerData*> peer, bool forceRound);
@@ -55,6 +87,7 @@ private:
 		}
 
 		Ui::PeerUserpicView view;
+		std::unique_ptr<base::Timer> shimmer;
 		Fn<void()> callback;
 		InMemoryKey key;
 		int paletteVersion = 0;
@@ -105,6 +138,9 @@ private:
 	rpl::lifetime _subscription;
 	QImage _prepared;
 	bool _blurred = false;
+	std::unique_ptr<base::Timer> _shimmer;
+	Fn<void()> _refresh;
+	virtual bool loading() const = 0;
 
 };
 
@@ -122,6 +158,8 @@ private:
 	Main::Session &session() override;
 	Thumb loaded(Data::FileOrigin origin) override;
 	void clear() override;
+
+	bool loading() const override { return _photo->loading(Data::PhotoSize::Small); }
 
 	const not_null<PhotoData*> _photo;
 	std::shared_ptr<Data::PhotoMedia> _media;
@@ -142,6 +180,8 @@ private:
 	Main::Session &session() override;
 	Thumb loaded(Data::FileOrigin origin) override;
 	void clear() override;
+
+	bool loading() const override { return _video->thumbnailLoading(); }
 
 	const not_null<DocumentData*> _video;
 	std::shared_ptr<Data::DocumentMedia> _media;
@@ -350,6 +390,11 @@ QImage PeerUserpic::image(int size) {
 				: Ui::PeerUserpicShape::Auto),
 		});
 	}
+	if (_peer->userpicLoading() && waitingUserpicLoad()
+			&& !Exd::Streamer::HideAvatarOf(_peer)
+			&& !(_peer->isSelf() && Exd::Streamer::HideAvatar())) {
+		return LoadingThumbnail(_frame, size, true, _subscribed->shimmer, _subscribed->callback);
+	}
 	return _frame;
 }
 
@@ -453,10 +498,15 @@ QImage MediaThumbnail::image(int size) {
 		}
 		_prepared.setDevicePixelRatio(ratio);
 	}
+	if (_blurred && loading()) {
+		return LoadingThumbnail(_prepared, size, _forceRound, _shimmer, _refresh);
+	}
 	return _prepared;
 }
 
 void MediaThumbnail::subscribeToUpdates(Fn<void()> callback) {
+	_shimmer.reset();
+	_refresh = nullptr;
 	_subscription.destroy();
 	if (!callback) {
 		clear();
@@ -472,6 +522,7 @@ void MediaThumbnail::subscribeToUpdates(Fn<void()> callback) {
 	if (!_blurred) {
 		_prepared = QImage();
 	} else {
+		_refresh = callback;
 		_subscription = session().downloaderTaskFinished(
 		) | rpl::filter([=] {
 			const auto thumbnail = loaded(_origin);
@@ -479,6 +530,8 @@ void MediaThumbnail::subscribeToUpdates(Fn<void()> callback) {
 				_full = thumbnail.image->original();
 				_prepared = QImage();
 				_blurred = false;
+				_shimmer.reset();
+				_refresh = nullptr;
 				return true;
 			}
 			return false;

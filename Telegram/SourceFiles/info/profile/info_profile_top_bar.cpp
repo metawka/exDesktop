@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_top_bar.h"
+#include "exd/exd_plugins.h"
 
 #include "settings/sections/settings_exd.h"
 
@@ -549,6 +550,11 @@ TopBar::TopBar(
 		_verified->setPremiumClickCallback([controller, peer = _peer, verified] {
 			const auto second = verified->exdSecondHit();
 			using Kind = Exd::BadgeKind;
+			if (Exd::Plugins::SiteCancelled(u"badge_bulletin"_q, {
+				{ u"dialog_id"_q, double(Exd::Plugins::DialogId(peer)) },
+			})) {
+				return;
+			}
 			const auto custom = Exd::BadgeCustomText(peer);
 			const auto name = peer->name();
 			const auto kind = Exd::BadgeKindFor(peer);
@@ -2168,6 +2174,11 @@ auto TopBar::effectiveCollectible() const
 	return _localCollectible
 		? _localCollectible
 		: _localColorProfileIndex
+		? nullptr
+		: (_peer->emojiStatusId().collectible
+			&& !Exd::Plugins::SiteValue(u"profile_collectible"_q, true, {
+				{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_peer)) },
+			}).toBool(true))
 		? nullptr
 		: _peer->emojiStatusId().collectible;
 }

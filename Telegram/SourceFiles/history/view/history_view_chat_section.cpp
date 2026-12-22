@@ -1216,7 +1216,7 @@ void ChatWidget::showMembersDropdown() {
 		orderWidgets();
 	}
 	_membersDropdown->setMaxHeight(countMembersDropdownHeightMax());
-	_membersDropdown->moveToLeft(0, _topBar->height());
+	_membersDropdown->moveToLeft(0, _topBar->bottomNoMargins());
 	_membersDropdown->otherEnter();
 }
 
@@ -4154,7 +4154,7 @@ void ChatWidget::showAtPosition(
 void ChatWidget::updateAdaptiveLayout() {
 	_topBarShadow->moveToLeft(
 		controller()->adaptive().isOneColumn() ? 0 : st::lineWidth,
-		_topBar->height());
+		_topBar->bottomNoMargins());
 }
 
 Dialogs::RowDescriptor ChatWidget::activeChat() const {
@@ -4784,6 +4784,7 @@ void ChatWidget::updateControlsGeometry() {
 		? base::make_optional(takeTopDelta() + _scrollTopDelta)
 		: 0;
 	_topBar->resizeToWidth(contentWidth);
+	_topBar->move(0, _exdTopOverlay);
 	_topBarShadow->resize(
 		contentWidth,
 		_topBar->exdFloating() ? 0 : st::lineWidth);
@@ -4915,7 +4916,7 @@ void ChatWidget::updateControlsGeometry() {
 	_cornerButtons.updatePositions();
 	_pullToNext->updateGeometry();
 	if (_membersDropdown) {
-		_membersDropdown->moveToLeft(0, _topBar->height());
+		_membersDropdown->moveToLeft(0, _topBar->bottomNoMargins());
 		_membersDropdown->setMaxHeight(countMembersDropdownHeightMax());
 	}
 	Ui::Md3StackRefresh(this);
@@ -4977,6 +4978,14 @@ bool ChatWidget::exdSuggestShown() const {
 		&& !isChoosingTheme();
 }
 
+bool ChatWidget::exdTopOverlaySupported() const {
+	return style::Md3Grouped() && _topBar->exdFloating();
+}
+
+bool ChatWidget::exdTopOverlayGlass() const {
+	return true;
+}
+
 Exd::GlassLayout ChatWidget::exdGlassLayout() const {
 	auto result = Exd::GlassLayout();
 	if (!_exdGlassActive) {
@@ -5000,7 +5009,16 @@ Exd::GlassLayout ChatWidget::exdGlassLayout() const {
 			});
 		}
 	};
-	const auto first = st::exdTopBarPlaqueMargins.top();
+	if (_exdTopOverlay > 0 && _exdTopBubbles) {
+		for (const auto &bubble : _exdTopBubbles()) {
+			result.shapes.push_back({
+				.rect = bubble,
+				.radius = bubble.height() / 2,
+				.base = st::topBarBg->c,
+			});
+		}
+	}
+	const auto first = _exdTopOverlay + st::exdTopBarPlaqueMargins.top();
 	const auto left = _subsectionTabs ? _subsectionTabs->leftSkip() : 0;
 	if (left > 0) {
 		const auto bar = _topBar->bottomNoMargins();
@@ -5204,6 +5222,9 @@ void ChatWidget::showAnimatedHook(
 }
 
 void ChatWidget::showFinishedHook() {
+	Exd::Plugins::NotifyScreen(
+		u"chat_visible"_q,
+		Exd::Plugins::DialogId(_history->peer));
 	_topBar->setAnimatingMode(false);
 	const auto replaced = _bottom->hasOpenChatButton()
 		|| _bottom->hasAboutHiddenAuthor()

@@ -19,7 +19,7 @@ defaultSideBarButton: SideBarButton(defaultSideBarButton) {
 }
 menuItemBgRadius: 10px;
 menuItemBgMargins: margins(6px, 1px, 6px, 1px);
-sideBarActivePill: size(52px, 30px);
+sideBarActivePill: size(52px, 32px);
 searchFieldRowRadius: 20px;
 defaultWindowTitle: WindowTitle(defaultWindowTitle) {
 	minimize: IconButton(windowTitleButton) {

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/settings_credits_graphics.h"
 
+#include "exd/exd_plugins.h"
+#include "exd/exd_views.h"
 #include "api/api_chat_invite.h"
 #include "api/api_credits.h"
 #include "api/api_earn.h"
@@ -113,6 +115,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_premium.h"
 #include "styles/style_settings.h"
 #include "styles/style_statistics.h"
+
+#include <QtCore/QJsonObject>
 
 #include <xxhash.h> // XXH64.
 
@@ -1715,6 +1719,30 @@ void GenericCreditsEntryBox(
 	GenericCreditsEntryBody(box, show, e, s, nullptr, st);
 	if (actions && actions->aboveButtons && e.uniqueGift) {
 		actions->aboveButtons(box);
+	}
+	if (e.stargift || e.uniqueGift) {
+		auto data = QJsonObject{
+			{ u"gift_id"_q, QString::number(
+				e.uniqueGift ? e.uniqueGift->id : e.stargiftId) },
+			{ u"base_id"_q, QString::number(e.stargiftId) },
+			{ u"title"_q, e.uniqueGift ? e.uniqueGift->title : e.giftTitle },
+			{ u"dialog_id"_q, double(PeerId(e.bareGiftOwnerId).value
+				? Exd::Plugins::DialogId(show->session().data().peer(
+					PeerId(e.bareGiftOwnerId)))
+				: 0) },
+			{ u"date"_q, double(e.date.toSecsSinceEpoch()) },
+			{ u"stars"_q, double(e.credits.whole()) },
+			{ u"convert_stars"_q, double(e.starsConverted) },
+			{ u"msg_id"_q, double(e.bareMsgId) },
+			{ u"saved_id"_q, QString::number(e.giftChannelSavedId) },
+			{ u"total"_q, e.limitedCount },
+			{ u"left"_q, e.limitedLeft },
+		};
+		if (e.uniqueGift) {
+			data.insert(u"num"_q, e.uniqueGift->number);
+			data.insert(u"slug"_q, e.uniqueGift->slug);
+		}
+		Exd::Views::AddSiteViews(box, u"gift_info"_q, std::move(data));
 	}
 }
 

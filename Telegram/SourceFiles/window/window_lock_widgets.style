@@ -14,6 +14,8 @@ passcodeInput: InputField(introPhone) {
 }
 passcodeSubmit: RoundButton(introNextButton) {
 	width: 225px;
+	height: 42px;
+	textTop: 11px;
 }
 passcodeSubmitSkip: 40px;
 passcodeSystemUnlock: IconButton(defaultIconButton) {

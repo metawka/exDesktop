@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_document.h"
+#include "exd/exd_loading_glare.h"
 
 #include "api/api_transcribes.h"
 #include "exd/exd_ai_chat.h"
@@ -953,6 +954,9 @@ void Document::draw(
 		const auto rounding = thumbRounding(mode, outsideRounding);
 		validateThumbnail(thumbed, st.thumbSize, rounding);
 		p.drawImage(rthumb, thumbed->thumbnail);
+		if (!mediaEditor && _data->thumbnailLoading()) {
+			Exd::PaintLoadingMedia(p, rthumb, rounding, context.paused);
+		}
 		if (context.selected()) {
 			FillThumbnailOverlay(p, rthumb, rounding, context);
 		}

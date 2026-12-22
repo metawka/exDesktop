@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/create_ai_box.h"
+#include "exd/exd_grouped_row.h"
 
 #include "base/object_ptr.h"
 #include "boxes/create_ai_tone_box.h"
@@ -314,11 +315,15 @@ void ResponseIsland::paintEvent(QPaintEvent *e) {
 	{
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
-		p.setBrush(st::aiComposeCardBg);
-		p.drawRoundedRect(
-			rect(),
-			st::aiComposeCardRadius,
-			st::aiComposeCardRadius);
+		if (style::Md3Grouped()) {
+			Exd::Md3::PaintCard(p, rect());
+		} else {
+			p.setBrush(st::aiComposeCardBg);
+			p.drawRoundedRect(
+				rect(),
+				st::aiComposeCardRadius,
+				st::aiComposeCardRadius);
+		}
 	}
 	paintArticle(p, e->rect());
 }

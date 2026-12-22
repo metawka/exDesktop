@@ -27,7 +27,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Ui {
 namespace {
 
-constexpr auto kPlayStatusLimit = 2;
 constexpr auto kBotVerifiedScale = 0.88;
 
 class ScaledBotVerifiedEmoji final : public Ui::Text::CustomEmoji {
@@ -292,6 +291,9 @@ int PeerBadge::drawGetWidth(QPainter &p, Descriptor &&descriptor) {
 		if (_exdStatus) {
 			_exdStatus->painted = false;
 		}
+		if (_exdStatus2) {
+			_exdStatus2->painted = false;
+		}
 		return drawGetWidthInner(p, std::move(descriptor));
 	}
 	auto copy = descriptor;
@@ -318,6 +320,9 @@ int PeerBadge::drawGetWidth(QPainter &p, Descriptor &&descriptor) {
 		+ result
 		+ gap;
 	if (trusted) {
+		if (_exdStatus2) {
+			_exdStatus2->painted = false;
+		}
 		if (const auto emoji = Exd::PluginTrust::TrustedEmoji()) {
 			return result + gap + drawEmojiStatus(
 				p,
@@ -478,11 +483,9 @@ int PeerBadge::drawEmojiStatus(
 		using namespace Ui::Text;
 		auto &manager = peer->session().data().customEmojiManager();
 		slot->id = id;
-		slot->emoji = MakeWrappedEmoji<LimitedLoopsEmoji>(
-			manager.create(
-				Data::EmojiStatusCustomId(id),
-				descriptor.customEmojiRepaint),
-			kPlayStatusLimit);
+		slot->emoji = manager.create(
+			Data::EmojiStatusCustomId(id),
+			descriptor.customEmojiRepaint);
 	}
 	if (!slot->emoji) {
 		return 0;
@@ -539,25 +542,28 @@ QRect PeerBadge::emojiStatusRect() const {
 		Size(st::emojiSize - 2 * _emojiStatus->skip));
 }
 
-QRect PeerBadge::exdStatusRect() const {
-	if (!_exdStatus || !_exdStatus->emoji || !_exdStatus->painted) {
+QRect PeerBadge::exdStatusRect(bool second) const {
+	const auto &slot = second ? _exdStatus2 : _exdStatus;
+	if (!slot || !slot->emoji || !slot->painted) {
 		return QRect();
 	}
 	return QRect(
-		_exdStatus->lastPosition,
-		Size(st::emojiSize - 2 * _exdStatus->skip));
+		slot->lastPosition,
+		Size(st::emojiSize - 2 * slot->skip));
 }
 
 void PeerBadge::paintExdStatusFrame(
 		QPainter &p,
 		crl::time now,
 		bool paused,
-		QPoint position) {
-	if (!_exdStatus || !_exdStatus->emoji || !_exdStatus->painted) {
+		QPoint position,
+		bool second) {
+	const auto &slot = second ? _exdStatus2 : _exdStatus;
+	if (!slot || !slot->emoji || !slot->painted) {
 		return;
 	}
-	_exdStatus->emoji->paint(p, {
-		.textColor = _exdStatus->lastColor,
+	Exd::PaintBadgeEmoji(p, slot->emoji.get(), {
+		.textColor = slot->lastColor,
 		.now = now,
 		.position = position,
 		.paused = paused || On(PowerSaving::kEmojiStatus),
@@ -570,6 +576,9 @@ void PeerBadge::paintEmojiStatusFrame(
 		bool paused) {
 	if (_exdStatus && _exdStatus->painted) {
 		paintExdStatusFrame(p, now, paused, _exdStatus->lastPosition);
+	}
+	if (_exdStatus2 && _exdStatus2->painted) {
+		paintExdStatusFrame(p, now, paused, _exdStatus2->lastPosition, true);
 	}
 	if (!_emojiStatus || !_emojiStatus->emoji || !_emojiStatus->painted) {
 		return;
@@ -596,6 +605,7 @@ void PeerBadge::paintEmojiStatusFrame(
 void PeerBadge::unload() {
 	_emojiStatus = nullptr;
 	_exdStatus = nullptr;
+	_exdStatus2 = nullptr;
 }
 
 bool PeerBadge::ready(const BotVerifyDetails *details) const {

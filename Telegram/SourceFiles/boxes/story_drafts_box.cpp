@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/story_drafts_box.h"
+#include "exd/exd_grouped_row.h"
 
 #include "base/unixtime.h"
 #include "data/data_peer.h"
@@ -123,7 +124,9 @@ int DraftRow::resizeGetHeight(int newWidth) {
 
 void DraftRow::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
-	paintRipple(p, 0, 0);
+	if (!Exd::Md3::PaintRow(p, this, isOver(), [&] { paintRipple(p, 0, 0); })) {
+		paintRipple(p, 0, 0);
+	}
 
 	const auto left = st::storyRowIconLeftNoRadio;
 	const auto side = st::storyRowIconSize;

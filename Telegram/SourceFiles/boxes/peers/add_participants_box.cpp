@@ -1246,7 +1246,7 @@ void AddSpecialBoxController::prepare() {
 		Unexpected("Role in AddSpecialBoxController::prepare()");
 	}();
 	delegate()->peerListSetTitle(std::move(title));
-	setDescriptionText(tr::lng_contacts_loading(tr::now));
+	setLoadingDescription();
 	setSearchNoResultsText(tr::lng_blocked_list_not_found(tr::now));
 
 	const auto channel = _peer->asChannel();
@@ -1334,11 +1334,13 @@ void AddSpecialBoxController::rebuildCommunityRows() {
 		}
 	}
 	sortByName();
-	setDescriptionText(delegate()->peerListFullRowsCount()
-		? QString()
-		: session().data().contactsLoaded().current()
-		? tr::lng_contacts_not_found(tr::now)
-		: tr::lng_contacts_loading(tr::now));
+	if (delegate()->peerListFullRowsCount()) {
+		setDescription(nullptr);
+	} else if (session().data().contactsLoaded().current()) {
+		setDescriptionText(tr::lng_contacts_not_found(tr::now));
+	} else {
+		setLoadingDescription();
+	}
 	delegate()->peerListRefreshRows();
 }
 

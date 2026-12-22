@@ -152,4 +152,4 @@ def dp(value):
 
 
 def __getattr__(name: str) -> Any:
-    return _compat.Stub("android_utils." + name)
+    raise AttributeError("module 'android_utils' has no attribute '%s'" % name)

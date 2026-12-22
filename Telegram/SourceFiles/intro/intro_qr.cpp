@@ -13,6 +13,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/core_cloud_password.h"
 #include "core/update_checker.h"
 #include "data/components/passkeys.h"
+#include "exd/exd_app_icon.h"
+#include "exd/exd_config.h"
 #include "data/data_passkey_deserialize.h"
 #include "intro/intro_password_check.h"
 #include "intro/intro_phone.h"
@@ -35,23 +37,75 @@ namespace Intro {
 namespace details {
 namespace {
 
-[[nodiscard]] QImage TelegramQrExact(const Qr::Data &data, int pixel) {
-	return Qr::Generate(data, pixel, Qt::black);
-}
-
-[[nodiscard]] QImage TelegramQr(const Qr::Data &data, int pixel, int max = 0) {
+[[nodiscard]] QImage TelegramQr(const Qr::Data &data) {
 	Expects(data.size > 0);
 
-	if (max > 0 && data.size * pixel > max) {
-		pixel = std::max(max / data.size, 1);
+	const auto ratio = style::DevicePixelRatio();
+	const auto side = st::exdIntroQrCode;
+	auto result = QImage(
+		QSize(side, side) * ratio,
+		QImage::Format_ARGB32_Premultiplied);
+	result.fill(Qt::transparent);
+	auto p = QPainter(&result);
+	auto hq = PainterHighQualityEnabler(p);
+	const auto cell = side * ratio / double(data.size);
+	const auto dark = QColor(23, 33, 43);
+	const auto finder = [&](int x, int y) {
+		const auto in = [&](int from) {
+			return (x >= from) && (x < from + 7);
+		};
+		const auto last = data.size - 7;
+		return (in(0) && y < 7) || (in(last) && y < 7) || (in(0) && y >= last);
+	};
+	const auto logo = (st::exdIntroQrLogo + 2 * style::ConvertScale(4))
+		* ratio;
+	const auto center = QRectF(
+		(result.width() - logo) / 2.,
+		(result.height() - logo) / 2.,
+		logo,
+		logo);
+	p.setPen(Qt::NoPen);
+	p.setBrush(dark);
+	for (auto y = 0; y != data.size; ++y) {
+		for (auto x = 0; x != data.size; ++x) {
+			const auto rect = QRectF(x * cell, y * cell, cell, cell);
+			if (!data.values[y * data.size + x]
+				|| finder(x, y)
+				|| center.intersects(rect)) {
+				continue;
+			}
+			const auto skip = cell * .04;
+			p.drawEllipse(rect.marginsRemoved({ skip, skip, skip, skip }));
+		}
 	}
-	const auto qr = TelegramQrExact(data, pixel * style::DevicePixelRatio());
-	auto result = QImage(qr.size(), QImage::Format_ARGB32_Premultiplied);
-	result.fill(Qt::white);
-	{
-		auto p = QPainter(&result);
-		p.drawImage(QRect(QPoint(), qr.size()), qr);
+	const auto last = (data.size - 7) * cell;
+	for (const auto &point : {
+			QPointF(0, 0),
+			QPointF(last, 0),
+			QPointF(0, last) }) {
+		p.setPen(QPen(dark, cell));
+		p.setBrush(Qt::NoBrush);
+		p.drawRoundedRect(
+			QRectF(
+				point.x() + cell / 2.,
+				point.y() + cell / 2.,
+				6 * cell,
+				6 * cell),
+			2 * cell,
+			2 * cell);
+		p.setPen(Qt::NoPen);
+		p.setBrush(dark);
+		p.drawRoundedRect(
+			QRectF(
+				point.x() + 2 * cell,
+				point.y() + 2 * cell,
+				3 * cell,
+				3 * cell),
+			cell,
+			cell);
 	}
+	p.end();
+	result.setDevicePixelRatio(ratio);
 	return result;
 }
 
@@ -98,13 +152,13 @@ namespace {
 	const auto state = result->lifetime().make_state<State>(
 		[=] { result->update(); });
 	state->waiting.start();
-	const auto size = st::introQrMaxSize + 2 * st::introQrBackgroundSkip;
+	const auto size = st::exdIntroQrSize;
 	result->resize(size, size);
 	rpl::combine(
 		std::move(qrs),
 		rpl::duplicate(palettes)
 	) | rpl::map([](const Qr::Data &code, const auto &) {
-		return TelegramQr(code, st::introQrPixel, st::introQrMaxSize);
+		return TelegramQr(code);
 	}) | rpl::on_next([=](QImage &&image) {
 		state->previous = std::move(state->qr);
 		state->qr = std::move(image);
@@ -119,7 +173,12 @@ namespace {
 	std::move(
 		palettes
 	) | rpl::map([] {
-		return TelegramLogoImage();
+		auto result = Exd::AppIcon::Render(
+			st::exdIntroQrLogo * style::DevicePixelRatio(),
+			Exd::String(u"app_icon"_q),
+			true);
+		result.setDevicePixelRatio(style::DevicePixelRatio());
+		return result;
 	}) | rpl::on_next([=](QImage &&image) {
 		state->center = std::move(image);
 	}, result->lifetime());
@@ -141,28 +200,17 @@ namespace {
 		auto p = QPainter(result);
 		const auto has = !state->qr.isNull();
 		const auto shown = has ? state->shown.value(1.) : 0.;
-		const auto usualSize = 41;
-		const auto pixel = std::clamp(
-			st::introQrMaxSize / usualSize,
-			1,
-			st::introQrPixel);
-		const auto size = has
-			? (state->qr.size() / style::DevicePixelRatio())
-			: QSize(usualSize * pixel, usualSize * pixel);
+		const auto size = QSize(st::exdIntroQrCode, st::exdIntroQrCode);
 		const auto qr = QRect(
 			(result->width() - size.width()) / 2,
 			(result->height() - size.height()) / 2,
 			size.width(),
 			size.height());
-		const auto radius = st::introQrBackgroundRadius;
-		const auto skip = st::introQrBackgroundSkip;
+		const auto radius = st::exdIntroQrRadius;
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
 		p.setBrush(Qt::white);
-		p.drawRoundedRect(
-			qr.marginsAdded({ skip, skip, skip, skip }),
-			radius,
-			radius);
+		p.drawRoundedRect(result->rect(), radius, radius);
 		if (!state->qr.isNull()) {
 			if (shown == 1.) {
 				state->previous = QImage();
@@ -174,10 +222,10 @@ namespace {
 			p.setOpacity(1.);
 		}
 		const auto rect = QRect(
-			(result->width() - st::introQrCenterSize) / 2,
-			(result->height() - st::introQrCenterSize) / 2,
-			st::introQrCenterSize,
-			st::introQrCenterSize);
+			(result->width() - st::exdIntroQrLogo) / 2,
+			(result->height() - st::exdIntroQrLogo) / 2,
+			st::exdIntroQrLogo,
+			st::exdIntroQrLogo);
 		p.drawImage(rect, state->center);
 		if (!anim::Disabled() && state->waiting.animating()) {
 			auto hq = PainterHighQualityEnabler(p);
@@ -251,7 +299,7 @@ QString QrWidget::accessibilityDescription() {
 }
 
 int QrWidget::errorTop() const {
-	return contentTop() + st::introQrErrorTop;
+	return contentTop() + exdContentHeight() + style::ConvertScale(4);
 }
 
 void QrWidget::checkForTokenUpdate(const MTPUpdates &updates) {
@@ -292,81 +340,81 @@ void QrWidget::setupControls() {
 		this,
 		_qrCodes.events(),
 		_qrActive.events());
-	rpl::combine(
-		sizeValue(),
-		code->widthValue()
-	) | rpl::on_next([=](QSize size, int codeWidth) {
-		code->moveToLeft(
-			(size.width() - codeWidth) / 2,
-			contentTop() + st::introQrTop);
-	}, code->lifetime());
-
-	const auto title = Ui::CreateChild<Ui::FlatLabel>(
+	_exdCode = code;
+	_exdTitle = Ui::CreateChild<Ui::FlatLabel>(
 		this,
-		tr::lng_intro_qr_title(),
-		st::introQrTitle);
-	rpl::combine(
-		sizeValue(),
-		title->widthValue()
-	) | rpl::on_next([=](QSize size, int titleWidth) {
-		title->resizeToWidth(st::introQrTitleWidth);
-		const auto oneLine = st::introQrTitle.style.font->height;
-		const auto topDelta = (title->height() - oneLine);
-		title->moveToLeft(
-			(size.width() - title->width()) / 2,
-			contentTop() + st::introQrTitleTop - topDelta);
-	}, title->lifetime());
-
-	const auto steps = Ui::CreateChild<Ui::VerticalLayout>(this);
+		tr::lng_exd_intro_to_qr(),
+		st::exdIntroQrTitle);
+	_exdSteps = Ui::CreateChild<Ui::VerticalLayout>(this);
+	const auto steps = _exdSteps;
 	const auto texts = {
-		tr::lng_intro_qr_step1,
-		tr::lng_intro_qr_step2,
-		tr::lng_intro_qr_step3,
+		tr::lng_exd_intro_step1,
+		tr::lng_exd_intro_step2,
+		tr::lng_exd_intro_step3,
 	};
 	auto index = 0;
 	for (const auto &text : texts) {
 		const auto label = steps->add(
 			object_ptr<Ui::FlatLabel>(
 				steps,
-				text(tr::rich),
-				st::introQrStep),
-			st::introQrStepMargins);
+				text(),
+				st::exdIntroQrStep),
+			style::margins(
+				style::ConvertScale(20),
+				style::ConvertScale(4),
+				0,
+				style::ConvertScale(4)));
 		const auto number = Ui::CreateChild<Ui::FlatLabel>(
 			steps,
-			rpl::single(tr::semibold(QString::number(++index) + ".")),
-			st::defaultFlatLabel);
-		rpl::combine(
-			number->widthValue(),
-			label->positionValue()
-		) | rpl::on_next([=](int width, QPoint position) {
-			number->moveToLeft(
-				position.x() - width - st::normalFont->spacew,
-				position.y());
+			QString::number(++index) + ".",
+			st::exdIntroQrStep);
+		label->positionValue() | rpl::on_next([=](QPoint position) {
+			number->moveToLeft(0, position.y());
 		}, number->lifetime());
 	}
-	steps->resizeToWidth(st::introQrLabelsWidth);
-	rpl::combine(
-		sizeValue(),
-		steps->widthValue()
-	) | rpl::on_next([=](QSize size, int stepsWidth) {
-		steps->moveToLeft(
-			(size.width() - stepsWidth) / 2,
-			contentTop() + st::introQrStepsTop);
-	}, steps->lifetime());
-
-	_skip = Ui::CreateChild<Ui::LinkButton>(
+	_skip = Ui::CreateChild<Ui::RoundButton>(
 		this,
-		tr::lng_intro_qr_phone(tr::now));
-	rpl::combine(
-		sizeValue(),
-		_skip->widthValue()
-	) | rpl::on_next([=](QSize size, int skipWidth) {
-		_skip->moveToLeft(
-			(size.width() - skipWidth) / 2,
-			contentTop() + st::introQrSkipTop);
-	}, _skip->lifetime());
+		tr::lng_exd_intro_to_phone(),
+		st::exdIntroText);
+	_skip->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
+	sizeValue() | rpl::on_next([=](QSize) {
+		exdLayout();
+	}, lifetime());
 
 	_skip->setClickedCallback([=] { submit(); });
+}
+
+int QrWidget::exdContentHeight() const {
+	return (_exdCode && _exdTitle && _exdSteps && _skip)
+		? (_exdCode->height()
+			+ style::ConvertScale(20 + 10 + 12)
+			+ _exdTitle->height()
+			+ _exdSteps->height()
+			+ _skip->height()
+			+ (_passkey ? _passkey->height() : 0))
+		: Step::exdContentHeight();
+}
+
+void QrWidget::exdLayout() {
+	if (!_skip || !width()) {
+		return;
+	}
+	const auto left = contentLeft();
+	const auto full = st::introNextButton.width;
+	_exdTitle->resizeToWidth(full);
+	_exdSteps->resizeToWidth(full);
+	auto top = contentTop();
+	_exdCode->moveToLeft((width() - _exdCode->width()) / 2, top);
+	top += _exdCode->height() + style::ConvertScale(20);
+	_exdTitle->moveToLeft(left, top);
+	top += _exdTitle->height() + style::ConvertScale(10);
+	_exdSteps->moveToLeft(left, top);
+	top += _exdSteps->height() + style::ConvertScale(12);
+	_skip->moveToLeft(left, top);
+	top += _skip->height();
+	if (_passkey) {
+		_passkey->moveToLeft(left, top);
+	}
 }
 
 void QrWidget::setupPasskeyLink() {
@@ -376,21 +424,13 @@ void QrWidget::setupPasskeyLink() {
 		|| !Platform::WebAuthn::IsSupported()) {
 		return;
 	}
-	_passkey = Ui::CreateChild<Ui::LinkButton>(
+	_passkey = Ui::CreateChild<Ui::RoundButton>(
 		this,
-		tr::lng_intro_qr_passkey(tr::now));
+		tr::lng_intro_qr_passkey(),
+		st::exdIntroText);
+	_passkey->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
 	_passkey->show();
-	rpl::combine(
-		sizeValue(),
-		_passkey->widthValue()
-	) | rpl::on_next([=](QSize size, int passkeyWidth) {
-		_passkey->moveToLeft(
-			(size.width() - passkeyWidth) / 2,
-			(contentTop()
-				+ st::introQrSkipTop
-				+ 1.5 * st::normalFont->height));
-	}, _passkey->lifetime());
-
+	exdLayout();
 	_passkey->setClickedCallback([=] {
 		const auto attempt = [=](
 				const ::Data::Passkey::LoginData &loginData) {

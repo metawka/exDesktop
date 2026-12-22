@@ -51,15 +51,15 @@ introTitle: FlatLabel(defaultFlatLabel) {
 		font: font(17px semibold);
 	}
 }
-introTitleTop: 1px;
+introTitleTop: 0px;
 introDescription: FlatLabel(defaultFlatLabel) {
-	minWidth: 300px;
+	minWidth: 360px;
 	textFg: introDescriptionFg;
 	style: TextStyle(defaultTextStyle) {
 		lineHeight: 20px;
 	}
 }
-introDescriptionTop: 34px;
+introDescriptionTop: 39px;
 
 introLink: defaultLinkButton;
 
@@ -67,7 +67,7 @@ introPlaneWidth: 48px;
 introPlaneHeight: 38px;
 introHeight: 406px;
 introStepTopMin: 76px;
-introStepWidth: 380px;
+introStepWidth: 384px;
 introNextTop: 266px;
 introNextSlide: 200px;
 introStepHeight: 384px;
@@ -77,10 +77,10 @@ introSlideDuration: 200;
 introCoverDuration: 200;
 
 introNextButton: RoundButton(defaultActiveButton) {
-	width: 300px;
-	height: 42px;
-	radius: 6px;
-	textTop: 11px;
+	width: 360px;
+	height: 44px;
+	radius: 22px;
+	textTop: 12px;
 	style: TextStyle(semiboldTextStyle) {
 		font: font(boxFontSize semibold);
 	}
@@ -101,7 +101,7 @@ introCountry: InputField(defaultInputField) {
 	style: TextStyle(defaultTextStyle) {
 		font: font(16px);
 	}
-	width: 300px;
+	width: 360px;
 	heightMin: 61px;
 }
 introCountryCode: InputField(introCountry) {
@@ -115,13 +115,13 @@ introPhone: InputField(introCountry) {
 introQrLoginLinkTop: 368px;
 introName: introCountry;
 introPassword: introCountry;
-introPasswordTop: 74px;
-introPasswordHintTop: 151px;
+introPasswordTop: 92px;
+introPasswordHintTop: 165px;
 
-introCodeDigitFont: font(20px);
-introCodeDigitHeight: 50px;
+introCodeDigitFont: font(24px semibold);
+introCodeDigitHeight: 60px;
 introCodeDigitBorderWidth: 4px;
-introCodeDigitSkip: 10px;
+introCodeDigitSkip: 8px;
 
 introPasswordHint: FlatLabel(introDescription) {
 	textFg: windowFg;
@@ -194,14 +194,85 @@ introQrCenterSize: 44px;
 introQrPlane: icon {{ "intro_qr_plane", activeButtonFg }};
 exdIntroFieldRadius: 16px;
 exdIntroCountry: InputField(introCountry) {
+	textBg: transparent;
+	textBgActive: transparent;
+	textMargins: margins(14px, 27px, 14px, 6px);
+	width: 360px;
 	border: 0px;
 	borderActive: 0px;
 }
-exdIntroCountryCode: InputField(introCountryCode) {
+exdIntroPhone: InputField(defaultInputField) {
+	textBg: transparent;
+	textBgActive: transparent;
+	textMargins: margins(0px, 15px, 12px, 11px);
+	placeholderMargins: margins(0px, 0px, 0px, 0px);
+	placeholderFont: font(17px);
+	placeholderFg: windowSubTextFg;
+	placeholderFgActive: windowSubTextFg;
 	border: 0px;
 	borderActive: 0px;
+	width: 280px;
+	heightMin: 50px;
+	style: TextStyle(defaultTextStyle) {
+		font: font(17px);
+	}
 }
-exdIntroPhone: InputField(introPhone) {
+exdIntroCountryCode: InputField(exdIntroPhone) {
+	textMargins: margins(16px, 15px, 2px, 11px);
+	width: 72px;
+}
+exdIntroSearch: InputField(defaultInputField) {
+	textBg: transparent;
+	textBgActive: transparent;
+	textMargins: margins(0px, 8px, 0px, 6px);
+	placeholderMargins: margins(0px, 0px, 0px, 0px);
+	placeholderScale: 0.;
+	placeholderFont: font(14px);
+	placeholderFg: windowSubTextFg;
+	placeholderFgActive: windowSubTextFg;
 	border: 0px;
 	borderActive: 0px;
+	width: 300px;
+	heightMin: 34px;
+	style: boxTextStyle;
 }
+exdIntroTop: 72px;
+exdIntroBrandSkip: 36px;
+exdIntroBrandTitle: font(40px semibold);
+exdIntroBrandAbout: font(15px);
+exdIntroTitle: FlatLabel(introTitle) {
+	style: TextStyle(defaultTextStyle) {
+		font: font(24px semibold);
+	}
+}
+exdIntroTonal: RoundButton(introNextButton) {
+	textFg: lightButtonFg;
+	textFgOver: lightButtonFgOver;
+	textBg: lightButtonBgOver;
+	textBgOver: lightButtonBgRipple;
+	ripple: RippleAnimation(defaultRippleAnimation) {
+		color: lightButtonBgRipple;
+	}
+}
+exdIntroText: RoundButton(exdIntroTonal) {
+	textBg: transparent;
+	textBgOver: lightButtonBgOver;
+}
+exdIntroSettings: IconButton(introBackButton) {
+	icon: icon {{ "menu/settings", menuIconFg }};
+	iconOver: icon {{ "menu/settings", menuIconFgOver }};
+}
+exdIntroQrTitle: FlatLabel(introTitle) {
+	minWidth: 360px;
+	style: TextStyle(defaultTextStyle) {
+		font: font(22px semibold);
+	}
+}
+exdIntroQrStep: FlatLabel(defaultFlatLabel) {
+	minWidth: 20px;
+	textFg: windowSubTextFg;
+}
+exdIntroQrSize: 216px;
+exdIntroQrRadius: 28px;
+exdIntroQrCode: 176px;
+exdIntroQrLogo: 48px;

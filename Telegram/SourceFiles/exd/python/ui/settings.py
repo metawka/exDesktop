@@ -108,6 +108,12 @@ class _FactoryPeer:
         self.instance = factory
 
 
+for _cls, _type in ((Header, "header"), (Divider, "divider"), (Switch, "switch"), (Selector, "selector"),
+                    (Input, "input"), (Text, "text"), (EditText, "edit_text"), (Slider, "slider"),
+                    (Custom, "custom")):
+    _cls.type = _type
+
+
 class SimpleSettingFactory:
     def __init__(self, create_view=None, bind_view=None, is_clickable: bool = False,
                  is_shadow: bool = False, create_item=None, on_click=None,

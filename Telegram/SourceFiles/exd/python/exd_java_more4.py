@@ -254,9 +254,8 @@ class _AudioAttributesBuilder(JavaObject):
         self._result = AudioAttributes()
 
     def __getattr__(self, item):
-        if item.startswith("set"):
-            return lambda *args, **kwargs: self
-        return JavaObject.__getattr__(self, item)
+        import _compat
+        return _compat.bean(self, "android.media.AudioAttributes$Builder", item)
 
     def build(self):
         return self._result
@@ -826,7 +825,17 @@ class ExifInterface(JavaObject):
         self._attributes[str(tag)] = value
 
     def saveAttributes(self):
-        return None
+        from PIL import ExifTags, Image
+        numbers = {name: key for key, name in ExifTags.TAGS.items()}
+        with Image.open(self._path) as image:
+            exif, kind = image.getexif(), image.format
+            for name, value in self._attributes.items():
+                key = numbers.get(name)
+                if key is None or name in ("ImageWidth", "ImageLength", "ExifOffset", "GPSInfo"):
+                    continue
+                exif[key] = int(value) if str(value).isdigit() else value
+            image.load()
+            image.save(self._path, kind, exif=exif)
 
     def getLatLong(self, *args):
         def value(key, ref):
@@ -1215,6 +1224,7 @@ class FilterTabsView(android_views.FrameLayout):
     def nativeSelection(self, stable):
         pos = self.positionForStableId(stable)
         if pos >= 0:
+            self._event("scrollToTab", (self.tabs[pos].id, pos), lambda *values: None)
             self._event("selectTabWithId", (self.tabs[pos].id, 1.0),
                         lambda ident, progress: self._select(ident, progress, False))
 

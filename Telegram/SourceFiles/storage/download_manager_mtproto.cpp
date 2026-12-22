@@ -24,7 +24,8 @@ constexpr auto kKillSessionTimeout = 15 * crl::time(1000);
 constexpr auto kMaxSessionsCount = 8;
 
 [[nodiscard]] int DownloadBoost() {
-	return std::clamp(Exd::Int(u"download_boost"_q), 0, 2);
+	static const auto value = std::clamp(Exd::Int(u"download_boost"_q), 0, 2);
+	return value;
 }
 
 [[nodiscard]] int StartWaitedInSession() {
@@ -339,7 +340,7 @@ void DownloadManagerMtproto::sessionTimedOut(MTP::DcId dcId, int index) {
 	for (auto &session : dc.sessions) {
 		session.successes = 0;
 	}
-	if (dc.sessions.size() == StartSessionsCount()
+	if (dc.sessions.size() <= StartSessionsCount()
 		|| ++dc.timeouts < kRemoveSessionAfterTimeouts) {
 		return;
 	}

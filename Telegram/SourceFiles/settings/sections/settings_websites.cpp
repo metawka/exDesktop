@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_websites.h"
+#include "exd/exd_loading_glare.h"
 
 #include "api/api_websites.h"
 #include "apiwrap.h"
@@ -457,12 +458,7 @@ void Content::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
 	if (_loading.current()) {
-		p.setFont(st::noContactsFont);
-		p.setPen(st::noContactsColor);
-		p.drawText(
-			QRect(0, 0, width(), st::noContactsHeight),
-			tr::lng_contacts_loading(tr::now),
-			style::al_center);
+		Exd::PaintLoadingRows(p, QRect(0, 0, width(), st::noContactsHeight));
 	}
 }
 

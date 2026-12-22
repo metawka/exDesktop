@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_transcribes.h"
+#include "exd/exd_plugins.h"
 
 #include "data/data_document_media.h"
 #include "data/data_media_types.h"
@@ -487,6 +488,8 @@ void Transcribes::requestResize(FullMsgId id) {
 
 void Transcribes::summarize(not_null<HistoryItem*> item) {
 	if (!item->isHistoryEntry() || item->isLocal()) {
+		return;
+	} else if (Exd::Plugins::SiteCancelled(u"summarize"_q, {}, item)) {
 		return;
 	}
 

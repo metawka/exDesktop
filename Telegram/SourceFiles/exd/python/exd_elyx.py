@@ -1062,5 +1062,9 @@ def unload(plugin_id):
     for name in list(sys.modules):
         if name == prefix or name.startswith(prefix + "."):
             sys.modules.pop(name, None)
-    _contexts.pop(plugin_id, None)
-    importlib.invalidate_caches()
+    context = _contexts.pop(plugin_id, None)
+    root = os.path.normcase(os.path.abspath(context["root"])) if context else ""
+    for path in list(sys.path_importer_cache) if root else ():
+        folder = os.path.normcase(os.path.abspath(path))
+        if folder == root or folder.startswith(root + os.sep):
+            sys.path_importer_cache.pop(path, None)

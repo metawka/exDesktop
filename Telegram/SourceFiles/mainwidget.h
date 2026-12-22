@@ -410,6 +410,14 @@ private:
 	std::vector<std::unique_ptr<StackItem>> _stack;
 
 	int _playerHeight = 0;
+
+	[[nodiscard]] Window::AbstractSectionWidget *exdMainSection() const;
+	[[nodiscard]] int exdSectionTop(
+		Window::AbstractSectionWidget *section) const;
+	void exdApplyOverlay(not_null<Window::AbstractSectionWidget*> section);
+	void exdAlignCache(
+		QPixmap &cache,
+		Window::AbstractSectionWidget *section) const;
 	int _callTopBarHeight = 0;
 	int _exportTopBarHeight = 0;
 	int _contentScrollAddToY = 0;

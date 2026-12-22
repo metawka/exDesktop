@@ -52,6 +52,10 @@ public:
 		not_null<Window::SessionController*> controller);
 	~NewsSection();
 
+	bool exdPlainBackground() const override {
+		return style::Md3Enabled();
+	}
+
 	[[nodiscard]] Fn<void()> startSettingsVisit();
 	void showSettingsSaved();
 	void reloadAdded();

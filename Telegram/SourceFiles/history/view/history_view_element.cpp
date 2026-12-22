@@ -1633,7 +1633,7 @@ bool Element::hidesBottomInfo() const {
 }
 
 ReplyKeyboard *Element::inlineReplyKeyboard() const {
-	return (_context == Context::MediaEditor)
+	return ((_context == Context::MediaEditor) || (_exdPluginLayout & 4))
 		? nullptr
 		: _data->inlineReplyKeyboard();
 }
@@ -1677,7 +1677,37 @@ bool Element::isHiddenByGroup() const {
 }
 
 bool Element::isHidden() const {
-	return isHiddenByGroup() || _exdCollapsed;
+	return isHiddenByGroup() || _exdCollapsed || (_exdPluginLayout & 1);
+}
+
+void Element::exdRefreshPluginLayout() {
+	_exdPluginLayout = 0;
+	if (data()->isService()
+		&& Exd::Plugins::HasUiHook(u"service_visible"_q)) {
+		if (!Exd::Plugins::SiteValue(
+				u"service_visible"_q,
+				true,
+				{},
+				data()).toBool(true)) {
+			_exdPluginLayout |= 1;
+		}
+		return;
+	}
+	if (data()->isService()
+		|| _context == Context::MediaEditor
+		|| !Exd::Plugins::HasUiHook(u"message_text"_q)) {
+		return;
+	}
+	const auto layout = Exd::Plugins::MessageLayout(data());
+	const auto flag = [&](const char *key, uint8 bit) {
+		if (layout.value(QString::fromLatin1(key)).toBool()) {
+			_exdPluginLayout |= bit;
+		}
+	};
+	flag("hidden", 1);
+	flag("strip_media", 2);
+	flag("strip_reply_markup", 4);
+	flag("strip_reactions", 8);
 }
 
 void Element::setExdCollapsed(bool collapsed) {
@@ -1812,6 +1842,11 @@ void Element::refreshMedia(Element *replacing) {
 
 	const auto item = data();
 	if (!item->computeUnavailableReason().isEmpty()) {
+		_media = nullptr;
+		return;
+	}
+	exdRefreshPluginLayout();
+	if (_exdPluginLayout & 2) {
 		_media = nullptr;
 		return;
 	}
@@ -2398,6 +2433,22 @@ void Element::setTextWithLinks(
 	});
 	if (_flags & Flag::ServiceMessage) {
 		const auto &options = Ui::ItemTextServiceOptions();
+		if (Exd::Plugins::HasUiHook(u"service_text"_q)) {
+			const auto shown = Exd::Plugins::SiteValue(
+				u"service_text"_q,
+				text.text,
+				{},
+				data()).toString();
+			if (shown != text.text) {
+				_text.setMarkedText(
+					st::serviceTextStyle,
+					{ shown },
+					options,
+					context);
+				invalidateTextSizeCache();
+				return;
+			}
+		}
 		_text.setMarkedText(st::serviceTextStyle, text, options, context);
 		auto linkIndex = 0;
 		for (const auto &link : links) {
@@ -3114,6 +3165,7 @@ void Element::refreshReactions() {
 		: Exd::Bool(u"hide_reactions_groups"_q);
 	if (reactionsData.reactions.empty()
 		|| hidden
+		|| (_exdPluginLayout & 8)
 		|| context() == Context::MediaEditor) {
 		setReactions(nullptr);
 		return;

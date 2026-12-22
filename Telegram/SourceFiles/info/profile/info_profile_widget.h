@@ -111,6 +111,7 @@ private:
 
 	std::shared_ptr<ContentMemento> doCreateMemento() override;
 
+	int64 _pluginViewId = 0;
 	InnerWidget *_inner = nullptr;
 	base::weak_qptr<Ui::RpWidget> _pinnedToTop;
 	base::weak_qptr<Ui::RpWidget> _pinnedToBottom;

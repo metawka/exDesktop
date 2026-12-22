@@ -446,6 +446,8 @@ class MusicPlayerSheet(AudioPlayerAlert):
         root.setMeasuredDimension(w, h)
         root.layout(0, 0, w, h)
         self.applyTransitions()
+        import exd_hook_sites
+        exd_hook_sites.local("player_layout", account=self.currentAccount, sheet=self)
 
     def applyTransitions(self):
         self.seekBar.setProgress(round(self.audioProgress * 10000))
@@ -1007,6 +1009,26 @@ class _HeaderText(android_views.TextView):
         return self.leftDrawable
 
 
+class _AvatarView(android_views.ImageView):
+    _java_name = "org.telegram.ui.Components.BackupImageView"
+
+    def __init__(self, container, context=None):
+        super().__init__(context)
+        self._container = container
+        self._receiver = None
+
+    def getImageReceiver(self):
+        import exd_java_more5
+        import exd_more7
+        peer = self._container.avatarPeer
+        if self._receiver is None or self._receiver._peer is not peer:
+            receiver = self._receiver = exd_java_more5.ImageReceiver(self)
+            receiver._peer = peer
+            if peer is not None:
+                receiver.setImageBitmap(exd_more7.peer_bitmap(peer, android_views.dp(42)))
+        return self._receiver
+
+
 class ChatAvatarContainer(android_views.FrameLayout):
     _java_name = "org.telegram.ui.Components.ChatAvatarContainer"
 
@@ -1016,7 +1038,7 @@ class ChatAvatarContainer(android_views.FrameLayout):
         self.dialog_id = fragment.getDialogId() if fragment is not None else 0
         self.currentAccount = fragment.currentAccount if fragment is not None else 0
         self.occupyStatusBar = False
-        self.avatarImageView = android_views.ImageView(context)
+        self.avatarImageView = _AvatarView(self, context)
         self.titleTextView = _HeaderText(context, 16)
         self.subtitleTextView = _HeaderText(context, 14)
         self.lastSubtitle = ""
@@ -1257,6 +1279,9 @@ def display(data, track_changed):
         player = extera_host._media_controller(sheet.currentAccount)
         sheet.bindMessage(player.getPlayingMessageObject())
         sheet.applyTransitions()
+        import exd_hook_sites
+        exd_hook_sites.local("player_track", account=sheet.currentAccount, sheet=sheet,
+                             messages=[sheet.currentMessageObject])
     sheet.positionMs = max(0, int(data.get("position_ms") or 0))
     sheet.durationMs = max(0, int(data.get("duration_ms") or 0))
     message = sheet.currentMessageObject

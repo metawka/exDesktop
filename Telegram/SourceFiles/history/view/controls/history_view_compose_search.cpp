@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_compose_search.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_messages_search_merged.h"
 #include "boxes/peer_list_box.h"
@@ -990,6 +991,13 @@ ComposeSearch::Inner::Inner(
 			if (!search.from || _history->peer->isSelf()) {
 				return;
 			}
+		}
+		if (Exd::Plugins::SiteCancelled(u"chat_search"_q, {
+			{ u"query"_q, search.query },
+			{ u"dialog_id"_q, double(
+				Exd::Plugins::DialogId(_history->peer)) },
+		})) {
+			return;
 		}
 		search.topMsgId = _topMsgId;
 		search.filter = _searchFilter;

@@ -10,139 +10,312 @@ from html.parser import HTMLParser
 import _extera
 
 
-# Stub
+class _Hybrid:
+    def __init__(self, fn):
+        self.fn = fn
 
-TERMINAL = {
-    "getSuperclass": None,
-    "getGenericSuperclass": None,
-    "getEnclosingClass": None,
-    "getDeclaringClass": None,
-    "getParent": None,
-    "getNext": None,
-    "getCause": None,
-    "poll": None,
-    "readLine": None,
-    "read": -1,
-    "hasNext": False,
-    "hasMoreElements": False,
-    "moveToNext": False,
-    "moveToFirst": False,
-    "isAlive": False,
-    "isAttachedToWindow": False,
-    "isShown": False,
-}
+    def __get__(self, obj, owner):
+        target = obj if obj is not None else owner
+        return lambda *args, **kwargs: self.fn(target, *args, **kwargs)
 
 
-_STUB_DEPTH = 24
+# Absent
+
+class UnsupportedOperationException(Exception):
+    _java_name = "java.lang.UnsupportedOperationException"
 
 
-def lenient(name, item):
-    if item == "_java_name" or item.startswith("_exd") or str(name).count(".") > _STUB_DEPTH:
-        raise AttributeError(item)
-    if item in ("getName", "getCanonicalName", "getTypeName"):
-        return lambda *args, **kwargs: str(name)
-    if item == "getSimpleName":
-        return lambda *args, **kwargs: str(name).replace("$", ".").split(".")[-1]
-    if item in ("getDeclaredMethod", "getMethod"):
-        return lambda method_name="", *args, **kwargs: Missing("%s.%s" % (name, method_name))
-    if item in TERMINAL:
-        value = TERMINAL[item]
-        return lambda *args, **kwargs: value
-    return Stub(name + "." + item)
+class NoSuchMethodException(Exception):
+    _java_name = "java.lang.NoSuchMethodException"
 
 
-class Stub:
-    def __init__(self, name="stub"):
-        object.__setattr__(self, "_name", name)
+class NoSuchFieldException(Exception):
+    _java_name = "java.lang.NoSuchFieldException"
+
+
+def _dotted(name):
+    return str(name).replace("$", ".")
+
+
+def absent(name, item):
+    return AttributeError("%s.%s is not available on desktop" % (_dotted(name), item))
+
+
+def member(name, item):
+    if item[:1].isupper() and not item.isupper():
+        import exd_java
+        import exd_index
+        full = "%s$%s" % (name, item)
+        found = exd_java.lookup(full)
+        if found is not None:
+            return found
+        if exd_index.exists(full) or not exd_index.covers(name):
+            return AndroidClass(full)
+    if item[:1].isupper() or "_" in item:
+        import exd_index
+        known, value = exd_index.constant(name if "." in str(name) else exd_index.find(str(name)) or name, item)
+        if known:
+            return value
+    raise absent(name, item)
+
+
+class AndroidClass:
+    def __init__(self, name):
+        object.__setattr__(self, "_name", str(name))
+
+    def getName(self):
+        return self._name
+
+    getTypeName = getName
+
+    def getCanonicalName(self):
+        return _dotted(self._name)
+
+    def getSimpleName(self):
+        return _dotted(self._name).rpartition(".")[2]
+
+    def getPackageName(self):
+        return self._name.rpartition(".")[0]
+
+    def getClass(self):
+        return self
+
+    class_ = property(getClass)
+
+    def getSuperclass(self):
+        import exd_index
+        import exd_java
+        parent = exd_index.parent(self._name)
+        if parent is None:
+            return None
+        found = exd_java.lookup(parent)
+        return exd_java.JavaClassInfo(parent, found) if isinstance(found, type) else AndroidClass(parent)
+
+    def getDeclaredMethod(self, name="", *types):
+        return find_member(self._name, name, types)
+
+    getMethod = getDeclaredMethod
+
+    def getDeclaredField(self, name=""):
+        return find_field(self._name, name)
+
+    getField = getDeclaredField
+
+    def getDeclaredConstructor(self, *types):
+        return find_member(self._name, "<init>", types)
+
+    getConstructor = getDeclaredConstructor
+
+    def getDeclaredMethods(self):
+        import exd_index
+        entry = exd_index.get(self._name)
+        return [AndroidMember(self._name, name, sample) for name, overloads in (entry["m"] if entry else {}).items()
+                if name != "<init>" for sample in overloads]
+
+    getMethods = getDeclaredMethods
+
+    def getDeclaredConstructors(self):
+        import exd_index
+        entry = exd_index.get(self._name)
+        return [AndroidMember(self._name, "<init>", sample) for sample in (entry["m"].get("<init>", ()) if entry else ())]
+
+    getConstructors = getDeclaredConstructors
+
+    def getDeclaredFields(self):
+        import exd_index
+        entry = exd_index.get(self._name)
+        return [AndroidField(self._name, name, value) for name, value in (entry["f"] if entry else {}).items()]
+
+    getFields = getDeclaredFields
+
+    def getDeclaredClasses(self):
+        import exd_index
+        prefix = self._name + "$"
+        return [AndroidClass(name) for name in exd_index._load()
+                if name.startswith(prefix) and "$" not in name[len(prefix):]]
+
+    def getModifiers(self):
+        return 1
+
+    def isInterface(self):
+        import exd_index
+        entry = exd_index.get(self._name)
+        return bool(entry and entry["k"] == "i")
+
+    def isInstance(self, value):
+        return isinstance(value, self)
+
+    def equals(self, other):
+        return self == other
+
+    def hashCode(self):
+        return hash(self) & 0x7FFFFFFF
+
+    def toString(self):
+        return "class " + self._name
 
     def __getattr__(self, item):
-        if item.startswith("__") and item.endswith("__"):
+        if item.startswith("__") and item.endswith("__") or item.startswith("_exd") or item == "_java_name":
             raise AttributeError(item)
-        return lenient(self._name, item)
+        return member(self._name, item)
 
-    def __setattr__(self, key, value):
-        object.__setattr__(self, key, value)
+    def __setattr__(self, item, value):
+        raise absent(self._name, item)
 
     def __call__(self, *args, **kwargs):
-        return Stub(self._name + "()")
+        raise UnsupportedOperationException("%s is not available on desktop" % _dotted(self._name))
 
     def __instancecheck__(self, obj):
-        name = str(object.__getattribute__(self, "_name"))
-        if name in ("java.lang.Class", "java.chaquopy.JavaClass", "java.lang.Object", "java.chaquopy.JavaObject"):
-            return isinstance(obj, (type, Stub)) or hasattr(obj, "_java_name") or hasattr(obj, "getName")
-        other = getattr(obj, "_java_name", None) or getattr(type(obj), "_java_name", None)
-        if isinstance(obj, Stub):
-            other = object.__getattribute__(obj, "_name")
-        return bool(other) and str(other).split("(")[0] == name
+        other = getattr(type(obj), "_java_name", None)
+        return isinstance(other, str) and _dotted(other) == _dotted(self._name)
 
     def __subclasscheck__(self, cls):
         other = getattr(cls, "_java_name", None)
-        return bool(other) and str(other) == str(object.__getattribute__(self, "_name"))
-
-    def __bool__(self):
-        return True
-
-    def __iter__(self):
-        return iter(())
-
-    def __len__(self):
-        return 0
-
-    def __int__(self):
-        return 0
-
-    def __float__(self):
-        return 0.0
-
-    def __index__(self):
-        return 0
-
-    def _zero(self, *args):
-        return 0
-
-    def _union(self, other):
-        if other is None or isinstance(other, (type, Stub, str)) or hasattr(other, "__origin__"):
-            return self
-        return 0
-
-    __add__ = __radd__ = __sub__ = __rsub__ = _zero
-    __mul__ = __rmul__ = __truediv__ = __rtruediv__ = _zero
-    __floordiv__ = __rfloordiv__ = __mod__ = __rmod__ = _zero
-    __or__ = __ror__ = _union
-    __and__ = __rand__ = __xor__ = __rxor__ = _zero
-    __lshift__ = __rlshift__ = __rshift__ = __rrshift__ = _zero
-    __neg__ = __pos__ = __invert__ = __abs__ = _zero
-
-    def __getitem__(self, item):
-        return Stub(self._name + "[]")
-
-    def __setitem__(self, item, value):
-        return None
-
-    def __contains__(self, item):
-        return False
-
-    def __fspath__(self):
-        import tempfile
-        path = os.path.join(tempfile.gettempdir(), "exdesktop_plugins")
-        os.makedirs(path, exist_ok=True)
-        return path
-    __lt__ = __le__ = __gt__ = __ge__ = lambda self, other: False
-
-    def __str__(self):
-        return ""
-
-    def __repr__(self):
-        return f"<stub {self._name}>"
-
-    def __eq__(self, other):
-        return isinstance(other, Stub)
-
-    def __hash__(self):
-        return hash(self._name)
+        return isinstance(other, str) and _dotted(other) == _dotted(self._name)
 
     def __mro_entries__(self, bases):
         return (object,)
+
+    def __or__(self, other):
+        return self
+
+    __ror__ = __or__
+
+    def __eq__(self, other):
+        name = other._name if isinstance(other, AndroidClass) else other if isinstance(other, str) else None
+        return name is not None and _dotted(name) == _dotted(self._name)
+
+    def __hash__(self):
+        return hash(_dotted(self._name))
+
+    def __repr__(self):
+        return "<class %s>" % self._name
+
+
+class MissingClass(AndroidClass):
+    def __bool__(self):
+        return False
+
+
+class AndroidMember:
+    def __init__(self, owner, name, sample=None):
+        self._owner = owner
+        self._method = name
+        self._sample = sample
+        self._name = "%s.%s" % (owner, name)
+
+    def getName(self):
+        return self._owner if self._method == "<init>" else self._method
+
+    def getDeclaringClass(self):
+        return AndroidClass(self._owner)
+
+    def getParameterTypes(self):
+        if self._sample is None:
+            raise UnsupportedOperationException("%s is not available on desktop" % self._name)
+        import exd_java
+        return [exd_java._type_info(name) for name in self._sample[0]]
+
+    def getParameterCount(self):
+        return len(self.getParameterTypes())
+
+    def getReturnType(self):
+        import exd_java
+        return exd_java._type_info(self._sample[1]) if self._sample else None
+
+    def getModifiers(self):
+        return 9 if self._sample and self._sample[2] else 1
+
+    def setAccessible(self, flag=True):
+        return None
+
+    def isAccessible(self):
+        return True
+
+    def _refuse(self, *args, **kwargs):
+        raise UnsupportedOperationException("%s is not available on desktop" % _dotted(self._name))
+
+    invoke = newInstance = __call__ = _refuse
+
+    def __repr__(self):
+        return "<android %s>" % self._name
+
+
+class AndroidField(AndroidMember):
+    def getType(self):
+        import exd_java
+        return exd_java._type_info(self._sample[0]) if self._sample else None
+
+    def getModifiers(self):
+        return 9 if self._sample and self._sample[1] else 1
+
+    get = set = getInt = getLong = getBoolean = getFloat = setInt = setLong = setBoolean = setFloat = AndroidMember._refuse
+
+
+_PRIMITIVE = {"boolean": False, "int": 0, "long": 0, "short": 0, "byte": 0, "float": 0.0, "double": 0.0}
+
+
+def bean(target, owner, item):
+    import exd_index
+    if item.startswith("_"):
+        raise AttributeError(item)
+    found = exd_index.methods(owner, item)
+    if found is None:
+        raise absent(owner, item)
+    values = target.__dict__.setdefault("_exd_bean", {})
+    sample = found[1][0]
+    if item.startswith(("set", "add", "put")) and sample[0]:
+        own = {_dotted(owner).rpartition(".")[2], _dotted(found[0]).rpartition(".")[2]}
+        chain = _dotted(sample[1]).rpartition(".")[2] in own
+
+        def store(*args):
+            values[item[3:]] = args[0] if len(args) == 1 else args
+            return target if chain else None
+        return store
+    if item.startswith(("get", "is", "has")) and not sample[0]:
+        key = item[2:] if item.startswith("is") else item[3:]
+        if key in values:
+            return lambda: values[key]
+        if sample[1] in _PRIMITIVE:
+            raise UnsupportedOperationException("%s.%s is not available on desktop" % (_dotted(owner), item))
+        return lambda: None
+    raise absent(owner, item)
+
+
+def _wanted(types):
+    result = []
+    for value in types:
+        if isinstance(value, (list, tuple)):
+            result.extend(_wanted(value))
+            continue
+        name = getattr(value, "_java_name", None) or getattr(value, "_name", None) or getattr(value, "__name__", None)
+        result.append(_dotted(name or value).rpartition(".")[2])
+    return result
+
+
+def find_member(owner, name, types=()):
+    import exd_index
+    name = str(name)
+    import base_plugin
+    found = exd_index.methods(owner, name)
+    known = (_dotted(owner).rpartition(".")[2], name) in base_plugin._VIRTUAL_HOOKS
+    if found is None:
+        if not known and exd_index.covers(owner) and exd_index.complete(owner):
+            raise NoSuchMethodException("%s.%s" % (_dotted(owner), name))
+        return AndroidMember(owner, name)
+    wanted = _wanted(types)
+    samples = found[1]
+    chosen = next((s for s in samples if [_dotted(t).rpartition(".")[2] for t in s[0]] == wanted), None)
+    return AndroidMember(owner if known else found[0], name, chosen or samples[0])
+
+
+def find_field(owner, name):
+    import exd_index
+    name = str(name)
+    found = exd_index.field(owner, name)
+    if found is None and exd_index.covers(owner) and exd_index.complete(owner):
+        raise NoSuchFieldException("%s.%s" % (_dotted(owner), name))
+    return AndroidField(found[0] if found else owner, name, found[1] if found else None)
 
 
 # Shims
@@ -208,6 +381,17 @@ class _Uri:
         return self._value
 
 
+class _UrlText(str):
+    getScheme = property(lambda self: _Uri(self).getScheme)
+    getHost = property(lambda self: _Uri(self).getHost)
+    getPath = property(lambda self: _Uri(self).getPath)
+    getQueryParameter = property(lambda self: _Uri(self).getQueryParameter)
+    getLastPathSegment = property(lambda self: _Uri(self).getLastPathSegment)
+
+    def toString(self):
+        return str(self)
+
+
 class _Intent:
     _java_name = "android.content.Intent"
     ACTION_MAIN = "android.intent.action.MAIN"
@@ -252,9 +436,11 @@ class _Intent:
         self._extras = Bundle(source._extras) if source else Bundle()
         self._clip = source._clip if source else None
 
-    def getClass(self):
+    @_Hybrid
+    def getClass(target):
         import exd_java
-        return exd_java.JavaClassInfo(self._java_name, type(self))
+        cls = target if isinstance(target, type) else type(target)
+        return exd_java.JavaClassInfo(cls._java_name, cls)
 
     def addFlags(self, flags):
         self._flags |= int(flags)
@@ -381,14 +567,16 @@ class _Context:
     def __init__(self, name="Context"):
         self._name = name
 
-    def getClass(self):
+    @_Hybrid
+    def getClass(target):
         import exd_java
-        return exd_java.JavaClassInfo(self._java_name, type(self))
+        cls = target if isinstance(target, type) else type(target)
+        return exd_java.JavaClassInfo(cls._java_name, cls)
 
     def __getattr__(self, item):
         if item.startswith("_"):
             raise AttributeError(item)
-        return lenient(self._name, item)
+        raise absent(type(self)._java_name, item)
 
     def getContentResolver(self, *args):
         import exd_picker
@@ -436,16 +624,25 @@ class _Context:
         return self
 
 
+_CLASS_NAMES = {}
+
+
+def _class_name(owner, default):
+    for base in owner.__mro__:
+        name = base.__dict__.get("_java_name") or _CLASS_NAMES.get(base)
+        if isinstance(name, str) and name:
+            return name
+    return default
+
+
 class _ClassAccessor:
     def __init__(self, name):
         self.name = name
 
     def __get__(self, obj, owner):
-        name = self.name
-
         def getter(*args):
             import exd_java
-            return exd_java.JavaClassInfo(name, owner)
+            return exd_java.JavaClassInfo(_class_name(owner, self.name), owner)
         return getter
 
 
@@ -454,6 +651,13 @@ def _attach_class_getters(exd_java):
     import tgnet_bridge
     for cls in (tgnet_bridge.ConnectionsManager, tgnet_bridge.MessagesController, tgnet_bridge.UserConfig):
         exd_java._CLASSES.setdefault(cls._java_name, cls)
+    for name, cls in exd_java._CLASSES.items():
+        if isinstance(cls, type):
+            _CLASS_NAMES.setdefault(cls, name)
+    for module, shims in SHIMS.items():
+        for name, cls in shims.items():
+            if isinstance(cls, type) and cls.__module__ != "builtins":
+                _CLASS_NAMES.setdefault(cls, module + "." + name)
     for name, cls in list(exd_java._CLASSES.items()):
         if not isinstance(cls, type):
             continue
@@ -470,7 +674,7 @@ def _attach_class_getters(exd_java):
     for shims in SHIMS.values():
         for value in shims.values():
             klass = value if isinstance(value, type) else type(value)
-            if klass.__module__ not in ("builtins",) and klass not in (Stub, Missing) and not klass.__dict__.get("_exd_stub"):
+            if klass.__module__ not in ("builtins",) and klass is not AndroidClass and not klass.__dict__.get("_exd_stub"):
                 targets.append(klass)
     for cls in set(targets):
         if "_java_name" in vars(cls) and "class_" not in vars(cls):
@@ -505,6 +709,13 @@ _BROWSER_EXTERNAL = [True]
 
 
 class _Browser:
+    _java_name = "org.telegram.messenger.browser.Browser"
+
+    @_Hybrid
+    def getClass(target):
+        import exd_java
+        return exd_java.JavaClassInfo(_Browser._java_name, _Browser)
+
     @staticmethod
     def openUrl(context, url, *args):
         if not _BROWSER_EXTERNAL[0]:
@@ -536,45 +747,14 @@ class _Browser:
         return "telegra.ph/" in str(url)
 
 
-class LenientMeta(type):
+class ClassMeta(type):
     def __getattr__(cls, item):
-        if item.startswith("__") and item.endswith("__"):
+        if item.startswith("__") and item.endswith("__") or item.startswith("_exd") or item == "_java_name":
             raise AttributeError(item)
-        return lenient(cls.__name__, item)
+        return member(cls.__dict__.get("_java_name") or cls.__name__, item)
 
 
-class Missing(Stub):
-    def __bool__(self):
-        return False
-
-
-class MissingMember(Missing):
-    def setAccessible(self, *args):
-        return None
-
-    def isAccessible(self, *args):
-        return True
-
-    def getName(self, *args):
-        return str(self._name).rsplit(".", 1)[-1]
-
-    def getParameterTypes(self, *args):
-        return []
-
-    def getParameterCount(self, *args):
-        return 0
-
-    def getModifiers(self, *args):
-        return 1
-
-    def getReturnType(self, *args):
-        return None
-
-    def getDeclaringClass(self, *args):
-        return Missing(str(self._name).rsplit(".", 1)[0])
-
-
-class _ApplicationLoader(metaclass=LenientMeta):
+class _ApplicationLoader(metaclass=ClassMeta):
     applicationContext = _Context("applicationContext")
 
     @staticmethod
@@ -589,6 +769,11 @@ class _ApplicationLoader(metaclass=LenientMeta):
 class _LaunchActivity(_Context):
     _java_name = "org.telegram.ui.LaunchActivity"
 
+    @property
+    def actionBarLayout(self):
+        import tgnet_bridge
+        return tgnet_bridge.navigation
+
     def getIntent(self):
         import extera_host
         return getattr(extera_host._plugin_local, "intent", None) or _Intent(_Intent.ACTION_MAIN)
@@ -600,7 +785,9 @@ _LaunchActivity.instance = _LaunchActivity("LaunchActivity")
 _UI_PENDING = {}
 
 
-class _AndroidUtilities(Stub):
+class _AndroidUtilities(metaclass=ClassMeta):
+    _java_name = "org.telegram.messenger.AndroidUtilities"
+
     @staticmethod
     def addToClipboard(text):
         _extera.copy(str(text))
@@ -635,7 +822,9 @@ class _AndroidUtilities(Stub):
         return android_views.displaySize
 
 
-class _LocaleController(Stub):
+class _LocaleController(metaclass=ClassMeta):
+    _java_name = "org.telegram.messenger.LocaleController"
+
     @staticmethod
     def getString(*args):
         for value in args:
@@ -736,14 +925,14 @@ SHIMS = {
     "org.telegram.messenger.browser": {"Browser": _Browser},
     "org.telegram.messenger": {
         "ApplicationLoader": _ApplicationLoader,
-        "AndroidUtilities": _AndroidUtilities("AndroidUtilities"),
-        "LocaleController": _LocaleController("LocaleController"),
+        "AndroidUtilities": _AndroidUtilities,
+        "LocaleController": _LocaleController,
     },
     "org.telegram.ui": {"LaunchActivity": _LaunchActivity},
     "org.telegram.tgnet": {},
     "org.telegram.tgnet.tl": {},
     "java": {
-        "jclass": lambda name: Stub(str(name)),
+        "jclass": lambda name: AndroidClass(str(name)),
         "dynamic_proxy": _dynamic_proxy,
         "jarray": lambda kind: (lambda values: _jarray(kind, values)),
         "cast": lambda kind, value: value,
@@ -759,13 +948,33 @@ ROOTS = ("java", "android", "androidx", "org", "com", "kotlin", "dalvik",
          "de", "me", "io")
 
 
-class _StubModule(type(sys)):
+class _JavaPackage(type(sys)):
     def __getattr__(self, item):
-        if item.startswith("__") and item.endswith("__"):
+        if item.startswith("__") and item.endswith("__") or not item[:1].isupper():
             raise AttributeError(item)
-        value = Stub(self.__name__ + "." + item)
+        import exd_index
+        import exd_java
+        name = self.__name__ + "." + item
+        value = exd_java.lookup(name)
+        if value is None:
+            if exd_index.covers(name) and not exd_index.exists(name):
+                raise AttributeError("class %s not found" % name)
+            value = AndroidClass(name)
         setattr(self, item, value)
         return value
+
+
+def java_class(name):
+    import exd_index
+    import exd_java
+    name = str(name)
+    found = exd_java.lookup(name)
+    if found is not None:
+        return found
+    if exd_index.covers(name) and not exd_index.exists(name):
+        import exd_context
+        raise exd_context.ClassNotFoundException(name)
+    return AndroidClass(name)
 
 
 class _Finder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
@@ -781,7 +990,7 @@ class _Finder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
         return importlib.machinery.ModuleSpec(fullname, self, is_package=True)
 
     def create_module(self, spec):
-        module = _StubModule(spec.name)
+        module = _JavaPackage(spec.name)
         module.__path__ = []
         for key, value in SHIMS.get(spec.name, {}).items():
             setattr(module, key, value)
@@ -824,7 +1033,25 @@ def install():
         exd_player.install(SHIMS)
         import exd_profile
         exd_profile.install(SHIMS)
-        SHIMS["java"]["jclass"] = lambda name: exd_java.lookup(str(name)) or Stub(str(name))
+        import exd_fields
+        exd_fields.install()
+        import exd_database
+        exd_database.install()
+        import exd_system
+        exd_system.install()
+        import exd_more6
+        exd_more6.install()
+        import exd_more7
+        exd_more7.install()
+        import exd_more8
+        exd_more8.install()
+        import exd_gifts
+        exd_gifts.install()
+        import exd_more9
+        exd_more9.install()
+        import exd_more10
+        exd_more10.install()
+        SHIMS["java"]["jclass"] = java_class
         _attach_class_getters(exd_java)
         android = SHIMS.setdefault("org.telegram.messenger", {})["AndroidUtilities"]
         android.displaySize = android_views.displaySize
@@ -855,7 +1082,7 @@ class SendMessageParams:
         self.message = message
         self.caption = None
         self.entities = []
-        self.replyToMsg = _ReplyStub(reply_to) if reply_to else None
+        self.replyToMsg = _reply_message(peer, reply_to) if reply_to else None
         self.replyToTopMsg = None
         self.replyQuote = None
         self.replyQuoteOffset = None
@@ -870,12 +1097,15 @@ class SendMessageParams:
         self.path = None
 
 
-class _ReplyStub(Stub):
-    def __init__(self, msg_id):
-        Stub.__init__(self, "replyToMsg")
-        object.__setattr__(self, "id", msg_id)
-        object.__setattr__(self, "messageText", "")
-        object.__setattr__(self, "messageOwner", None)
+def _reply_message(peer, ident):
+    import exd_java
+    dialog = to_dialog_id(peer)
+    data = {}
+    try:
+        data = json.loads(_extera.message_info(dialog, int(ident)) or "{}")
+    except (AttributeError, PermissionError, TypeError, ValueError):
+        pass
+    return exd_java.message_object(data or {"id": int(ident), "dialog_id": dialog}, 0)
 
 
 # Formatting
@@ -891,8 +1121,6 @@ def format_text(text, parse_mode):
 
 
 def to_dialog_id(peer):
-    if isinstance(peer, Stub):
-        return 0
     try:
         return int(peer)
     except Exception:

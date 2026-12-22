@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/media/info_media_widget.h"
+#include "exd/exd_plugins.h"
 
 #include "data/data_forum_topic.h"
 #include "data/data_peer.h"
@@ -130,6 +131,12 @@ object_ptr<ContentWidget> Memento::createWidget(
 
 Widget::Widget(QWidget *parent, not_null<Controller*> controller)
 : ContentWidget(parent, controller) {
+	if (const auto peer = controller->key().peer()) {
+		Exd::Plugins::NotifySite(u"shared_media"_q, {
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(peer)) },
+			{ u"type"_q, int(controller->section().mediaType()) },
+		});
+	}
 	_inner = setInnerWidget(object_ptr<InnerWidget>(
 		this,
 		controller));

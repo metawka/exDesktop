@@ -236,6 +236,8 @@ public:
 	void installLocally(uint64 setId);
 	void undoInstallLocally(uint64 setId);
 	[[nodiscard]] bool isFaved(not_null<const DocumentData*> document) const;
+	[[nodiscard]] bool isFavedReal(
+		not_null<const DocumentData*> document) const;
 	void setFaved(
 		std::shared_ptr<ChatHelpers::Show> show,
 		not_null<DocumentData*> document,

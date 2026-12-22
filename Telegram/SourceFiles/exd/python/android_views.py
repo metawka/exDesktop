@@ -240,9 +240,8 @@ class GradientDrawable:
         return self
 
     def __getattr__(self, item):
-        if item.startswith(("set", "mutate", "invalidate")):
-            return lambda *args, **kwargs: self
-        raise AttributeError(item)
+        import _compat
+        return _compat.bean(self, "android.graphics.drawable.GradientDrawable", item)
 
     def setColor(self, color):
         self.color = int(color) if color is not None else None
@@ -342,7 +341,7 @@ class LayerDrawable:
 
 # Graphics
 
-class Typeface(metaclass=_compat.LenientMeta):
+class Typeface(metaclass=_compat.ClassMeta):
     NORMAL = 0
     BOLD = 1
     ITALIC = 2
@@ -362,7 +361,7 @@ class RectF:
         self.bottom = float(bottom)
 
 
-class Paint(metaclass=_compat.LenientMeta):
+class Paint(metaclass=_compat.ClassMeta):
     ANTI_ALIAS_FLAG = 1
     FILTER_BITMAP_FLAG = 2
     DITHER_FLAG = 4
@@ -372,9 +371,8 @@ class Paint(metaclass=_compat.LenientMeta):
     SUBPIXEL_TEXT_FLAG = 128
 
     def __getattr__(self, item):
-        if item.startswith("__"):
-            raise AttributeError(item)
-        return lambda *args, **kwargs: self
+        import _compat
+        return _compat.bean(self, "android.graphics.Paint", item)
 
     class Style:
         FILL = 0
@@ -546,9 +544,7 @@ class _UiClassMeta(type):
     def __getattr__(cls, item):
         if item.startswith("_"):
             raise AttributeError(item)
-        created = _compat.LenientMeta(item, (), {})
-        setattr(cls, item, created)
-        return created
+        return _compat.member(cls.__dict__.get("_java_name") or cls.__name__, item)
 
 
 class _ThemeMeta(type):
@@ -557,7 +553,7 @@ class _ThemeMeta(type):
             return "windowFg"
         if item.startswith("__"):
             raise AttributeError(item)
-        return _compat.Stub("Theme." + item)
+        raise _compat.absent("org.telegram.ui.ActionBar.Theme", item)
 
 
 class Gravity:
@@ -868,7 +864,8 @@ class View(metaclass=_UiClassMeta):
     def __getattr__(self, item):
         if item.startswith("__") or item.startswith("_"):
             raise AttributeError(item)
-        return _compat.lenient(type(self).__name__, item)
+        import exd_java
+        raise _compat.absent(exd_java._java_name_of(self), item)
 
     class OnClickListener:
         def onClick(self, view):
@@ -986,6 +983,9 @@ class View(metaclass=_UiClassMeta):
 
     def postInvalidate(self):
         pass
+
+    def invalidateOutline(self):
+        self.invalidate()
 
     def requestLayout(self):
         pass
@@ -1598,9 +1598,8 @@ class _SheetBuilder:
         return sheet
 
     def __getattr__(self, item):
-        if item.startswith("_"):
-            raise AttributeError(item)
-        return lambda *args, **kwargs: self
+        import _compat
+        return _compat.bean(self, "org.telegram.ui.ActionBar.BottomSheet$Builder", item)
 
 
 class BottomSheet(metaclass=_UiClassMeta):
@@ -1731,7 +1730,7 @@ class BottomSheet(metaclass=_UiClassMeta):
     def __getattr__(self, item):
         if item.startswith("__") or item.startswith("_"):
             raise AttributeError(item)
-        return _compat.lenient("BottomSheet", item)
+        raise _compat.absent("org.telegram.ui.ActionBar.BottomSheet", item)
 
 
 def _android_listener(listener):
@@ -1802,13 +1801,14 @@ class AlertDialog(metaclass=_UiClassMeta):
         def __getattr__(self, item):
             if item.startswith("_"):
                 raise AttributeError(item)
-            return lambda *args, **kwargs: self
+            raise _compat.absent("org.telegram.ui.ActionBar.AlertDialog$Builder", item)
 
         def create(self):
             return self
 
         def getButton(self, which):
-            return _compat.Stub("AlertDialog.button")
+            getter = getattr(self._native, "get_button", None)
+            return getter(which) if callable(getter) else None
 
         def dismiss(self):
             if self._native is not None:
@@ -1861,7 +1861,7 @@ class _Theme(metaclass=_ThemeMeta):
 
     @staticmethod
     def getColor(key, resourcesProvider=None, *args):
-        if resourcesProvider is not None and not isinstance(resourcesProvider, _compat.Stub):
+        if resourcesProvider is not None:
             getter = getattr(type(resourcesProvider), "getColor", None)
             if callable(getter) and getter is not _Theme.getColor:
                 color = resourcesProvider.getColor(key)
@@ -1881,7 +1881,7 @@ class _Theme(metaclass=_ThemeMeta):
             return "windowFg"
         if item.startswith("__"):
             raise AttributeError(item)
-        return _compat.Stub("Theme." + item)
+        raise _compat.absent("org.telegram.ui.ActionBar.Theme", item)
 
 
 Theme = _Theme()

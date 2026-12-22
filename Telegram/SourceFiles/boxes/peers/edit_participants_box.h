@@ -313,6 +313,7 @@ private:
 	bool appendRow(not_null<PeerData*> participant);
 	bool exdAppendAuthors();
 	void exdLoadAuthors(MsgId offsetId, int page);
+	void exdCancelAuthors();
 	bool prependRow(not_null<PeerData*> participant);
 	bool removeRow(not_null<PeerData*> participant);
 	void refreshCustomStatus(not_null<PeerListRow*> row) const;
@@ -340,6 +341,8 @@ private:
 	int _offset = 0;
 	mtpRequestId _loadRequestId = 0;
 	mtpRequestId _adminsRequestId = 0;
+	mtpRequestId _exdAuthorsRequestId = 0;
+	uint64 _exdAuthorsGeneration = 0;
 	bool _allLoaded = false;
 	bool _adminsPreloaded = false;
 	ParticipantsAdditionalData _additional;

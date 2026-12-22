@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/message_field.h"
+#include "exd/exd_plugins.h"
+#include "exd/exd_plugins_ui.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "exd/exd_config.h"
 #include "exd/exd_safety.h"
@@ -589,6 +591,12 @@ auto InitMessageFieldHandlers(MessageFieldHandlersArgs &&args)
 		field->setEditLanguageCallback(DefaultEditLanguageCallback(show));
 		InitSpellchecker(show, field, args.fieldStyle != nullptr);
 	}
+	field->addContextMenuHook([](
+			Ui::InputField::ContextMenuRequest request) {
+		Exd::Plugins::FillFieldMenu(
+			request.menu,
+			Exd::Plugins::CurrentDialogId());
+	});
 	const auto style = std::make_shared<Ui::ChatStyle>(
 		session->colorIndicesValue());
 	field->setPreCache([=] {

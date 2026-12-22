@@ -1225,6 +1225,11 @@ void Application::constructFallbackProductionConfig(
 void Application::setCurrentProxy(
 		const MTP::ProxyData &proxy,
 		MTP::ProxyData::Settings settings) {
+	Exd::Plugins::NotifySite(u"proxy_changed"_q, {
+		{ u"enabled"_q, settings == MTP::ProxyData::Settings::Enabled },
+		{ u"address"_q, proxy.host },
+		{ u"port"_q, int(proxy.port) },
+	});
 	auto &my = _private->settings.proxy();
 	const auto current = [&] {
 		return my.isEnabled() ? my.selected() : MTP::ProxyData();

@@ -75,6 +75,8 @@ struct Data {
 	Window::TermsLock termsLock;
 
 	rpl::event_stream<> updated;
+	QString exdCountryCode;
+	rpl::event_stream<> exdCountryChosen;
 
 };
 
@@ -90,6 +92,7 @@ enum class Animate {
 };
 
 class Step;
+class ExdPanel;
 
 } // namespace details
 
@@ -115,6 +118,7 @@ public:
 	void showAnimated(QPixmap oldContentCache, bool back = false);
 
 	void setInnerFocus();
+	void exdTestStep(int index);
 
 	[[nodiscard]] rpl::producer<> showSettingsRequested() const;
 
@@ -140,6 +144,7 @@ private:
 	}
 
 	void fixOrder();
+	[[nodiscard]] QRect exdSide() const;
 	void showControls();
 	void hideControls();
 
@@ -203,7 +208,7 @@ private:
 
 	object_ptr<Ui::FadeWrap<Ui::IconButton>> _back;
 	object_ptr<Ui::FadeWrap<Ui::RoundButton>> _update = { nullptr };
-	object_ptr<Ui::FadeWrap<Ui::RoundButton>> _settings;
+	object_ptr<Ui::FadeWrap<Ui::IconButton>> _settings;
 	object_ptr<Ui::FadeWrap<Ui::FlatLabel>> _testModeLabel = { nullptr };
 
 	object_ptr<Ui::FadeWrap<Ui::RoundButton>> _next;
@@ -211,6 +216,8 @@ private:
 	object_ptr<Ui::FadeWrap<Ui::RoundButton>> _resetAccount = { nullptr };
 	object_ptr<Ui::FadeWrap<Ui::FlatLabel>> _terms = { nullptr };
 
+	object_ptr<details::ExdPanel> _panel;
+	object_ptr<Ui::RpWidget> _connectHost;
 	std::unique_ptr<Window::ConnectionState> _connecting;
 
 	bool _nextShown = true;

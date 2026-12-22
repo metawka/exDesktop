@@ -43,7 +43,7 @@ EmailWidget::EmailWidget(
 		object_ptr<Ui::FlatLabel>(
 			content,
 			tr::lng_intro_email_setup_title(),
-			st::introTitle),
+			st::exdIntroTitle),
 		style::margins(),
 		style::al_left);
 	Ui::AddSkip(content, st::lineWidth * 2);

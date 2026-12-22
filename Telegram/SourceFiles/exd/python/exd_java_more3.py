@@ -175,7 +175,7 @@ class SharedConfig(JavaObject):
 
     @staticmethod
     def getLiteMode(*args):
-        return _compat.Stub("LiteMode")
+        raise _compat.absent("org.telegram.messenger.SharedConfig", "getLiteMode")
 
     @staticmethod
     def isAutoplayVideo(*args):
@@ -854,6 +854,13 @@ class WeakReference(JavaObject):
         self._ref = None
 
 
+class ReferenceQueue(JavaObject):
+    _java_name = "java.lang.ref.ReferenceQueue"
+
+    def poll(self):
+        return None
+
+
 def _signed(value):
     value &= 0xFFFFFFFF
     return value - (1 << 32) if value >= (1 << 31) else value
@@ -1390,9 +1397,97 @@ class RecyclerListView(android_views.View):
     OnItemLongClickListener = _interfaces["org.telegram.ui.Components.RecyclerListView$OnItemLongClickListener"]
 
 
-class SeekBarView(android_views.View):
+class SeekBarView(android_views.SeekBar):
     _java_name = "org.telegram.ui.Components.SeekBarView"
     SeekBarViewDelegate = _interfaces["org.telegram.ui.Components.SeekBarView$SeekBarViewDelegate"]
+    _scale = 10000
+
+    def __init__(self, context=None, *args):
+        super().__init__(context)
+        self._props.update(max=self._scale, telegram_seek=True)
+        self._seek_listener = self
+        self._delegate = None
+        self._dragging = False
+        self._report = False
+        self._two_sided = False
+        self._minimum = None
+
+    def setDelegate(self, delegate):
+        self._delegate = delegate
+
+    def setReportChanges(self, enabled):
+        self._report = bool(enabled)
+
+    def isDragging(self):
+        return self._dragging
+
+    def setProgress(self, value, animated=False):
+        ticks = max(self.getMin(), min(self._scale, round(float(value) * self._scale)))
+        self._set_prop("progress", ticks, {"op": "progress", "value": ticks, "animated": bool(animated)})
+
+    def getProgress(self):
+        return self._props["progress"] / self._scale
+
+    def _update_limit(self):
+        floor = -self._scale if self._two_sided else 0
+        minimum = floor if self._minimum is None else max(floor, self._minimum)
+        self.setMin(minimum)
+        if self._props["progress"] < minimum:
+            self.setProgress(minimum / self._scale)
+
+    def setMinProgress(self, value):
+        self._minimum = min(self._scale, round(float(value) * self._scale))
+        self._update_limit()
+
+    def setTwoSided(self, enabled):
+        self._two_sided = bool(enabled)
+        self._update_limit()
+
+    def isTwoSided(self):
+        return self._two_sided
+
+    def _style(self, **values):
+        self._props.update(values)
+        self._apply(dict(values, op="seek_style"))
+
+    def setInnerColor(self, color):
+        self._style(inner_color=int(color))
+
+    def setOuterColor(self, color):
+        self._style(outer_color=int(color))
+
+    def setColors(self, inner, outer):
+        self._style(inner_color=int(inner), outer_color=int(outer))
+
+    def setLineWidth(self, value):
+        self._style(line_width=max(1, min(64, int(value))))
+
+    def setBufferedProgress(self, value):
+        self._style(buffered=max(0., min(1., float(value))))
+
+    def setSeparatorsCount(self, count):
+        self._style(separators=max(0, min(1000, int(count))))
+
+    def _notify_seek(self, name, *args):
+        from android_utils import safe_call
+        if self._delegate is not None:
+            safe_call(getattr(self._delegate, name, None), *args)
+
+    def setSeekBarDrag(self, final, progress):
+        self._notify_seek("onSeekBarDrag", bool(final), float(progress))
+
+    def onStartTrackingTouch(self, bar):
+        self._dragging = True
+        self._notify_seek("onSeekBarPressed", True)
+
+    def onProgressChanged(self, bar, progress, from_user):
+        if from_user and (self._report or not self._dragging):
+            self.setSeekBarDrag(not self._dragging, self.getProgress())
+
+    def onStopTrackingTouch(self, bar):
+        self._dragging = False
+        self.setSeekBarDrag(True, self.getProgress())
+        self._notify_seek("onSeekBarPressed", False)
 
 
 class WebViewClient(_interfaces["android.webkit.WebViewClient"]):
@@ -1553,7 +1648,7 @@ exd_java._register(
     KeyGenerator, SecureRandom, InputStreamReader, BufferedReader, StringReader, FileReader,
     OutputStreamWriter, BufferedWriter, StringWriter, PrintWriter, FileWriter, CountDownLatch,
     TimeUnit, _Future, _Executor, Executors, AtomicBoolean, AtomicReference, AtomicInteger,
-    AtomicLong, WeakReference, Objects, Runtime, ColorUtils, AccelerateDecelerateInterpolator,
+    AtomicLong, WeakReference, ReferenceQueue, Objects, Runtime, ColorUtils, AccelerateDecelerateInterpolator,
     LinearInterpolator, AccelerateInterpolator, _LengthFilter, InputFilter, VibrationEffect,
     ComponentName, IntentFilter, NotificationManagerCompat, _CompatBuilder, NotificationCompat,
     NetworkCapabilities, _MemoryInfo, ActivityManager, _ImagesMedia, _Images,

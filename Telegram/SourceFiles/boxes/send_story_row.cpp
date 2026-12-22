@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/send_story_row.h"
+#include "exd/exd_grouped_row.h"
 
 #include "data/data_peer.h"
 #include "ui/widgets/checkbox.h"
@@ -88,7 +89,9 @@ int SendStoryRow::resizeGetHeight(int newWidth) {
 
 void SendStoryRow::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
-	paintRipple(p, 0, 0);
+	if (!Exd::Md3::PaintRow(p, this, isOver(), [&] { paintRipple(p, 0, 0); })) {
+		paintRipple(p, 0, 0);
+	}
 
 	if (_radio) {
 		const auto size = _radio->getSize();

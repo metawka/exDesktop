@@ -344,7 +344,7 @@ void ChatSearchIn::showMenu() {
 void ChatSearchIn::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	const auto top = QRect(0, 0, width(), st::searchedBarHeight);
-	p.fillRect(top, st::searchedBarBg);
+	p.fillRect(top, style::Md3Enabled() ? st::dialogsBg : st::searchedBarBg);
 	p.fillRect(rect().translated(0, st::searchedBarHeight), st::dialogsBg);
 
 	p.setFont(st::searchedBarFont);

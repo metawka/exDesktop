@@ -59,6 +59,26 @@ Read with `self.get_setting("enabled", True)`, write with `self.set_setting(key,
 `from android_utils import run_on_ui_thread, copy_to_clipboard`.
 Android views work and are shown in client windows: LinearLayout, FrameLayout, ScrollView, TextView, EditText, Button, Switch, CheckBox, SeekBar, ProgressBar, ImageView, Canvas with Paint, BottomSheet, AlertDialog.Builder with setView, Dialog, PopupWindow, WindowManager.addView for floating windows, Telegram cells (TextCell, TextCheckCell, TextSettingsCell, HeaderCell, UserCell), BaseFragment and UniversalFragment screens opened with presentFragment. android.webkit.WebView and ui.webapp.WebApp open web pages.
 
+## md3
+Ready elements in the client style. The client draws them, so the theme, fonts and hover states match the application. They exist only on desktop: import them inside a desktop branch.
+```python
+def _desktop_show(self, stats):
+    import exd_ui
+    m = exd_ui.md3
+    self.sheet = m.show("Statistics", m.Column(
+        m.Header("Main"),
+        m.Row("Messages", value="1284", icon="chat"),
+        m.Row("Export", "Saves a file", icon="download", on_click=self.export),
+        m.SwitchRow("Show in profile", self.get_setting("profile", True), lambda value: self.set_setting("profile", value)),
+        m.Slider("Days", 30, 1, 365, on_change=self.set_days, format=lambda value: "%d d" % value),
+        m.Chips(["Day", "Week", "Month"], selected=1, on_change=self.set_period),
+        m.Buttons(m.Button("Close", lambda view: self.sheet.dismiss(), look="tonal"), m.Button("Update", self.refresh))))
+```
+- `Header(text)`; `Row(title, subtitle="", icon="", value="", on_click=None, danger=False)`; `SwitchRow(title, checked, on_change, subtitle, icon)`; `Slider(title, value, minimum, maximum, on_change, on_release, format)`; `Chips(items, selected, on_change, multiple=False)`; `Button(text, on_click, look, icon)` with look filled, tonal, text or danger; `Buttons(...)` puts buttons in one line; `Card(...)` is a rounded block for any Android views; `Column(...)` is a vertical list with `add(view)`.
+- `on_click` gets the pressed view, `on_change` gets the new value. `row.set(title=..., value=...)` changes a shown element.
+- Neighbouring rows join into one rounded group by themselves. Do not set sizes, colours, backgrounds or margins.
+- `show(title, view)` opens a window and returns a sheet with `dismiss()`. The elements are Android views, so they also work in BottomSheet, AlertDialog.setView and next to TextView or ImageView.
+
 ## client
 `from client_utils import send_text, send_message, send_photo, send_document, edit_message, run_on_queue, get_last_fragment, get_selected_account`.
 `send_text(dialog_id, text)`, `run_on_queue(fn)` runs work in background.
@@ -84,7 +104,7 @@ These Android hooks work on desktop with `self.hook_all_methods(find_class("org.
 - ChatAvatarContainer.updateSubtitle: param.thisObject.setSubtitle(text) replaces the chat header status.
 - android.webkit.WebView and ui.webapp.WebApp(title, html=..., on_message=...) open an HTML window; JS uses exd.send(data) and exd.onMessage(fn). Prefer it over Android popups with custom views.
 - Methods and constructors of emulated classes (AlertDialog.Builder, BottomSheet, AndroidUtilities, Browser and others in section java), with hook filters (HookFilter, hook_filters) and XposedHelpers.findAndHookMethod.
-Hooks on cells, views and drawing (ChatMessageCell, DialogCell, onDraw, setMessageObject) do nothing on desktop.
+Other targets have no desktop counterpart: such a hook is skipped and does not break the plugin.
 
 ## java
 Emulated: java.lang basics, java.util collections, File, FileInputStream, FileOutputStream, ByteArrayOutputStream, ByteBuffer, android.graphics.Color, BitmapFactory (decodeFile, decodeByteArray, Options), Bitmap (getWidth, compress), PorterDuff, android.os.Build, Handler, Looper, Bundle, Log, Base64, InputType, DialogInterface, Context (getSystemService(Context.CLIPBOARD_SERVICE) with setPrimaryClip(ClipData.newPlainText(label, text))), R (R.drawable.name gives the name), UserObject, ChatObject, LocaleController, MessageObject fields.
@@ -99,15 +119,14 @@ The original carries compiled Java code (a base64, zlib, bz2 or lzma blob loaded
 2. Translate the key methods line by line into Python: conditions, loops, string handling, settings keys, texts and the Telegram calls (MessagesController, SendMessagesHelper, MediaDataController, NotificationCenter and the rest work on desktop).
 3. Keep the settings, texts and behaviour of the original. Do not replace a feature with a settings field or a text input.
 4. Drop a part only when desktop physically has no such thing (vibration, Android camera, home screen widgets, Android system services) and name it with the reason in the report.
-5. Delete the blob, the loader and every reflection call into the DEX. The ported file must not contain the blob.
+5. The original blob and its loader stay in the Android branch. The desktop branch must not load it.
 
 ## native
 The original loads a native library (.so) with ctypes: emulators, audio processing, Android system tools. Desktop blocks native code.
 1. If a pure Python package from PyPI does the same work, use it and list it in __requirements__.
-2. Otherwise drop the feature and list it in the report. Never load .so, .dll or .pyd files.
+2. Otherwise leave the call in the Android branch only and list the feature in the report. Never load .so, .dll or .pyd files on desktop.
 
 ## libraries
 A library plugin has no BasePlugin class: other plugins import it by its id (for example cactuslib, zwylib, plugins_manager).
-1. Keep __id__ exactly as in the original, without the _exd suffix, so dependent plugins keep working.
-2. Keep every public function and class name and signature. Replace only Android internals.
-3. A plugin that depends on a library keeps its import unchanged.
+1. Keep every public function and class name and signature. Add desktop branches only inside them.
+2. A plugin that depends on a library keeps its import unchanged.

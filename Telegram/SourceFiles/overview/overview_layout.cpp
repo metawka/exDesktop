@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "overview/overview_layout.h"
+#include "exd/exd_loading_glare.h"
 
 #include "apiwrap.h"
 #include "base/unixtime.h"
@@ -513,6 +514,11 @@ void Photo::paint(
 	} else {
 		p.drawImage(0, 0, _pix);
 	}
+	if (!_spoiler && !_goodLoaded
+			&& (_goodRequested || _data->loading(Data::PhotoSize::Thumbnail)
+				|| _data->loading(Data::PhotoSize::Small))) {
+		Exd::PaintLoading(p, QRect(0, 0, _width, _height), 0, context->paused);
+	}
 
 	if (_spoiler) {
 		const auto paused = context->paused || On(PowerSaving::kChatSpoiler);
@@ -802,6 +808,9 @@ void Video::paint(
 		p.fillRect(0, 0, _width, _height, st::overviewPhotoBg);
 	} else {
 		p.drawImage(0, 0, _pix);
+	}
+	if (!_spoiler && _pixBlurred && (_goodRequested || _data->thumbnailLoading())) {
+		Exd::PaintLoading(p, QRect(0, 0, _width, _height), 0, context->paused);
 	}
 
 	if (_spoiler) {
@@ -1769,6 +1778,9 @@ void Document::paintThumbnail(
 				st::roundRadiusSmall,
 				st::roundRadiusSmall);
 		}
+		if (_data->thumbnailLoading()) {
+			Exd::PaintLoading(p, rthumb, st::roundRadiusSmall);
+		}
 	} else {
 		p.setPen(Qt::NoPen);
 		p.setBrush(_generic.color);
@@ -2414,6 +2426,15 @@ void Link::paint(
 		if (!_thumbnail.isNull()) {
 			p.drawPixmap(pixLeft, pixTop, _thumbnail);
 		}
+		if (_page && (_thumbnailBlurred || _thumbnail.isNull())
+				&& ((_page->photo && _page->photo->loading(Data::PhotoSize::Thumbnail))
+					|| (_page->document && _page->document->thumbnailLoading()))) {
+			Exd::PaintLoading(
+				p,
+				QRect(pixLeft, pixTop, st::linksPhotoSize, st::linksPhotoSize),
+				st::roundRadiusSmall,
+				context->paused);
+		}
 	}
 
 	const auto left = st::linksPhotoSize + st::linksPhotoPadding;
@@ -2885,6 +2906,9 @@ void Gif::paint(
 			p.fillRect(r, st::overviewPhotoBg);
 		} else {
 			p.drawImage(r.topLeft(), _thumb);
+		}
+		if (!_spoiler && (loading || _data->thumbnailLoading())) {
+			Exd::PaintLoading(p, r, 0, context->paused);
 		}
 	}
 

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/reactions/history_view_reactions.h"
+#include "exd/exd_plugins.h"
 
 #include "core/click_handler_types.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -910,6 +911,43 @@ InlineListData InlineListDataFromMessage(not_null<Element*> view) {
 	const auto item = view->data();
 	auto result = InlineListData();
 	result.reactions = item->reactionsWithLocal();
+	if (!result.reactions.empty()
+		&& Exd::Plugins::HasUiHook(u"reactions"_q)) {
+		auto list = QJsonArray();
+		auto index = 0;
+		for (const auto &reaction : result.reactions) {
+			list.push_back(QJsonObject{
+				{ u"index"_q, index++ },
+				{ u"count"_q, reaction.count },
+				{ u"my"_q, reaction.my },
+				{ u"paid"_q, reaction.id.paid() },
+				{ u"emoji"_q, reaction.id.emoji() },
+				{ u"document_id"_q, QString::number(reaction.id.custom()) },
+			});
+		}
+		const auto answer = Exd::Plugins::RunSite(u"reactions"_q, {
+			{ u"reactions"_q, list },
+		}, item);
+		if (answer.value(u"changed"_q).toBool()) {
+			auto left = std::vector<MessageReaction>();
+			for (const auto &value : answer.value(u"value"_q).toArray()) {
+				const auto entry = value.toObject();
+				const auto at = entry.value(u"index"_q).toInt(-1);
+				const auto count = entry.value(u"count"_q).toInt();
+				if (at >= 0 && at < int(result.reactions.size()) && count > 0) {
+					left.push_back(result.reactions[at]);
+					left.back().count = count;
+				}
+			}
+			result.reactions = std::move(left);
+			if (result.reactions.empty()) {
+				result.flags = (view->hasOutLayout() ? Flag::OutLayout : Flag())
+					| (view->embedReactionsInBubble() ? Flag::InBubble : Flag())
+					| (item->isService() ? Flag::Centered : Flag());
+				return result;
+			}
+		}
+	}
 
 	const auto shouldAddEmptyPaidButton = [&] {
 		if (view->context() == Context::ChatPreview) {

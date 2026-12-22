@@ -1,4 +1,5 @@
 #include "exd/exd_ai_chat_section.h"
+#include "exd/exd_loading_skeleton.h"
 
 #include "exd/exd_ai_chat.h"
 #include <QtCore/QLocale>
@@ -719,35 +720,20 @@ void AiChatWidget::refresh() {
 	for (const auto &message : history) {
 		_list->add(object_ptr<Bubble>(_list, message, false));
 	}
-	if (Exd::AiChatWaiting()
-		&& Exd::AiChatPartial().isEmpty()
-		&& style::Md3Enabled()) {
-		const auto typing = _list->add(object_ptr<Ui::RpWidget>(_list));
-		typing->resize(
-			typing->width(),
-			st::normalFont->height + st::exdAiBubbleSkip * 2);
-		typing->paintRequest() | rpl::on_next([=] {
-			auto p = QPainter(typing);
-			const auto side = std::max(
-				st::exdAiColumnMinSide,
-				(typing->width() - st::exdAiColumnMax) / 2);
-			p.setPen(st::windowSubTextFg);
-			p.setFont(st::normalFont);
-			p.drawText(
-				side,
-				st::exdAiBubbleSkip + st::normalFont->ascent,
-				tr::lng_exd_ai_typing(tr::now));
-		}, typing->lifetime());
-	} else if (Exd::AiChatWaiting()) {
+	if (Exd::AiChatWaiting()) {
 		const auto partial = Exd::AiChatPartial();
-		_list->add(object_ptr<Bubble>(
-			_list,
-			Exd::AiChatMessage{
-				.text = partial.isEmpty()
-					? QString::fromUtf8("\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2")
-					: partial,
-			},
-			partial.isEmpty()));
+		if (partial.isEmpty()) {
+			const auto pending = LoadingSkeleton::Add(
+				_list.data(),
+				LoadingSkeleton::Shape::Answer,
+				2);
+			pending->setColumn(st::exdAiColumnMinSide, st::exdAiColumnMax);
+		} else {
+			_list->add(object_ptr<Bubble>(
+				_list,
+				Exd::AiChatMessage{ .text = partial },
+				false));
+		}
 	}
 	_exdBottomSpacer = _list->add(object_ptr<Ui::FixedHeightWidget>(
 		_list,

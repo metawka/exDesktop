@@ -182,6 +182,15 @@ PhotoData *ItemBase::getResultPhoto() const {
 	return _result ? _result->_photo : nullptr;
 }
 
+bool ItemBase::thumbnailLoading() const {
+	const auto photo = getPreviewPhoto();
+	const auto document = getPreviewDocument();
+	return (photo && photo->loading(Data::PhotoSize::Thumbnail))
+		|| (document && document->thumbnailLoading())
+		|| (_result && (_result->_thumbnail.loading()
+			|| _result->_locationThumbnail.loading()));
+}
+
 bool ItemBase::hasResultThumb() const {
 	return _result
 		&& (!_result->_thumbnail.empty()

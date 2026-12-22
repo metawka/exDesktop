@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/compose_ai_box_chat_style.h"
+#include "exd/exd_grouped_row.h"
 
 #include "api/api_ai_compose_styles.h"
 #include "apiwrap.h"
@@ -176,8 +177,12 @@ void ChatStyleButton::paintEvent(QPaintEvent *e) {
 		auto hq = PainterHighQualityEnabler(p);
 		const auto radius = st::aiComposeCardRadius;
 		p.setPen(Qt::NoPen);
-		p.setBrush(st().textBg);
-		p.drawRoundedRect(rect(), radius, radius);
+		if (style::Md3Grouped()) {
+			Exd::Md3::PaintCard(p, rect());
+		} else {
+			p.setBrush(st().textBg);
+			p.drawRoundedRect(rect(), radius, radius);
+		}
 	}
 	paintRipple(p, 0, 0);
 	paintText(p, over, width());
@@ -187,7 +192,7 @@ void ChatStyleButton::paintEvent(QPaintEvent *e) {
 QImage ChatStyleButton::prepareRippleMask() const {
 	return Ui::RippleAnimation::RoundRectMask(
 		size(),
-		st::aiComposeCardRadius);
+		style::Md3Grouped() ? style::ConvertScale(18) : st::aiComposeCardRadius);
 }
 
 void ChatStyleButton::updateSubtitleGeometry() {

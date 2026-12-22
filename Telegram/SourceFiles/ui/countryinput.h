@@ -43,6 +43,7 @@ public:
 	void onChooseCode(const QString &code);
 
 	rpl::producer<QString> codeChanged() const;
+	void exdSetRow(Fn<void()> callback);
 
 protected:
 	void paintEvent(QPaintEvent *e) override;
@@ -61,6 +62,9 @@ private:
 	bool _active = false;
 	QString _text;
 	QString _chosenIso;
+	QString _name;
+	Fn<void()> _exdRow;
+	void exdPaintRow();
 
 	rpl::event_stream<QString> _codeChanged;
 

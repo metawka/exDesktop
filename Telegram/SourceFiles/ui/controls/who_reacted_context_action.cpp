@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/controls/who_reacted_context_action.h"
+#include "exd/exd_utils.h"
+#include "exd/exd_loading_glare.h"
 
 #include "base/call_delayed.h"
 #include "lang/lang_keys.h"
@@ -496,6 +498,14 @@ void Action::paint(QPainter &p) {
 		: selected
 		? _st.itemFgOver
 		: _st.itemFg);
+	if (_content.state == WhoReadState::Unknown) {
+		const auto line = st::normalFont->height;
+		Exd::PaintLoading(
+			p,
+			style::rtlrect(st::defaultWhoRead.itemPadding.left(), (_height - line / 2) / 2, _textWidth, line / 2, width()),
+			line / 4);
+		return;
+	}
 	_text.drawLeftElided(
 		p,
 		st::defaultWhoRead.itemPadding.left(),
@@ -653,9 +663,7 @@ void WhenAction::resolveMinWidth() {
 		+ st::whenReadShowPadding.right();
 
 	const auto sampleDate = QDate::currentDate();
-	const auto sampleTime = QLocale().toString(
-		QTime::currentTime(),
-		QLocale::ShortFormat);
+	const auto sampleTime = Exd::FormatTime(QTime::currentTime());
 	const auto maxTextWidth = added + std::max({
 		width(tr::lng_contacts_loading(tr::now)),
 		(width(tr::lng_context_read_hidden(tr::now))
@@ -700,6 +708,14 @@ void WhenAction::paint(QPainter &p) {
 		: st::whoReadChecks;
 	icon.paint(p, st::whenReadIconPosition, width());
 	p.setPen(loading ? _st.itemFgDisabled : _st.itemFg);
+	if (_content.state == WhoReadState::Unknown) {
+		const auto line = st::normalFont->height;
+		Exd::PaintLoading(
+			p,
+			style::rtlrect(st::whenReadPadding.left(), (_height - line / 2) / 2, _textWidth, line / 2, width()),
+			line / 4);
+		return;
+	}
 	_text.drawLeftElided(
 		p,
 		st::whenReadPadding.left(),

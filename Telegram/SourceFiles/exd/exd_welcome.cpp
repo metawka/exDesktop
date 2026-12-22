@@ -234,12 +234,12 @@ void ShowWelcomeBox(not_null<Window::SessionController*> controller) {
 			Config::Instance().setBool(u"wizard_shown"_q, true);
 			const auto changed = (state->iconId != state->initialIconId)
 				|| (state->square != state->initialSquare);
+			const auto iconId = state->iconId;
+			const auto square = state->square;
 			box->closeBox();
 			if (changed) {
-				Config::Instance().setString(u"app_icon"_q, state->iconId);
-				Config::Instance().setBool(
-					u"app_icon_square"_q,
-					state->square);
+				Config::Instance().setString(u"app_icon"_q, iconId);
+				Config::Instance().setBool(u"app_icon_square"_q, square);
 				AppIcon::Apply();
 			}
 		};

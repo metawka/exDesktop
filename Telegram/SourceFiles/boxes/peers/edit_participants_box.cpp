@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/peers/edit_participants_box.h"
+#include "exd/exd_plugins.h"
 
 #include "exd/exd_config.h"
 #include "history/view/history_view_element.h"
@@ -1122,7 +1123,9 @@ ParticipantsBoxController::ParticipantsBoxController(
 : ParticipantsBoxController(CreateTag(), navigation, peer, role) {
 }
 
-ParticipantsBoxController::~ParticipantsBoxController() = default;
+ParticipantsBoxController::~ParticipantsBoxController() {
+	exdCancelAuthors();
+}
 
 ParticipantsBoxController::ParticipantsBoxController(
 	CreateTag,
@@ -1436,6 +1439,7 @@ void ParticipantsBoxController::restoreState(
 		? state->controllerState.get()
 		: nullptr;
 	if (const auto my = dynamic_cast<SavedState*>(typeErasedState)) {
+		exdCancelAuthors();
 		if (const auto requestId = base::take(_loadRequestId)) {
 			_api.request(requestId).cancel();
 		}
@@ -1491,6 +1495,15 @@ void ParticipantsBoxController::setStoriesShown(bool shown) {
 }
 
 void ParticipantsBoxController::prepare() {
+	const auto screenDialog = double(Exd::Plugins::DialogId(_peer));
+	Exd::Plugins::NotifySite(u"screen_members"_q, {
+		{ u"dialog_id"_q, screenDialog },
+	});
+	lifetime().add([=] {
+		Exd::Plugins::NotifySite(u"screen_members_close"_q, {
+			{ u"dialog_id"_q, screenDialog },
+		});
+	});
 	auto title = [&] {
 		switch (_role) {
 		case Role::Admins: return tr::lng_channel_admins();
@@ -1518,7 +1531,7 @@ void ParticipantsBoxController::prepare() {
 	}
 	delegate()->peerListSetSearchMode(PeerListSearchMode::Enabled);
 	delegate()->peerListSetTitle(std::move(title));
-	setDescriptionText(tr::lng_contacts_loading(tr::now));
+	setLoadingDescription();
 	setSearchNoResultsText(tr::lng_blocked_list_not_found(tr::now));
 
 	if (_stories) {
@@ -1592,6 +1605,7 @@ void ParticipantsBoxController::prepare() {
 }
 
 void ParticipantsBoxController::unload() {
+	exdCancelAuthors();
 	while (delegate()->peerListFullRowsCount() > 0) {
 		delegate()->peerListRemoveRow(
 			delegate()->peerListRowAt(
@@ -1895,12 +1909,32 @@ void ParticipantsBoxController::refreshDescription() {
 		: tr::lng_blocked_list_not_found(tr::now));
 }
 
+void ParticipantsBoxController::exdCancelAuthors() {
+	++_exdAuthorsGeneration;
+	if (const auto id = base::take(_exdAuthorsRequestId)) {
+		_api.request(id).cancel();
+	}
+}
+
 void ParticipantsBoxController::exdLoadAuthors(MsgId offsetId, int page) {
 	const auto channel = _peer->asMegagroup();
 	if (!channel || page >= 5) {
 		return;
 	}
-	_api.request(MTPmessages_GetHistory(
+	if (!page) {
+		exdCancelAuthors();
+	}
+	const auto weak = base::make_weak(this);
+	const auto content = base::make_weak(delegate()->peerListContentWidget());
+	const auto generation = _exdAuthorsGeneration;
+	const auto current = [=] {
+		return weak && content && generation == _exdAuthorsGeneration
+			&& delegate()->peerListContentWidget() == content.get();
+	};
+	if (!current()) {
+		return;
+	}
+	_exdAuthorsRequestId = _api.request(MTPmessages_GetHistory(
 		channel->input(),
 		MTP_int(offsetId),
 		MTP_int(0),
@@ -1910,6 +1944,10 @@ void ParticipantsBoxController::exdLoadAuthors(MsgId offsetId, int page) {
 		MTP_int(0),
 		MTP_long(0)
 	)).done([=](const MTPmessages_Messages &result) {
+		if (!current()) {
+			return;
+		}
+		_exdAuthorsRequestId = 0;
 		auto &owner = channel->owner();
 		auto next = MsgId(0);
 		auto added = false;
@@ -1931,6 +1969,9 @@ void ParticipantsBoxController::exdLoadAuthors(MsgId offsetId, int page) {
 				if (!peerIsUser(from)) {
 					continue;
 				}
+				if (!current()) {
+					return 0;
+				}
 				if (const auto user = owner.userLoaded(peerToUser(from))) {
 					if (appendRow(user)) {
 						added = true;
@@ -1945,13 +1986,20 @@ void ParticipantsBoxController::exdLoadAuthors(MsgId offsetId, int page) {
 		}, [&](const auto &data) {
 			return apply(data);
 		});
+		if (!current()) {
+			return;
+		}
 		if (added) {
 			resort();
 			refreshRows();
 			refreshDescription();
 		}
-		if (count >= 100 && next) {
+		if (current() && count >= 100 && next && next != offsetId) {
 			exdLoadAuthors(next, page + 1);
+		}
+	}).fail([=](const MTP::Error &) {
+		if (current()) {
+			_exdAuthorsRequestId = 0;
 		}
 	}).send();
 }

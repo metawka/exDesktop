@@ -110,18 +110,17 @@ void SettingsPreviewShadow::paintEvent(QPaintEvent *event) {
 		|| _tip != frame.tip
 		|| _maskRadius != corner
 		|| _color != color
-		|| _mask.size() != pixels
-		|| _mask.devicePixelRatio() != ratio) {
+		|| _mask.size() != pixels) {
 		_inner = frame.inner;
 		_tip = frame.tip;
 		_color = color;
 		_maskRadius = corner;
 		auto mask = QImage(pixels, QImage::Format_ARGB32_Premultiplied);
-		mask.setDevicePixelRatio(ratio);
 		mask.fill(Qt::transparent);
 		{
 			auto p = QPainter(&mask);
 			auto hq = PainterHighQualityEnabler(p);
+			p.scale(ratio, ratio);
 			p.translate(offset + st.offset);
 			p.setBrush(color);
 			p.setPen(Qt::NoPen);
@@ -134,7 +133,10 @@ void SettingsPreviewShadow::paintEvent(QPaintEvent *event) {
 	auto hq = PainterHighQualityEnabler(p);
 	p.translate(offset);
 	frame.transform(p);
-	p.drawPixmap(-offset, _mask);
+	p.drawPixmap(
+		QRectF(QPointF(-offset), QSizeF(pixels) / ratio),
+		_mask,
+		QRectF(QPointF(), QSizeF(pixels)));
 }
 
 } // namespace HistoryView

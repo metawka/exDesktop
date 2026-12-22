@@ -1,4 +1,6 @@
 #include "exd/exd_changelog.h"
+#include "exd/exd_loading_skeleton.h"
+#include "exd/exd_grouped_row.h"
 #include "exd/exd_update_box.h"
 
 #include "base/call_delayed.h"
@@ -232,7 +234,7 @@ void Fill(
 		if (text.empty()) {
 			continue;
 		}
-		if (!first) {
+		if (!first && !style::Md3Grouped()) {
 			Ui::AddSkip(content);
 			Ui::AddDivider(content);
 			Ui::AddSkip(content);
@@ -243,16 +245,20 @@ void Fill(
 			title.append(QString::fromUtf8("  \xC2\xB7  ")).append(
 				QLocale().toString(release.date, QLocale::LongFormat));
 		}
-		content->add(
+		const auto row = style::Md3Grouped()
+			? Md3::AddGroupedCard(content, QMargins(
+				style::ConvertScale(10), 0, style::ConvertScale(10), 0))
+			: content;
+		row->add(
 			object_ptr<Ui::FlatLabel>(
-				content,
+				row,
 				rpl::single(title),
 				st::boxLabel),
 			st::boxRowPadding);
-		Ui::AddSkip(content, st::settingsCheckboxesSkip);
-		const auto label = content->add(
+		Ui::AddSkip(row, st::settingsCheckboxesSkip);
+		const auto label = row->add(
 			object_ptr<Ui::FlatLabel>(
-				content,
+				row,
 				rpl::single(text),
 				st::boxLabel),
 			st::boxRowPadding);
@@ -287,9 +293,12 @@ void ShowLoaded(not_null<Window::SessionController*> controller) {
 		box->setTitle(tr::lng_exd_changelog_title());
 		box->setWidth(st::boxWideWidth * 3 / 2);
 		box->setMaxHeight(st::boxMaxListHeight);
-		Fill(box, controller);
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
-		if (!Instance().releases.empty()) {
+		const auto fill = [=] {
+			Fill(box, controller);
+			if (Instance().releases.empty()) {
+				return;
+			}
 			box->addLeftButton(tr::lng_exd_changelog_translate(), [=] {
 				controller->show(
 					Box(
@@ -300,17 +309,21 @@ void ShowLoaded(not_null<Window::SessionController*> controller) {
 						false),
 					Ui::LayerOption::KeepOther);
 			});
+		};
+		if (!Instance().releases.empty()) {
+			fill();
+			Load(nullptr);
+			return;
 		}
+		LoadingSkeleton::Add(box->verticalLayout(), LoadingSkeleton::Shape::Text, 8);
+		const auto weak = base::make_weak(controller);
+		Load(crl::guard(box.get(), [=] {
+			if (weak) {
+				box->verticalLayout()->clear();
+				fill();
+			}
+		}));
 	}));
-}
-
-void ShowWhenReady(not_null<Window::SessionController*> controller) {
-	const auto weak = base::make_weak(controller);
-	Load([=] {
-		if (const auto strong = weak.get()) {
-			ShowLoaded(strong);
-		}
-	});
 }
 
 } // namespace
@@ -351,12 +364,7 @@ void Start() {
 }
 
 void Show(not_null<Window::SessionController*> controller) {
-	if (Instance().releases.empty()) {
-		ShowWhenReady(controller);
-	} else {
-		ShowLoaded(controller);
-		Load(nullptr);
-	}
+	ShowLoaded(controller);
 }
 
 } // namespace Exd::Changelog

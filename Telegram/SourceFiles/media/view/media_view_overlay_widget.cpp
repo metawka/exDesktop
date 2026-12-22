@@ -1620,6 +1620,12 @@ bool OverlayWidget::contentShown() const {
 }
 
 bool OverlayWidget::opaqueContentShown() const {
+	// The raster renderer can skip clearing only pixels this frame will cover.
+	// A new photo can have geometry before its first thumbnail is ready.
+	if (_geometryAnimation.animating() || _stories
+		|| (_staticContent.isNull() && !videoShown())) {
+		return false;
+	}
 	return contentShown()
 		&& (!_staticContentTransparent
 			|| !_document

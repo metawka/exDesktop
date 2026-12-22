@@ -7,10 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 using "boxes/boxes.style";
 
-countryRowHeight: 36px;
-countryRowNameFont: semiboldFont;
+countryRowHeight: 50px;
+countryRowNameFont: font(boxFontSize);
 countryRowNameFg: boxTextFg;
-countryRowPadding: margins(22px, 9px, 8px, 0px);
+countryRowPadding: margins(26px, 9px, 12px, 0px);
 countryRowCodeFont: font(fsize);
 countryRowBg: windowBg;
 countryRowBgOver: windowBgOver;

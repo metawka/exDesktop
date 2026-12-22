@@ -270,7 +270,7 @@ void Controller::prepare() {
 		fillWhoRead();
 		setDescriptionText(QString());
 	} else {
-		setDescriptionText(tr::lng_contacts_loading(tr::now));
+		setLoadingDescription();
 	}
 	delegate()->peerListRefreshRows();
 	loadMore(_shownReaction);

@@ -51,7 +51,7 @@ class Process(JavaObject):
 
     @staticmethod
     def getStartElapsedRealtime():
-        return 0
+        return int(_START * 1000)
 
     @staticmethod
     def getElapsedCpuTime():

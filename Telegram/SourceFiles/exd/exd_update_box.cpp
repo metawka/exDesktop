@@ -1,19 +1,25 @@
 #include "exd/exd_update_box.h"
+#include "exd/exd_loading_skeleton.h"
 
 #include "apiwrap.h"
+#include "exd/exd_app_icon.h"
 #include "exd/exd_config.h"
+#include "exd/exd_grouped_row.h"
 #include "exd/exd_update.h"
 #include "exd/exd_settings_sync.h"
+#include "exd/exd_wide_box.h"
 #include "base/unixtime.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_instance.h"
 #include "main/main_session.h"
+#include "mainwindow.h"
 #include "settings/settings_common.h"
 #include "ui/layers/generic_box.h"
 #include "ui/painter.h"
 #include "ui/vertical_list.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
+#include "ui/wrap/slide_wrap.h"
 #include "ui/wrap/vertical_layout.h"
 #include "window/window_session_controller.h"
 #include "styles/style_boxes.h"
@@ -36,6 +42,9 @@ struct BoxState {
 	QString translatedFor;
 	bool showOriginal = false;
 	bool translating = false;
+	rpl::variable<QString> version;
+	rpl::variable<QString> about;
+	rpl::variable<QString> action;
 	bool syncing = false;
 	bool updated = false;
 	float64 progress = -1.;
@@ -46,6 +55,10 @@ struct BoxState {
 	auto lines = QStringList();
 	for (auto line : markdown.split('\n')) {
 		line = line.trimmed();
+		if (line.startsWith(u"Installation:"_q)) {
+			break;
+		}
+		line.replace('`', QString());
 		line.replace(u"**"_q, QString());
 		line.replace(u"__"_q, QString());
 		while (line.startsWith('#')) {
@@ -95,10 +108,10 @@ protected:
 		const auto full = QRectF(rect());
 		const auto radius = full.height() / 2.;
 		p.setPen(Qt::NoPen);
-		p.setBrush(st::windowBgOver);
+		p.setBrush(WideBox::SideFill());
 		p.drawRoundedRect(full, radius, radius);
 
-		const auto inner = full.marginsRemoved({ 3., 3., 3., 3. });
+		const auto inner = full.marginsRemoved({ 4., 4., 4., 4. });
 		const auto each = inner.width() / count;
 		const auto position = _move.value(_selected);
 		const auto pill = QRectF(
@@ -200,16 +213,86 @@ private:
 
 };
 
-void PaintCard(not_null<Ui::RpWidget*> card) {
-	card->paintRequest() | rpl::on_next([=] {
-		auto p = QPainter(card);
+// Notes
+struct NotesGroup {
+	QString title;
+	QStringList lines;
+};
+
+[[nodiscard]] std::vector<NotesGroup> SplitNotes(const QString &notes) {
+	const auto bullet = QString::fromUtf8("\xE2\x80\xA2");
+	auto result = std::vector<NotesGroup>();
+	for (auto line : notes.split('\n')) {
+		line = line.trimmed();
+		if (line.isEmpty()) {
+			continue;
+		}
+		if (line.startsWith(bullet)) {
+			if (result.empty()) {
+				result.push_back({});
+			}
+			result.back().lines.push_back(line.mid(bullet.size()).trimmed());
+		} else if (line.endsWith(':')) {
+			result.push_back({ line.chopped(1) });
+		} else if (result.empty() || result.back().lines.isEmpty()) {
+			result.push_back({ line });
+		} else {
+			result.back().lines.push_back(line);
+		}
+	}
+	return result;
+}
+
+[[nodiscard]] QString SizeText(double bytes) {
+	return QString::number(int(base::SafeRound(bytes / (1024. * 1024.))));
+}
+
+class NotesList final : public Ui::RpWidget {
+public:
+	NotesList(QWidget *parent, const QStringList &lines) : RpWidget(parent) {
+		for (const auto &line : lines) {
+			const auto label = Ui::CreateChild<Ui::FlatLabel>(
+				this,
+				line,
+				st::boxLabel);
+			label->setSelectable(true);
+			_labels.push_back(label);
+		}
+	}
+
+protected:
+	int resizeGetHeight(int width) override {
+		const auto left = WideBox::Px(18);
+		auto top = 0;
+		for (const auto label : _labels) {
+			label->resizeToWidth(std::max(width - left, 1));
+			label->moveToLeft(left, top, width);
+			top += label->height() + WideBox::Px(5);
+		}
+		return std::max(top - WideBox::Px(5), 0);
+	}
+	void paintEvent(QPaintEvent *e) override {
+		auto p = QPainter(this);
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
-		p.setBrush(st::windowBgOver);
-		const auto radius = st::exdUpdateCardRadius;
-		p.drawRoundedRect(card->rect(), radius, radius);
-	}, card->lifetime());
-}
+		p.setBrush(st::windowSubTextFg);
+		const auto size = style::ConvertScaleExact(5.);
+		const auto line = st::boxLabel.style.lineHeight
+			? st::boxLabel.style.lineHeight
+			: st::boxLabel.style.font->height;
+		for (const auto label : _labels) {
+			p.drawEllipse(QRectF(
+				WideBox::Px(4),
+				label->y() + (line - size) / 2.,
+				size,
+				size));
+		}
+	}
+
+private:
+	std::vector<Ui::FlatLabel*> _labels;
+
+};
 
 void Translate(
 		not_null<Main::Session*> session,
@@ -241,70 +324,309 @@ void ShowUpdateBox(
 		not_null<Window::SessionController*> controller,
 		bool updated) {
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
-		box->setStyle(st::exdInstallBox);
-		box->setWidth(st::exdInstallWidth);
-		box->setNoContentMargin(true);
+		const auto px = [](int value) { return WideBox::Px(value); };
+		const auto wide = WideBox::Setup(
+			box,
+			not_null<QWidget*>(controller->widget().get()));
 		box->addTopButton(st::boxTitleClose, [=] { box->closeBox(); });
 
 		const auto session = &controller->session();
 		const auto state = box->lifetime().make_state<BoxState>();
 		state->updated = updated;
 
-		const auto header = box->addRow(
-			object_ptr<Ui::VerticalLayout>(box),
-			st::exdUpdateHeaderPadding,
-			style::al_justify);
-		const auto logoSize = st::exdUpdateLogoSize;
-		const auto texts = header->add(
-			object_ptr<Ui::VerticalLayout>(header),
-			style::margins(
-				logoSize + st::exdUpdateLogoSkip,
-				st::exdUpdateHeaderTextTop,
-				0,
-				0),
-			style::al_justify);
-		const auto spacer = header->add(object_ptr<Ui::RpWidget>(header));
-		const auto logo = Ui::CreateChild<Ui::RpWidget>(header);
-		logo->setGeometry(0, 0, logoSize, logoSize);
+		// Side
+		const auto side = wide.side;
+		const auto logoSize = px(72);
+		const auto logo = side->add(
+			object_ptr<Ui::FixedHeightWidget>(side, logoSize),
+			style::margins(px(24), px(28), px(24), 0));
 		logo->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(logo);
-			auto hq = PainterHighQualityEnabler(p);
-			static const auto image = QImage(u":/gui/art/logo_256.png"_q);
-			p.drawImage(logo->rect(), image);
+			auto image = Exd::AppIcon::Render(
+				logoSize * style::DevicePixelRatio(),
+				Exd::String(u"app_icon"_q),
+				true);
+			image.setDevicePixelRatio(style::DevicePixelRatio());
+			p.drawImage(0, 0, image);
 		}, logo->lifetime());
-		texts->heightValue() | rpl::on_next([=](int height) {
-			const auto full = height + st::exdUpdateHeaderTextTop;
-			spacer->resize(spacer->width(), std::max(logoSize - full, 0));
-		}, spacer->lifetime());
-		texts->add(
+		side->add(
 			object_ptr<Ui::FlatLabel>(
-				texts,
-				rpl::single(u"exDesktop"_q),
-				st::exdSideTitle),
-			style::margins());
-		texts->add(
+				side,
+				state->version.value(),
+				st::exdWideTitle),
+			style::margins(px(24), px(18), px(24), 0));
+		side->add(
 			object_ptr<Ui::FlatLabel>(
-				texts,
-				tr::lng_exd_update_version(
-					lt_version,
-					rpl::single(Exd::Update::VersionText())),
-				st::exdSideSubtitle),
-			style::margins(0, st::exdSideSubtitleSkip, 0, 0));
+				side,
+				state->about.value(),
+				st::exdWideSubtitle),
+			style::margins(px(24), px(6), px(24), 0));
+		const auto progress = side->add(
+			object_ptr<Ui::SlideWrap<Ui::FixedHeightWidget>>(
+				side,
+				object_ptr<Ui::FixedHeightWidget>(side, px(8)),
+				style::margins(px(24), px(14), px(24), px(6))));
+		progress->hide(anim::type::instant);
+		const auto line = progress->entity();
+		line->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(line);
+			auto hq = PainterHighQualityEnabler(p);
+			const auto radius = line->height() / 2.;
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::windowBgOver);
+			p.drawRoundedRect(line->rect(), radius, radius);
+			const auto value = std::clamp(state->progress, 0., 1.);
+			if (value > 0.) {
+				p.setBrush(st::windowBgActive);
+				p.drawRoundedRect(
+					QRectF(
+						0,
+						0,
+						std::max(line->width() * value, 2. * radius),
+						line->height()),
+					radius,
+					radius);
+			}
+		}, line->lifetime());
 
-		const auto body = box->addRow(
-			object_ptr<Ui::VerticalLayout>(box),
+		const auto main = WideBox::AddButton(
+			wide.foot,
+			state->action.value(),
+			true);
+		const auto skip = wide.foot->add(
+			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+				wide.foot,
+				object_ptr<Ui::VerticalLayout>(wide.foot)));
+		WideBox::AddButton(
+			skip->entity(),
+			tr::lng_exd_update_skip(),
+			false
+		)->setClickedCallback([=] {
+			const auto version = Exd::Update::LatestRelease().version;
+			Exd::Update::Skip();
+			controller->showToast(tr::lng_exd_update_skipped(
+				tr::now,
+				lt_version,
+				version));
+			box->closeBox();
+		});
+		skip->hide(anim::type::instant);
+		WideBox::AddButton(
+			wide.foot,
+			tr::lng_exd_update_all(),
+			false
+		)->setClickedCallback([] { Exd::Update::OpenAllReleases(); });
+		WideBox::FinishFoot(wide.foot);
+
+		// Body
+		const auto body = wide.body;
+		const auto header = [=](
+				not_null<Ui::VerticalLayout*> to,
+				rpl::producer<QString> text,
+				bool first) {
+			to->add(
+				object_ptr<Ui::FlatLabel>(
+					to,
+					std::move(text),
+					st::exdWideHeader),
+				style::margins(px(16), first ? 0 : px(18), px(16), px(8)));
+		};
+		const auto notes = body->add(
+			object_ptr<Ui::VerticalLayout>(body),
 			style::margins(),
 			style::al_justify);
-		const auto buttons = box->addRow(
-			object_ptr<Ui::RpWidget>(box),
-			st::exdUpdateButtonsPadding);
-		buttons->resize(buttons->width(), st::exdInstallButton.height);
-
+		header(body, tr::lng_exd_auto_update(), false);
+		body->add(
+			object_ptr<ModeSelector>(
+				body,
+				std::vector<QString>{
+					tr::lng_exd_auto_update_install(tr::now),
+					tr::lng_exd_auto_update_download(tr::now),
+					tr::lng_exd_auto_update_off(tr::now),
+				},
+				std::clamp(Exd::Int(u"auto_update"_q), 0, 2),
+				[](int mode) {
+					Exd::Config::Instance().setInt(u"auto_update"_q, mode);
+				}),
+			style::margins(),
+			style::al_justify);
+		header(body, tr::lng_exd_update_more(), false);
 		const auto check = std::make_shared<Fn<void()>>();
+		const auto beta = body->add(
+			object_ptr<WideBox::ToggleRow>(
+				body,
+				tr::lng_exd_update_beta(tr::now),
+				tr::lng_exd_update_beta_about(tr::now),
+				Exd::Bool(u"exd_update_beta"_q),
+				true,
+				false),
+			style::margins(),
+			style::al_justify);
+		beta->setChanged([=](bool value) {
+			Exd::Config::Instance().setBool(u"exd_update_beta"_q, value);
+			(*check)();
+		});
+		const auto syncText = [=] {
+			const auto date = Exd::SettingsSync::LocalDate();
+			return state->syncing
+				? tr::lng_exd_sync_running(tr::now)
+				: (date > 0)
+				? tr::lng_exd_sync_last(
+					tr::now,
+					lt_date,
+					langDateTime(base::unixtime::parse(date)))
+				: tr::lng_exd_sync_never_done(tr::now);
+		};
+		const auto sync = body->add(
+			object_ptr<WideBox::ToggleRow>(
+				body,
+				tr::lng_exd_sync_title(tr::now),
+				syncText(),
+				Exd::Bool(u"exd_sync_auto"_q),
+				false,
+				true),
+			style::margins(0, Md3::RowGap(), 0, 0),
+			style::al_justify);
+		sync->setChanged([=](bool value) {
+			Exd::Config::Instance().setBool(u"exd_sync_auto"_q, value);
+			if (!value || state->syncing) {
+				return;
+			}
+			state->syncing = true;
+			sync->setAbout(syncText());
+			const auto weak = base::make_weak(box.get());
+			const auto weakController = base::make_weak(controller);
+			Exd::SettingsSync::Upload(session, [=](QString error) {
+				if (weakController && !error.isEmpty()) {
+					weakController->showToast(
+						tr::lng_exd_sync_failed(tr::now, lt_error, error));
+				}
+				if (weak) {
+					state->syncing = false;
+					sync->setAbout(syncText());
+				}
+			});
+		});
+
+		// Render
+		const auto renderSide = [=] {
+			const auto release = Exd::Update::LatestRelease();
+			const auto available = (state->status == Status::Available);
+			const auto downloading = available
+				&& (state->progress >= 0.)
+				&& (state->progress < 1.);
+			auto version = available
+				? release.version
+				: Exd::Update::VersionText();
+			if (version.startsWith('v')) {
+				version = version.mid(1);
+			}
+			state->version = version;
+			state->about = downloading
+				? (release.size > 0
+					? tr::lng_exd_update_loading_size(
+						tr::now,
+						lt_ready,
+						SizeText(release.size * state->progress),
+						lt_total,
+						SizeText(release.size))
+					: tr::lng_exd_update_downloading(
+						tr::now,
+						lt_percent,
+						QString::number(int(state->progress * 100))))
+				: available
+				? ((release.size > 0)
+					? tr::lng_exd_update_ready_size(
+						tr::now,
+						lt_total,
+						SizeText(release.size))
+					: tr::lng_exd_update_ready(tr::now))
+				: (state->status == Status::Checking)
+				? tr::lng_exd_update_checking(tr::now)
+				: (state->status == Status::Failed)
+				? tr::lng_exd_update_failed(tr::now)
+				: tr::lng_exd_update_latest(tr::now);
+			state->action = (available && release.installable)
+				? tr::lng_exd_update_button(tr::now)
+				: available
+				? tr::lng_exd_update_open(tr::now)
+				: tr::lng_exd_update_check(tr::now);
+			main->setDisabled(downloading
+				|| (state->status == Status::Checking));
+			progress->toggle(downloading, anim::type::instant);
+			skip->toggle(available && !downloading, anim::type::instant);
+			line->update();
+		};
+		state->render = [=] {
+			while (notes->count()) {
+				delete notes->widgetAt(0);
+			}
+			const auto release = Exd::Update::LatestRelease();
+			const auto original = FormatNotes(release.notes);
+			header(notes, tr::lng_exd_update_notes(), true);
+			if (state->status == Status::Checking && original.isEmpty()) {
+				const auto card = Md3::AddGroupedCard(notes, {});
+				LoadingSkeleton::Add(card, LoadingSkeleton::Shape::Text, 5);
+			} else if (original.isEmpty()) {
+				const auto card = Md3::AddGroupedCard(notes, {});
+				card->add(
+					object_ptr<Ui::FlatLabel>(
+						card,
+						tr::lng_exd_update_failed_about(),
+						st::exdUpdateCardText),
+					style::margins(px(16), px(14), px(16), px(14)));
+			} else {
+				const auto translated = !state->translated.isEmpty()
+					&& (state->translatedFor == release.version);
+				const auto shown = (translated && !state->showOriginal)
+					? state->translated
+					: original;
+				for (const auto &group : SplitNotes(shown)) {
+					const auto card = Md3::AddGroupedCard(notes, {});
+					if (!group.title.isEmpty()) {
+						card->add(
+							object_ptr<Ui::FlatLabel>(
+								card,
+								group.title,
+								st::exdUpdateCardTitle),
+							style::margins(
+								px(16),
+								px(14),
+								px(16),
+								group.lines.isEmpty() ? px(14) : px(6)));
+					}
+					if (!group.lines.isEmpty()) {
+						card->add(
+							object_ptr<NotesList>(card, group.lines),
+							style::margins(
+								px(16),
+								group.title.isEmpty() ? px(14) : 0,
+								px(16),
+								px(14)),
+							style::al_justify);
+					}
+				}
+				if (translated) {
+					const auto toggle = notes->add(
+						object_ptr<Ui::LinkButton>(
+							notes,
+							state->showOriginal
+								? tr::lng_exd_update_show_translation(tr::now)
+								: tr::lng_exd_update_show_original(tr::now)),
+						style::margins(px(16), px(10), px(16), 0));
+					toggle->setClickedCallback([=] {
+						state->showOriginal = !state->showOriginal;
+						crl::on_main(box, [=] { state->render(); });
+					});
+				}
+			}
+			notes->resizeToWidth(notes->width());
+			renderSide();
+		};
 		const auto translateIfNeeded = [=] {
 			const auto release = Exd::Update::LatestRelease();
-			const auto notes = FormatNotes(release.notes);
-			if (notes.isEmpty()
+			const auto text = FormatNotes(release.notes);
+			if (text.isEmpty()
 				|| LanguageCode() == u"en"_q
 				|| state->translating
 				|| state->translatedFor == release.version) {
@@ -312,316 +634,16 @@ void ShowUpdateBox(
 			}
 			state->translating = true;
 			const auto weak = base::make_weak(box.get());
-			Translate(session, notes, [=](QString text) {
+			Translate(session, text, [=](QString result) {
 				if (!weak) {
 					return;
 				}
 				state->translating = false;
 				state->translatedFor = release.version;
-				state->translated = text;
+				state->translated = result;
 				state->render();
 			});
 		};
-
-		state->render = [=] {
-			while (body->count()) {
-				delete body->widgetAt(0);
-			}
-			for (const auto child : buttons->children()) {
-				if (child->isWidgetType()) {
-					child->deleteLater();
-				}
-			}
-			const auto release = Exd::Update::LatestRelease();
-
-			const auto statusCard = body->add(
-				object_ptr<Ui::VerticalLayout>(body),
-				st::exdUpdateCardMargin,
-				style::al_justify);
-			PaintCard(statusCard);
-			const auto statusTitle = [&]() -> QString {
-				switch (state->status) {
-				case Status::Checking:
-					return tr::lng_exd_update_checking(tr::now);
-				case Status::Latest:
-					return tr::lng_exd_update_latest(tr::now);
-				case Status::Available:
-					return tr::lng_exd_update_available(
-						tr::now,
-						lt_version,
-						release.version);
-				case Status::Failed:
-					return tr::lng_exd_update_failed(tr::now);
-				}
-				return QString();
-			}();
-			auto statusAbout = QString();
-			if (state->status == Status::Failed) {
-				statusAbout = tr::lng_exd_update_failed_about(tr::now);
-			} else if (state->status != Status::Checking
-				&& release.published.isValid()) {
-				statusAbout = tr::lng_exd_update_published(
-					tr::now,
-					lt_date,
-					QLocale().toString(
-						release.published,
-						QLocale::ShortFormat));
-				if (release.prerelease) {
-					statusAbout += QString::fromUtf8(" \xE2\x80\xA2 ")
-						+ tr::lng_exd_update_beta_badge(tr::now);
-				}
-			}
-			statusCard->add(
-				object_ptr<Ui::FlatLabel>(
-					statusCard,
-					rpl::single(statusTitle),
-					st::exdUpdateCardTitle),
-				statusAbout.isEmpty()
-					? st::exdUpdateCardSinglePadding
-					: st::exdUpdateCardPadding);
-			if (!statusAbout.isEmpty()) {
-				statusCard->add(
-					object_ptr<Ui::FlatLabel>(
-						statusCard,
-						rpl::single(statusAbout),
-						st::exdUpdateCardText),
-					st::exdUpdateCardTextPadding);
-			}
-
-			const auto progress = body->add(
-				object_ptr<Ui::RpWidget>(body),
-				st::exdUpdateProgressMargin);
-			progress->resize(progress->width(), st::exdUpdateProgressHeight);
-			progress->paintRequest() | rpl::on_next([=] {
-				auto p = QPainter(progress);
-				auto hq = PainterHighQualityEnabler(p);
-				const auto radius = progress->height() / 2.;
-				p.setPen(Qt::NoPen);
-				p.setBrush(st::windowBgOver);
-				p.drawRoundedRect(progress->rect(), radius, radius);
-				const auto value = std::clamp(state->progress, 0., 1.);
-				if (value > 0.) {
-					auto filled = progress->rect();
-					filled.setWidth(int(base::SafeRound(
-						filled.width() * value)));
-					p.setBrush(st::windowActiveTextFg);
-					p.drawRoundedRect(filled, radius, radius);
-				}
-			}, progress->lifetime());
-			progress->setVisible(state->progress >= 0. && state->progress < 1.);
-
-			const auto notes = FormatNotes(release.notes);
-			if ((state->status == Status::Available
-					|| (state->updated && state->status == Status::Latest))
-				&& !notes.isEmpty()) {
-				const auto card = body->add(
-					object_ptr<Ui::VerticalLayout>(body),
-					st::exdUpdateCardMargin,
-					style::al_justify);
-				PaintCard(card);
-				card->add(
-					object_ptr<Ui::FlatLabel>(
-						card,
-						tr::lng_exd_update_notes(),
-						st::exdUpdateCardTitle),
-					st::exdUpdateCardPadding);
-				const auto translated = !state->translated.isEmpty()
-					&& (state->translatedFor == release.version);
-				const auto shown = (translated && !state->showOriginal)
-					? state->translated
-					: notes;
-				card->add(
-					object_ptr<Ui::FlatLabel>(
-						card,
-						rpl::single(shown),
-						st::exdUpdateNotes),
-					st::exdUpdateCardTextPadding);
-				if (translated) {
-					const auto toggle = card->add(
-						object_ptr<Ui::LinkButton>(
-							card,
-							state->showOriginal
-								? tr::lng_exd_update_show_translation(tr::now)
-								: tr::lng_exd_update_show_original(tr::now)),
-						st::exdUpdateCardTextPadding);
-					toggle->setClickedCallback([=] {
-						state->showOriginal = !state->showOriginal;
-						crl::on_main(box, [=] { state->render(); });
-					});
-				}
-			}
-
-			const auto syncCard = body->add(
-				object_ptr<Ui::VerticalLayout>(body),
-				st::exdUpdateCardMargin,
-				style::al_justify);
-			PaintCard(syncCard);
-			syncCard->add(
-				object_ptr<Ui::FlatLabel>(
-					syncCard,
-					tr::lng_exd_sync_title(),
-					st::exdUpdateCardTitle),
-				st::exdUpdateCardPadding);
-			const auto syncDate = Exd::SettingsSync::LocalDate();
-			syncCard->add(
-				object_ptr<Ui::FlatLabel>(
-					syncCard,
-					rpl::single(state->syncing
-						? tr::lng_exd_sync_running(tr::now)
-						: (syncDate > 0)
-						? tr::lng_exd_sync_last(
-							tr::now,
-							lt_date,
-							QLocale().toString(
-								base::unixtime::parse(syncDate),
-								QLocale::ShortFormat))
-						: tr::lng_exd_sync_never_done(tr::now)),
-					st::exdUpdateCardText),
-				st::exdUpdateCardTextPadding);
-			const auto syncNow = syncCard->add(
-				object_ptr<Ui::LinkButton>(
-					syncCard,
-					tr::lng_exd_sync_now(tr::now)),
-				st::exdUpdateCardLinkPadding);
-			syncNow->setClickedCallback([=] {
-				if (state->syncing) {
-					return;
-				}
-				state->syncing = true;
-				crl::on_main(box, [=] { state->render(); });
-				const auto weak = base::make_weak(box.get());
-				Exd::SettingsSync::Upload(session, [=](QString error) {
-					controller->showToast(error.isEmpty()
-						? tr::lng_exd_sync_uploaded(tr::now)
-						: tr::lng_exd_sync_failed(tr::now, lt_error, error));
-					if (weak) {
-						state->syncing = false;
-						state->render();
-					}
-				});
-			});
-
-			const auto beta = body->add(object_ptr<Ui::SettingsButton>(
-				body,
-				tr::lng_exd_update_beta(),
-				st::settingsButtonNoIcon));
-			beta->toggleOn(rpl::single(Exd::Bool(u"exd_update_beta"_q)));
-			beta->toggledChanges() | rpl::on_next([=](bool value) {
-				Exd::Config::Instance().setBool(
-					u"exd_update_beta"_q,
-					value);
-				crl::on_main(box, [=] { (*check)(); });
-			}, beta->lifetime());
-			body->add(
-				object_ptr<Ui::FlatLabel>(
-					body,
-					tr::lng_exd_update_beta_about(),
-					st::exdUpdateCardText),
-				st::exdUpdateBetaAboutPadding);
-
-			body->add(
-				object_ptr<Ui::FlatLabel>(
-					body,
-					tr::lng_exd_auto_update(),
-					st::exdUpdateCardTitle),
-				st::exdUpdateModeTitlePadding);
-			body->add(
-				object_ptr<ModeSelector>(
-					body,
-					std::vector<QString>{
-						tr::lng_exd_auto_update_install(tr::now),
-						tr::lng_exd_auto_update_download(tr::now),
-						tr::lng_exd_auto_update_off(tr::now),
-					},
-					std::clamp(Exd::Int(u"auto_update"_q), 0, 2),
-					[](int mode) {
-						Exd::Config::Instance().setInt(u"auto_update"_q, mode);
-					}),
-				st::exdUpdateModePadding);
-
-			auto list = std::vector<not_null<Ui::RoundButton*>>();
-			const auto add = [&](
-					rpl::producer<QString> text,
-					const style::RoundButton &st,
-					Fn<void()> callback) {
-				const auto button = Ui::CreateChild<Ui::RoundButton>(
-					buttons,
-					std::move(text),
-					st);
-				button->setFullRadius(true);
-				button->setTextTransform(
-					Ui::RoundButtonTextTransform::NoTransform);
-				button->setClickedCallback(std::move(callback));
-				button->show();
-				list.push_back(button);
-			};
-			if (state->status == Status::Available) {
-				add(tr::lng_exd_update_skip(), st::exdInstallCancel, [=] {
-					const auto version = release.version;
-					Exd::Update::Skip();
-					controller->showToast(tr::lng_exd_update_skipped(
-						tr::now,
-						lt_version,
-						version));
-					box->closeBox();
-				});
-			}
-			add(tr::lng_exd_update_all(), st::exdInstallCancel, [] {
-				Exd::Update::OpenAllReleases();
-			});
-			if (state->status == Status::Available && release.installable) {
-				const auto downloading = (state->progress >= 0.)
-					&& (state->progress < 1.);
-				add(
-					downloading
-						? tr::lng_exd_update_downloading(
-							lt_percent,
-							rpl::single(QString::number(
-								int(state->progress * 100))))
-						: tr::lng_exd_update_install(),
-					st::exdInstallButton,
-					[=] {
-						if (!downloading) {
-							Exd::Update::Install();
-						}
-					});
-			} else if (state->status == Status::Available) {
-				add(tr::lng_exd_update_open(), st::exdInstallButton, [] {
-					Exd::Update::OpenRelease();
-				});
-			} else {
-				add(
-					tr::lng_exd_update_check(),
-					st::exdInstallButton,
-					[=] {
-						if (state->status != Status::Checking) {
-							(*check)();
-						}
-					});
-			}
-			const auto gap = st::exdInstallCancelMargin.top();
-			for (const auto button : list) {
-				button->setFullWidth(-st::exdInstallButtonPadding);
-			}
-			const auto layout = [=](int width) {
-				auto right = width;
-				for (auto i = int(list.size()); i != 0;) {
-					const auto button = list[--i];
-					right -= button->width();
-					button->moveToLeft(right, 0);
-					right -= gap;
-				}
-			};
-			for (const auto button : list) {
-				button->widthValue() | rpl::on_next([=] {
-					layout(buttons->width());
-				}, button->lifetime());
-			}
-			layout(buttons->width());
-			buttons->widthValue() | rpl::on_next(layout, list.back()->lifetime());
-			body->resizeToWidth(body->width());
-		};
-
 		*check = [=] {
 			state->status = Status::Checking;
 			state->render();
@@ -637,21 +659,26 @@ void ShowUpdateBox(
 					? Status::Latest
 					: Status::Failed;
 				state->render();
-				if (state->status == Status::Available
-					|| (state->updated && state->status == Status::Latest)) {
-					translateIfNeeded();
-				}
+				translateIfNeeded();
 			});
 		};
-
+		main->setClickedCallback([=] {
+			if (main->isDisabled()) {
+				return;
+			}
+			const auto release = Exd::Update::LatestRelease();
+			if (state->status != Status::Available) {
+				(*check)();
+			} else if (release.installable) {
+				Exd::Update::Install();
+			} else {
+				Exd::Update::OpenRelease();
+			}
+		});
 		Exd::Update::ProgressValue(
 		) | rpl::on_next([=](float64 value) {
-			const auto was = state->progress;
 			state->progress = value;
-			const auto changedPercent = (int(was * 100) != int(value * 100));
-			if (changedPercent || (was < 0.) != (value < 0.)) {
-				crl::on_main(box, [=] { state->render(); });
-			}
+			renderSide();
 		}, box->lifetime());
 
 		(*check)();

@@ -210,6 +210,12 @@ class PartialChain:
     throwToCaller = throw_to_caller
 
 
+def _exd_group_key(method):
+    import exd_groups
+    cls, _, name = str(method).rpartition(".")
+    return exd_groups.key(cls.replace("$", ".").rpartition(".")[2], name)
+
+
 def _partial(method, kind, target, caller, receiver, args, original, occurrence=0):
     hooks = _partial_hooks.get((method, kind, target))
     if not hooks:
@@ -219,7 +225,7 @@ def _partial(method, kind, target, caller, receiver, args, original, occurrence=
         if index == len(entries):
             return original(*values)
         _, owner, token, _, callback = entries[index]
-        if not _host._perm(owner, "hooks", True, method):
+        if not _host._perm(owner, _exd_group_key(method), True, method):
             return run(index + 1, *values)
         chain = PartialChain(caller, receiver, values, lambda *v: run(index + 1, *v))
         with _host._plugin_context(owner):
@@ -288,7 +294,7 @@ class VirtualParam(MethodHookParam):
         super().__init__(method, this, args)
 
 
-class PluginsConstants(metaclass=_compat.LenientMeta):
+class PluginsConstants(metaclass=_compat.ClassMeta):
     PYTHON = "python"
 
     class MenuItemTypes:
@@ -334,7 +340,6 @@ class _FunctionalHook:
 
 _VIRTUAL_HOOKS = {
     ("ProfileActivity", "onBindViewHolder"): "profile_bind",
-    ("MessageObject", "updateTranslation"): "message_text",
     ("MainTabsActivity", "selectTab"): "dialogs_open",
     ("SendMessagesHelper", "sendMessage"): "send",
     ("MessagesController", "processNewMessages"): "incoming",
@@ -344,6 +349,7 @@ _VIRTUAL_HOOKS = {
     ("ChatActivity", "onFragmentCreate"): "chat_open",
     ("ChatActivity", "onBecomeFullyVisible"): "chat_open",
     ("ChatActivity", "onPause"): "chat_close",
+    ("ChatActivity", "onBecomeFullyHidden"): "chat_close",
     ("ChatActivity", "onFragmentDestroy"): "chat_close",
     ("ProfileActivity", "onResume"): "profile_open",
     ("ProfileActivity", "createView"): "profile_open",
@@ -361,12 +367,18 @@ _VIRTUAL_HOOKS = {
     ("LaunchActivity", "onPause"): "app_pause",
     ("LaunchActivity", "onStop"): "app_pause",
     ("ProfileActivity", "onPause"): "profile_close",
+    ("ProfileActivity", "onBecomeFullyHidden"): "profile_close",
     ("ProfileActivity", "onFragmentDestroy"): "profile_close",
+    ("MainTabsActivity", "onPause"): "dialogs_close",
+    ("MainTabsActivity", "onBecomeFullyHidden"): "dialogs_close",
+    ("MainTabsActivity", "onFragmentDestroy"): "dialogs_close",
     ("DialogsActivity", "onPause"): "dialogs_close",
+    ("DialogsActivity", "onBecomeFullyHidden"): "dialogs_close",
     ("DialogsActivity", "onFragmentDestroy"): "dialogs_close",
     ("DialogsActivity", "onBecomeFullyVisible"): "dialogs_open",
     ("DialogsActivity", "onFragmentCreate"): "dialogs_open",
     ("ProfileActivity", "onBecomeFullyVisible"): "profile_open",
+    ("ProfileActivity", "onTransitionAnimationEnd"): "profile_open",
     ("MediaController", "playMessage"): "play_message",
     ("MediaController", "didReceivedNotification"): "player_notification",
     ("AudioPlayerAlert", "updateTitle"): "player_title",
@@ -375,6 +387,7 @@ _VIRTUAL_HOOKS = {
     ("LaunchActivity", "handleIntent"): "intent",
     ("ChatMessageCell", "setMessageObject"): "message_text",
     ("ChatMessageCell", "setMessageContent"): "message_text",
+    ("ChatMessageCell", "onMeasure"): "message_text",
     ("MessageObject", "generateLayout"): "message_text",
     ("ChatAvatarContainer", "onMeasure"): "chat_layout",
     ("ChatAvatarContainer", "onLayout"): "chat_layout",
@@ -384,7 +397,8 @@ _VIRTUAL_HOOKS = {
     ("PluginSettingsActivity", "createView"): "settings_fill",
     ("TranscribeButton", "onTap"): "transcribe",
     ("ChatActivity", "createMenu"): "message_menu",
-    ("ChatActivity", "fillMessageMenu"): "message_menu",
+    ("ChatActivity", "fillMessageMenu"): "message_options",
+    ("ChatActivity", "processSelectedOption"): "message_options",
     ("SendMessagesHelper", "sendReaction"): "send_reaction",
     ("NotificationsController", "showOrUpdateNotification"): "notification",
     ("ChatAvatarContainer", "onAvatarClick"): "avatar_click",
@@ -413,17 +427,22 @@ _VIRTUAL_HOOKS = {
     ("SendMessagesHelper", "prepareSendingMedia"): "send_media",
     ("SendMessagesHelper", "prepareSendingDocuments"): "send_media",
     ("SettingsActivity", "onClick"): "settings_main_click",
+    ("MainPreferencesActivity", "fillItems"): "prefs_main",
+    ("MainPreferencesActivity", "onClick"): "prefs_main_click",
     ("DialogCell", "buildLayout"): "dialog_name",
     ("DialogCell", "setDialog"): "dialog_name",
     ("ChatActivity", "updateTitle"): "chat_title",
     ("ChatActivity", "processNewMessages"): "incoming",
     ("ChatActivity", "updateSubtitle"): "chat_subtitle",
+    ("TopicsFragment", "updateSubtitle"): "chat_subtitle",
     ("ChatActivity", "onStart"): "chat_open",
     ("TopicsFragment", "onResume"): "chat_open",
     ("TopicsFragment", "createView"): "chat_open",
     ("TopicsFragment", "onPause"): "chat_close",
     ("BaseFragment", "onResume"): "chat_open",
     ("BaseFragment", "onBecomeFullyVisible"): "chat_open",
+    ("BaseFragment", "onTransitionAnimationEnd"): "chat_open",
+    ("TopicsFragment", "onTransitionAnimationEnd"): "chat_open",
 }
 
 def _this_enter_view(this, args):
@@ -518,6 +537,10 @@ def _this_image_index(this, args):
     return exd_java_more2.PhotoViewer.getInstance(), [0], None
 
 
+def _this_playing_cell(this, args):
+    return _host._ChatMessageCell(args[0]) if args else None, [], None
+
+
 def _this_container(this, args):
     return this, [], None
 
@@ -534,13 +557,14 @@ _VIRTUAL_THIS = {
     ("MessageObject", "generateCaption"): _this_message,
     ("MessageObject", "generateLayout"): _this_message,
     ("MessageObject", "applyEntities"): _this_message,
-    ("MessageObject", "updateTranslation"): _this_message,
     ("MessageObject", "selectReaction"): _this_reaction,
     ("Browser", "openUrlInSystemBrowser"): _this_browser,
     ("MessagesController", "updateInterfaceWithMessages"): _this_update_interface,
     ("PhotoViewer", "setImageIndex"): _this_image_index,
     ("ChatAvatarContainer", "checkAndUpdateAvatar"): _this_container,
     ("ChatActivity", "finishFragment"): _this_container,
+    ("ChatActivity", "createPinnedMessageView"): _this_container,
+    ("ChatMessageCell", "updatePlayingMessageProgress"): _this_playing_cell,
     ("ChatActivity", "updatePinnedMessage"): _this_container,
     ("ChatActivity", "showPinnedBar"): _this_container,
     ("ChatActivity", "updateColors"): _this_container,
@@ -567,7 +591,9 @@ _VIRTUAL_THIS = {
     ("UserConfig", "hasPremiumOnAccounts"): _this_premium,
     ("MessagesController", "premiumFeaturesBlocked"): _this_premium_blocked,
     ("PluginCell", "set"): _this_resume,
+    ("PluginCell", "bindNormalState"): _this_resume,
     ("PluginsActivity", "createView"): _this_screen,
+    ("SettingsActivity", "createView"): _this_screen,
     ("SessionsActivity", "createView"): _this_screen,
     ("ProxyListActivity", "createView"): _this_screen,
     ("ProxySettingsActivity", "createView"): _this_screen,
@@ -597,9 +623,7 @@ _VIRTUAL_HOOKS.update({
     ("ChatAvatarContainer", "<init>"): "chat_open",
     ("MessagesController", "<init>"): "app_create",
     ("PhotoViewer", "openPhoto"): "media_view_open",
-    ("PhotoViewer", "openPhotoForSelect"): "media_view_open",
     ("PhotoViewer", "setParentActivity"): "media_view_open",
-    ("PhotoViewer", "openMedia"): "media_view_open",
     ("UserConfig", "isPremium"): "app_create",
     ("UserConfig", "hasPremiumOnAccounts"): "app_create",
     ("MessagesController", "premiumFeaturesBlocked"): "app_create",
@@ -607,9 +631,12 @@ _VIRTUAL_HOOKS.update({
     ("ChatActivity", "updateTopPanel"): "chat_open",
     ("ChatActivity", "updateTopPanelView"): "chat_open",
     ("PluginCell", "set"): "screen_plugins",
+    ("PluginCell", "bindNormalState"): "screen_plugins",
     ("PluginsActivity", "createView"): "screen_plugins",
     ("PluginsActivity", "fillItems"): "screen_plugins",
     ("PluginsActivity", "onResume"): "screen_plugins",
+    ("SettingsActivity", "createView"): "screen_settings",
+    ("SettingsActivity", "onResume"): "screen_settings",
     ("SessionsActivity", "createView"): "screen_sessions",
     ("SessionsActivity", "onResume"): "screen_sessions",
     ("ProxyListActivity", "createView"): "screen_proxies",
@@ -620,7 +647,12 @@ _VIRTUAL_HOOKS.update({
     ("ChatActivity", "removeMessageObject"): "messages_deleted",
     ("ChatActivity", "processDeletedMessages"): "messages_deleted",
     ("MediaController", "updatePlayingMessageProgress"): "player_progress",
+    ("ChatMessageCell", "updatePlayingMessageProgress"): "player_progress",
+    ("ChatActivity", "createPinnedMessageView"): "pinned_update",
+    ("ChatMessageCellDelegate", "didPressImage"): "media_view_open",
     ("MediaController", "seekToProgress"): "player_seek",
+    ("MediaController", "pauseMessage"): "player_pause",
+    ("PythonPluginsEngine", "sharePlugin"): "share_plugin",
     ("DialogsActivity", "onTransitionAnimationEnd"): "dialogs_open",
     ("DialogsActivity", "updateCounters"): "dialogs_open",
     ("DialogsActivity", "updateFilterTabs"): "dialogs_open",
@@ -637,7 +669,6 @@ _VIRTUAL_HOOKS.update({
     ("DialogsSearchAdapter", "updateSearchCountText"): "dialogs_results",
     ("DialogsSearchAdapter", "searchDialogs"): "dialogs_query",
     ("ChatActivity", "onActivityResult"): "activity_result",
-    ("ChatActivity", "processSelectedOption"): "message_menu",
     ("ReactionsContainerLayout", "setVisibleReactionsList"): "message_menu",
     ("ChatMessageCell", "updateWaveform"): "message_text",
     ("ChatActivity", "openForward"): "forward",
@@ -658,11 +689,9 @@ _VIRTUAL_HOOKS.update({
     ("MentionsAdapter", "searchUsernameOrHashtag"): "mention_search",
     ("MentionsAdapter", "setSearchingMentions"): "mention_search",
     ("MentionsAdapter", "showUsersResult"): "mention_search",
-    ("MentionsAdapter", "searchForContextBot"): "mention_search",
     ("MessageSendPreview", "setItemOptions"): "send_menu",
     ("ItemOptions", "show"): "send_menu",
     ("ChatActivity", "startMultiselect"): "selection_start",
-    ("ChatActivity", "fillActionModeMenu"): "selection_start",
     ("ChatActivity", "showActionMode"): "selection_start",
     ("ChatActivity", "hideActionMode"): "selection_end",
     ("ChatActivity", "clearSelection"): "selection_end",
@@ -723,6 +752,98 @@ _VIRTUAL_HOOKS.update({
     ("Theme", "checkAutoNightThemeConditions"): "theme_changed",
 })
 
+
+_VIRTUAL_HOOKS.update({
+    ("Activity", "onResume"): "app_resume",
+    ("Activity", "onStart"): "app_resume",
+    ("ExternalActionActivity", "handleIntent"): "intent",
+    ("ExternalActionActivity", "onNewIntent"): "intent",
+    ("BaseFragment", "onActivityResult"): "activity_result",
+    ("ChatMessageCellDelegate", "didLongPress"): "message_menu",
+    ("ChatActivityEnterView", "createGiftButton"): "chat_open",
+    ("ChatActivityEnterView", "updateGiftButton"): "chat_open",
+    ("ChatActivityEnterView", "updateAttachLayoutParams"): "chat_open",
+    ("ChatActivityEnterView", "updateAudioVideoButton"): "chat_open",
+    ("ChatActivityEnterView", "updateRecordButton"): "chat_open",
+    ("ActionBarMenuItem", "openSearch"): "dialogs_search",
+    ("ActionBarMenuItem", "showSearchField"): "dialogs_search",
+    ("SearchTextWatcher", "toggleSearch"): "dialogs_search",
+})
+_VIRTUAL_THIS.update({("ChatActivityEnterView", name): _this_enter_view for name in (
+    "createGiftButton", "updateGiftButton", "updateAttachLayoutParams", "updateAudioVideoButton",
+    "updateRecordButton")})
+_VIRTUAL_THIS[("ChatMessageCellDelegate", "didLongPress")] = _this_container
+
+
+def _this_named(name, build):
+    def adapt(this, args):
+        import exd_hook_sites
+        return exd_hook_sites.instance(name), build(this, args), None
+    return adapt
+
+
+def _this_deleted(this, args):
+    ids = args[0] if args else None
+    return ids if isinstance(ids, list) else [ids] if ids is not None else []
+
+
+_MORE_HOOKS = {
+    ("ActionBarLayout", "addFragmentToStack"): ("chat_open", _this_named("ActionBarLayout", lambda t, a: [t, -1])),
+    ("ChatActivity", "processRowSelect"): ("select_message", lambda t, a: (t, [_host._ChatMessageCell(a[0]), False, 0.0, 0.0], None)),
+    ("MessagesStorage", "updateDialogsWithDeletedMessages"): (
+        "messages_deleted", _this_named("MessagesStorage", lambda t, a: [0, 0, _this_deleted(t, a), None])),
+    ("NotificationsController", "removeDeletedMessagesFromNotifications"): (
+        "messages_deleted", _this_named("NotificationsController", lambda t, a: [None, False])),
+    ("Theme", "applyCommonTheme"): ("theme_changed", lambda t, a: (None, [], None)),
+    ("BotKeyboardView", "updateColors"): ("theme_changed", _this_named("BotKeyboardView", lambda t, a: [])),
+    ("ActionBar", "setBackgroundColor"): ("theme_changed", _this_named("ActionBar", lambda t, a: [
+        __import__("android_views").theme_color("windowBg")])),
+    ("AboutLinkCell", "updateColors"): ("theme_changed", _this_named("AboutLinkCell", lambda t, a: [])),
+    ("FragmentSearchField", "updateColors"): (
+        "theme_changed", _this_named("FragmentSearchField", lambda t, a: [])),
+    ("ChatInputViewsContainer", "updateColors"): (
+        "theme_changed", _this_named("ChatInputViewsContainer", lambda t, a: [])),
+    ("ChatAttachAlertPhotoLayout", "onShow"): (
+        "attach_menu", _this_named("ChatAttachAlertPhotoLayout", lambda t, a: [None])),
+    ("ChatAttachAlertDocumentLayout", "onShow"): (
+        "attach_menu", _this_named("ChatAttachAlertDocumentLayout", lambda t, a: [None])),
+    ("ChatAttachAlertDocumentLayout", "sendSelectedItems"): (
+        "send_media", _this_named("ChatAttachAlertDocumentLayout", lambda t, a: [True, 0, 0, 0, False])),
+    ("MediaController", "loadMoreMusic"): ("player_playlist", _this_container),
+    ("ReactionsContainerLayout", "setMessage"): (
+        "message_menu", _this_named("ReactionsContainerLayout", lambda t, a: [
+            a[0].getMessageObject() if a and hasattr(a[0], "getMessageObject") else None, None, True])),
+    ("DialogsActivity", "updateFloatingButtonOffset"): ("dialogs_open", _this_container),
+    ("ChatActivityEnterView", "updateGiftButton"): ("chat_open", _this_enter_view),
+    ("ActionBarLayout", "presentFragment"): (
+        "chat_open", _this_named("ActionBarLayout", lambda t, a: [t, False, False, True, False])),
+    ("TopicsFragment", "finishFragment"): ("chat_close", _this_container),
+    ("TopicsFragment", "updateChatInfo"): ("chat_open", _this_container),
+    ("TopicsFragment", "onTransitionAnimationStart"): ("chat_open", lambda t, a: (t, [True, False], None)),
+    ("FragmentContextView", "updateColors"): (
+        "theme_changed", _this_named("FragmentContextView", lambda t, a: [])),
+    ("TextDetailCell", "updateColors"): ("theme_changed", _this_named("TextDetailCell", lambda t, a: [])),
+    ("WeatherPill", "updateColors"): ("theme_changed", _this_named("WeatherPill", lambda t, a: [])),
+    ("NotificationsController", "showNotifications"): (
+        "notification", _this_named("NotificationsController", lambda t, a: [])),
+    ("ActionBarMenuItem", "setSearchFieldVisible"): (
+        "dialogs_search", _this_named("ActionBarMenuItem", lambda t, a: [bool(a[0]) if a else True])),
+    ("FragmentSearchField", "checkCloseButtonVisible"): (
+        "dialogs_search", _this_named("FragmentSearchField", lambda t, a: [])),
+    ("SearchTextWatcher", "toggleSearch"): (
+        "dialogs_search", _this_named("SearchTextWatcher", lambda t, a: [bool(a[0]) if a else True])),
+    ("UserInfoCell", "set"): ("chat_open", _this_named("UserInfoCell", lambda t, a: [getattr(t, "_dialog_id", 0), None])),
+}
+for _name in ("setMessage", "setAvatar", "bind"):
+    _VIRTUAL_HOOKS[("ChatMessageCell", _name)] = "message_text"
+_VIRTUAL_HOOKS[("MessageObject", "measureInlineBotButtons")] = "message_text"
+_VIRTUAL_HOOKS[("FilterTabsView", "scrollToTab")] = "filter_tab"
+_VIRTUAL_HOOKS[("MainTabsActivity", "onTransitionAnimationEnd")] = "dialogs_open"
+for _key, (_kind, _adapter) in _MORE_HOOKS.items():
+    if _key not in _VIRTUAL_HOOKS or _VIRTUAL_HOOKS[_key] == _kind:
+        _VIRTUAL_HOOKS[_key] = _kind
+        _VIRTUAL_THIS[_key] = _adapter
+
 _UI_KINDS = {"chat_layout": "chat_layout", "badge": "badge", "message_text": "message_text", "chat_subtitle": "chat_subtitle", "chat_subtitle_set": "chat_subtitle",
              "voice_text": "voice_text",
              "chat_subtitle_get": "chat_subtitle", "clipboard_write": "copy_text",
@@ -731,9 +852,10 @@ _UI_KINDS = {"chat_layout": "chat_layout", "badge": "badge", "message_text": "me
 _EVENT_KINDS = {
     "play_message": "play_message", "player_title": "play_message", "player_playlist": "play_message",
     "reply": "reply", "start_call": "start_call", "transcribe": "transcribe", "message_menu": "message_menu",
-    "send_reaction": "send_reaction", "notification": "notification", "avatar_click": "avatar_click",
+    "message_options": "message_menu", "send_reaction": "send_reaction", "notification": "notification", "avatar_click": "avatar_click",
     "player_notification": "player_progress", "player_seek": "player_seek", "player_progress": "player_progress",
     "player_next": "player_next", "player_prev": "player_prev", "player_stop": "player_stop",
+    "player_pause": "player_pause", "share_plugin": "share_plugin", "settings_main": "settings_main", "prefs_main": "prefs_main",
     "select_message": "select_message", "send_media": "send_media",
     "send_menu": "send_menu", "selection_start": "selection_start", "selection_end": "selection_end",
     "filter_tab": "filter_tab",
@@ -741,9 +863,11 @@ _EVENT_KINDS = {
     "compose_text": "compose_changed", "compose_changed": "compose_changed", "dialogs_search": "dialogs_search",
     "media_view_open": "media_view_open", "attach_menu": "attach_menu", "mention_search": "mention_search",
     "forward": "forward", "pinned_update": "pinned_update", "theme_changed": "theme_changed",
-    "messages_deleted": "messages_deleted", "screen_plugins": "screen_open", "screen_sessions": "screen_open", "screen_proxies": "screen_open",
+    "messages_deleted": "messages_deleted", "screen_plugins": "screen_open", "screen_settings": "screen_open", "screen_sessions": "screen_open", "screen_proxies": "screen_open",
 }
 _HOST_KINDS = dict(_UI_KINDS, **_EVENT_KINDS)
+import exd_hook_sites
+exd_hook_sites.register(sys.modules[__name__])
 
 
 def _exd_shim_target(target, method_name=None):
@@ -1284,7 +1408,7 @@ class BasePlugin:
             name = target._java_name
             if isinstance(target, exd_java.ShimConstructor):
                 name = name[:-len(".<init>")]
-        elif isinstance(target, _compat.Stub):
+        elif isinstance(target, (_compat.AndroidClass, _compat.AndroidMember)):
             name = str(object.__getattribute__(target, "_name"))
         else:
             name = None
@@ -1311,12 +1435,12 @@ class BasePlugin:
         parts = [p for p in name.replace("$", ".").split(".") if p]
         short = ""
         for part in parts:
-            if part[:1].isupper() and part != "TLRPC":
+            if part.lstrip("_")[:1].isupper() and part != "TLRPC":
                 short = part
         short = short or (parts[-1] if parts else "?")
         if not method_name and parts and parts[-1] != short and parts[-1][:1].islower():
             method_name = parts[-1]
-        return short, method_name
+        return short.lstrip("_") or short, method_name
 
     def _exd_note_hook(self, target, method_name=None):
         short, method_name = self._exd_target(target, method_name)
@@ -1334,7 +1458,7 @@ class BasePlugin:
         key = self._exd_target(target, method_name)
         kind = _VIRTUAL_HOOKS.get(key)
         if kind is None:
-            return None
+            return self._exd_alias_hook(key, target, handler_obj)
         handlers = self.__dict__.setdefault("_exd_virtual_" + kind, [])
         registration = _VirtualRegistration(key, handler_obj, self._exd_priority(handler_obj, priority))
         handlers.append(registration)
@@ -1347,6 +1471,26 @@ class BasePlugin:
         self.__dict__.setdefault("_exd_virtual_ids", {})[hook_id] = (kind, registration)
         if kind in _HOST_KINDS:
             _host.sync_ui_hooks()
+        if kind.startswith("site_") and key[1] != "<init>":
+            twin = self._exd_shim_hook(target, method_name, handler_obj, priority)
+            if twin is not None:
+                self.__dict__.setdefault("_exd_twins", {})[hook_id] = str(twin)
+        return self._exd_index(hook_id, target, handler_obj)
+
+    def _exd_alias_hook(self, key, target, handler_obj):
+        import exd_alias
+        if key not in exd_alias.TABLE:
+            return None
+        with _host._plugin_context(self.id):
+            handle = exd_alias.install(self, key, target, handler_obj)
+        if handle is None:
+            return None
+        handle.key = key
+        hook_id = "exd_alias_%d" % handle.token
+        self.__dict__.setdefault("_exd_aliases", {})[hook_id] = handle
+        twin = self._exd_shim_hook(target, key[1], handler_obj, self._exd_priority(handler_obj, None))
+        if twin is not None:
+            self.__dict__.setdefault("_exd_twins", {})[hook_id] = str(twin)
         return self._exd_index(hook_id, target, handler_obj)
 
     def _exd_shim_hook(self, target, method_name, handler_obj, priority):
@@ -1375,11 +1519,12 @@ class BasePlugin:
         if kind == "constructors":
             cls = clazz if isinstance(clazz, type) else (
                 clazz._class if isinstance(clazz, exd_java.JavaClassInfo) else None)
-            if isinstance(cls, type):
+            site = _VIRTUAL_HOOKS.get(self._exd_target(clazz, "<init>"), "").startswith("site_")
+            if isinstance(cls, type) and not site:
                 hook_id = exd_java.hook_shim(cls, "<init>", self.id, handler_obj, priority)
                 if hook_id:
                     return UnhookIdList((self._exd_index(hook_id, exd_java.ShimConstructor(cls), handler_obj),), self)
-        virtual = self._exd_virtual_hook(clazz, method_name, handler_obj, priority)
+        virtual = self._exd_virtual_hook(clazz, "<init>" if kind == "constructors" else method_name, handler_obj, priority)
         if virtual is not None:
             return UnhookIdList((virtual,), self)
         shim = self._exd_shim_hook(clazz, method_name, handler_obj, priority)
@@ -1391,11 +1536,9 @@ class BasePlugin:
 
     def hook_method(self, method_or_constructor=None, xposed_hook=None, priority=None, filters=None, *,
                     before=None, after=None, before_filters=None, after_filters=None, method=None, handler=None):
-        _host._perm(self.id, "hooks", True, "hook_method(%s)" % (self._exd_perm_target(
-            method if method_or_constructor is None else method_or_constructor),))
         method_or_constructor = method if method_or_constructor is None else method_or_constructor
-        if _host._perm_denied(self.id, "hooks"):
-            self.log("hook_method %s: permission hooks is denied" % (self._exd_perm_target(method_or_constructor),))
+        if not (isinstance(method_or_constructor, str) and isinstance(xposed_hook, str)) \
+                and not self._exd_hook_allowed(method_or_constructor):
             return _xposed.Unhook("exd_denied", method_or_constructor, xposed_hook or handler, self)
         xposed_hook = handler if xposed_hook is None else xposed_hook
         if isinstance(method_or_constructor, str) and isinstance(xposed_hook, str):
@@ -1417,12 +1560,9 @@ class BasePlugin:
     def hook_all_methods(self, hook_class=None, method_name=None, xposed_hook=None, priority=None, filters=None, *,
                          before=None, after=None, before_filters=None, after_filters=None,
                          clazz=None, handler=None) -> list:
-        _host._perm(self.id, "hooks", True, "hook_all_methods(%s, \"%s\")" % (
-            self._exd_perm_target(clazz if hook_class is None else hook_class), method_name))
         hook_class = clazz if hook_class is None else hook_class
         xposed_hook = handler if xposed_hook is None else xposed_hook
-        if _host._perm_denied(self.id, "hooks"):
-            self.log("hook_all_methods %s: permission hooks is denied" % (method_name,))
+        if not self._exd_hook_allowed(hook_class, method_name):
             return []
         handler_obj = self._extera_build_method_handler(xposed_hook, before, after, before_filters, after_filters)
         return self._extera_hook_all("methods", hook_class, method_name, handler_obj,
@@ -1431,22 +1571,42 @@ class BasePlugin:
     def hook_all_constructors(self, hook_class=None, xposed_hook=None, priority=None, filters=None, *,
                               before=None, after=None, before_filters=None, after_filters=None,
                               clazz=None, handler=None) -> list:
-        _host._perm(self.id, "hooks", True, "hook_all_constructors(%s)" % (self._exd_perm_target(
-            clazz if hook_class is None else hook_class),))
         hook_class = clazz if hook_class is None else hook_class
         xposed_hook = handler if xposed_hook is None else xposed_hook
-        if _host._perm_denied(self.id, "hooks"):
-            self.log("hook_all_constructors: permission hooks is denied")
+        if not self._exd_hook_allowed(hook_class, "<init>"):
             return []
         handler_obj = self._extera_build_method_handler(xposed_hook, before, after, before_filters, after_filters)
         return self._extera_hook_all("constructors", hook_class, None, handler_obj,
                                      self._exd_priority(xposed_hook, priority))
 
+    def _exd_hook_allowed(self, target, method_name=None):
+        import exd_alias
+        import exd_groups
+        cls, method = self._exd_target(target, method_name)
+        if (cls, method) not in _VIRTUAL_HOOKS and (cls, method) not in exd_alias.TABLE \
+                and _exd_shim_target(target, method_name)[0] is None:
+            return True
+        key = exd_groups.key(cls, method)
+        used = self.__dict__.setdefault("_exd_hook_groups", {}).setdefault(key, [])
+        name = "%s.%s" % (cls, method)
+        if name not in used and len(used) < 200:
+            used.append(name)
+        if _host._perm(self.id, key, True, name):
+            return True
+        waiting = self.__dict__.setdefault("_exd_hooks_waiting", [])
+        if name not in waiting:
+            waiting.append(name)
+        self.log("hook %s: permission %s is not granted" % (name, key))
+        return False
+
     def _exd_perm_target(self, target):
         try:
             if isinstance(target, str):
                 return target
-            return str(self._exd_target(target))
+            value = self._exd_target(target)
+            if isinstance(value, tuple):
+                return ".".join(str(part) for part in value if part)
+            return str(value)
         except Exception:
             return type(target).__name__
 
@@ -1530,6 +1690,14 @@ class BasePlugin:
                 _forget_partial(self.id, value)
                 _host.sync_ui_hooks()
                 continue
+            alias = self.__dict__.get("_exd_aliases", {}).pop(value, None)
+            if alias is not None:
+                alias.cancel()
+                twin = self.__dict__.get("_exd_twins", {}).pop(value, None)
+                if twin is not None:
+                    import exd_java
+                    exd_java.unhook_shim(hook_id=twin)
+                continue
             if value.startswith("exd_shim_"):
                 try:
                     import exd_java
@@ -1540,6 +1708,10 @@ class BasePlugin:
             entry = self.__dict__.setdefault("_exd_virtual_ids", {}).pop(value, None)
             if entry is None:
                 continue
+            twin = self.__dict__.get("_exd_twins", {}).pop(value, None)
+            if twin is not None:
+                import exd_java
+                exd_java.unhook_shim(hook_id=twin)
             kind, handler_obj = entry
             handlers = self.__dict__.get("_exd_virtual_" + kind) or []
             self.__dict__["_exd_virtual_" + kind] = [h for h in handlers if h is not handler_obj]

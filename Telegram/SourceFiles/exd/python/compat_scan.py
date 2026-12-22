@@ -110,9 +110,9 @@ def _has_member(value, member):
         return False
     if _probe.hits:
         return False
-    if isinstance(result, _compat.Stub) and not isinstance(result, getattr(_compat, "_Context", ())):
+    if isinstance(result, _compat.AndroidClass) and not isinstance(result, getattr(_compat, "_Context", ())):
         return False
-    if isinstance(result, type) and type(result) is getattr(_compat, "LenientMeta", None) and len(result.__dict__) <= 4:
+    if isinstance(result, type) and type(result) is getattr(_compat, "ClassMeta", None) and len(result.__dict__) <= 4:
         return False
     if callable(result) and not isinstance(result, type) and _is_empty(result):
         return False
@@ -127,7 +127,7 @@ def _sdk_has(module, name):
     value = vars(mod).get(name)
     if value is None:
         return False
-    if isinstance(value, _compat.Stub):
+    if isinstance(value, _compat.AndroidClass):
         return False
     return not (callable(value) and not isinstance(value, type) and _is_empty(value))
 
@@ -498,6 +498,13 @@ def scan(path):
     finally:
         if original is not None:
             _compat.lenient = original
+
+
+def hook_names(path):
+    state = _Scan()
+    for source in _sources(path):
+        state.run(source)
+    return sorted({(cls, method) for _, cls, method in state.hooks if cls not in ("", "?") and method not in ("", "?")})
 
 
 def _table():

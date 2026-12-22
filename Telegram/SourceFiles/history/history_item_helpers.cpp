@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_item_helpers.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_reactions_notify_settings.h"
 #include "api/api_text_entities.h"
@@ -953,6 +954,15 @@ ClickHandlerPtr JumpToMessageClickHandler(
 		FullMsgId returnToId,
 		MessageHighlightId highlight) {
 	return std::make_shared<LambdaClickHandler>([=] {
+		if (returnToId && returnToId.peer != peer->id) {
+			const auto from = peer->owner().message(returnToId);
+			if (from && Exd::Plugins::SiteCancelled(
+					u"reply_jump"_q,
+					{},
+					from)) {
+				return;
+			}
+		}
 		const auto separate = Core::App().separateWindowFor(peer);
 		const auto controller = separate
 			? separate->sessionController()

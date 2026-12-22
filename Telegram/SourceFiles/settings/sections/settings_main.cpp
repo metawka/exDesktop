@@ -10,6 +10,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "settings/sections/settings_exd.h"
 #include "exd/exd_config.h"
 #include "exd/exd_ai_chat.h"
+#include "exd/exd_plugins.h"
+#include "exd/exd_plugins_ui.h"
 #include "exd/exd_streamer.h"
 #include "api/api_cloud_password.h"
 #include "api/api_credits.h"
@@ -457,6 +459,18 @@ void BuildSectionButtons(SectionBuilder &builder) {
 			});
 		}
 	}
+	if (controller) {
+		Exd::Plugins::AddSettingsMenuItems(u"settings_main"_q, [&](
+				QString text,
+				Fn<void()> click,
+				const style::icon *icon) {
+			builder.addButton({
+				.title = rpl::single(text),
+				.icon = { icon },
+				.onClick = std::move(click),
+			});
+		});
+	}
 	builder.addDivider();
 	builder.addSkip();
 
@@ -819,6 +833,14 @@ void Main::keyPressEvent(QKeyEvent *e) {
 }
 
 void Main::setupContent() {
+	[[maybe_unused]] const auto screenHook
+		= Exd::Plugins::InterceptClientEvent(
+			u"screen_open"_q,
+			nullptr,
+			QJsonObject{ { u"screen"_q, u"settings"_q } });
+	lifetime().add([] {
+		Exd::Plugins::NotifySite(u"screen_settings_close"_q);
+	});
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
 
 	const auto window = controller();

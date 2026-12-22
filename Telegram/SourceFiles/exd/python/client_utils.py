@@ -331,7 +331,7 @@ def _stub_controller(name):
                 return cls()
             except Exception:
                 pass
-        return _compat.Stub(name)
+        return _compat.AndroidClass("org.telegram.messenger." + name)
     return getter
 
 
@@ -653,7 +653,7 @@ class NotificationCenterDelegate:
     def __init__(self):
         super().__init__()
 
-    def didReceivedNotification(self, notification_id, account, args):
+    def didReceivedNotification(self, id, account, args):
         pass
 
     @property

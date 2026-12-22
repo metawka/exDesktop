@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import threading
+import time
 import traceback
 import uuid
 
@@ -72,19 +73,84 @@ _sbx_pop = getattr(_extera, "sbx_pop", None)
 _sbx_owner = getattr(_extera, "sbx_owner", None)
 
 
-@contextlib.contextmanager
-def _plugin_context(plugin_id):
-    previous = current_plugin_id()
-    _plugin_local.owner = plugin_id
-    token = None
-    if _sbx_push is not None and plugin_id:
-        token = _sbx_push(str(plugin_id))
+_load = {}
+_main_thread = threading.main_thread().ident
+
+
+class _Usage:
+    __slots__ = ("total", "calls", "worst", "window", "spent", "rate", "peak", "warned")
+
+    def __init__(self):
+        self.total = self.worst = self.window = self.spent = self.rate = self.peak = 0.0
+        self.calls = 0
+        self.warned = False
+
+    def add(self, now, spent):
+        self.total += spent
+        self.calls += 1
+        if spent > self.worst:
+            self.worst = spent
+        if now - self.window > 5.0:
+            if self.window:
+                self.rate = self.spent / (now - self.window)
+                self.peak = max(self.peak, self.rate)
+                if self.rate > 0.25 and not self.warned:
+                    self.warned = True
+                    _warn_slow(self)
+            self.window, self.spent = now, 0.0
+        self.spent += spent
+
+
+def _warn_slow(usage):
+    plugin_id = next((key for key, value in _load.items() if value is usage), "")
+    record = _records.get(plugin_id)
+    if record is None:
+        return
+    name = str(record.meta.get("name") or plugin_id)
+    log("plugin %s used %d%% of the interface time" % (plugin_id, usage.rate * 100))
     try:
-        yield
-    finally:
-        if token is not None and _sbx_pop is not None:
-            _sbx_pop(token)
-        _plugin_local.owner = previous
+        _extera.toast(("Плагин «%s» замедляет интерфейс" if str(_client_lang or "").startswith("ru")
+                       else "Plugin \"%s\" slows the interface down") % name)
+    except Exception:
+        pass
+
+
+class _plugin_context:
+    __slots__ = ("plugin_id", "previous", "token", "started")
+
+    def __init__(self, plugin_id):
+        self.plugin_id = plugin_id
+
+    def __enter__(self):
+        self.previous = getattr(_plugin_local, "owner", None)
+        _plugin_local.owner = self.plugin_id
+        self.token = _sbx_push(str(self.plugin_id)) if _sbx_push is not None and self.plugin_id else None
+        self.started = None
+        if self.plugin_id and self.previous != self.plugin_id and threading.get_ident() == _main_thread:
+            self.started = time.perf_counter()
+
+    def __exit__(self, *error):
+        if self.token is not None and _sbx_pop is not None:
+            _sbx_pop(self.token)
+        _plugin_local.owner = self.previous
+        if self.started is not None:
+            now = time.perf_counter()
+            usage = _load.get(self.plugin_id)
+            if usage is None:
+                usage = _load[self.plugin_id] = _Usage()
+            usage.add(now, now - self.started)
+        return False
+
+
+def _plugin_load(args):
+    now = time.perf_counter()
+    result = {}
+    for plugin_id, usage in list(_load.items()):
+        fresh = now - usage.window <= 10.0
+        rate = max(usage.rate, usage.spent / max(now - usage.window, 5.0)) if fresh else 0.0
+        result[plugin_id] = {"rate": round(rate * 100, 2), "peak": round(max(usage.peak, rate) * 100, 2),
+                             "worst": round(usage.worst * 1000, 1), "total": round(usage.total * 1000, 1), "calls": usage.calls}
+    return result
 
 
 def owner_now():
@@ -171,6 +237,30 @@ def consent(plugin_id, granted, shown):
         return query("consent", plugin_id, ",".join(granted), ",".join(shown), None) == "true"
     except Exception:
         return False
+
+
+def _hook_groups(plugin_id):
+    record = _records.get(plugin_id)
+    if record is None:
+        return {}
+    used = dict(record.instance.__dict__.get("_exd_hook_groups", {})) if record.instance else {}
+    try:
+        import capability_scan
+        for key, names in (record.capabilities or capability_scan.scan(record.path)).items():
+            if str(key).startswith("hooks."):
+                known = used.setdefault(key, [])
+                known.extend(name for name in names if name not in known)
+    except Exception:
+        pass
+    return used
+
+
+def _hooks_granted(plugin_id):
+    record = _records.get(plugin_id)
+    if record is None or not record.instance or not record.instance.__dict__.get("_exd_hooks_waiting"):
+        return
+    import _compat
+    _compat._AndroidUtilities.runOnUIThread(lambda: _reload({"id": plugin_id}), 1)
 
 
 def _perm_denied(plugin_id, key):
@@ -478,12 +568,41 @@ def is_trusted_file(path):
         return False
 
 
+_SCAN_VERSION = 1
+
+
+def _scan_cached(path):
+    import hashlib
+    import capability_scan
+    with open(path, "rb") as handle:
+        digest = "%d:%s" % (_SCAN_VERSION, hashlib.sha256(handle.read()).hexdigest())
+    store = os.path.join(SETTINGS_DIR, "_scan.json")
+    try:
+        with open(store, encoding="utf-8") as handle:
+            known = json.load(handle)
+        if not isinstance(known, dict):
+            known = {}
+    except Exception:
+        known = {}
+    if isinstance(known.get(digest), dict):
+        return known[digest]
+    found = capability_scan.scan(path)
+    known[digest] = found
+    while len(known) > 300:
+        known.pop(next(iter(known)))
+    try:
+        with open(store, "w", encoding="utf-8") as handle:
+            json.dump(known, handle, ensure_ascii=False)
+    except OSError:
+        pass
+    return found
+
+
 def _is_obfuscated(record):
     caps = record.capabilities
     if caps is None:
         try:
-            import capability_scan
-            caps = record.capabilities = capability_scan.scan(record.path)
+            caps = record.capabilities = _scan_cached(record.path)
         except Exception:
             caps = record.capabilities = {}
     return bool(caps.get("obfuscation"))
@@ -590,12 +709,18 @@ def _activate_core(record):
     finally:
         if fresh:
             _loading_threads.discard(ident)
+            flush = globals().get("_exd_flush_hooks")
+            if flush is not None:
+                flush(record.id)
 
 
 def _activate_core_inner(record):
     if record.instance is not None and record.instance.__dict__.get("initialized"):
         return
     record.error = None
+    bind = globals().get("_exd_bind_owner")
+    if bind is not None and record.path:
+        bind(os.path.basename(record.path), record.id)
     blocked = _blocked_reason(record)
     if blocked:
         record.error = blocked
@@ -696,6 +821,12 @@ def _deactivate_core(record):
                 instance._extera_cleanup_resources()
         except Exception:
             log(f"plugin {record.id} cleanup failed:\n{traceback.format_exc(limit=4)}")
+        interface = sys.modules.get("exd_ui")
+        if interface is not None:
+            interface.forget(record.id)
+        database = sys.modules.get("exd_database")
+        if database is not None:
+            database.forget(record.id)
         instance.__dict__["initialized"] = False
     _clear_plugin(record.id)
     record.instance = None
@@ -719,6 +850,9 @@ def load_all():
             log(f"bad plugin file {name}: {e}")
             continue
         record = Record(path, meta)
+        if record.id in _records:
+            log(f"plugin {record.id} is already loaded, {name} is skipped")
+            continue
         _records[record.id] = record
     seed = globals().get("_exd_query")
     if seed is not None:
@@ -796,7 +930,7 @@ def _send_hook(args):
             before_text = _params_text(params)
             before_entities = list(getattr(params, "entities", None) or [])
             param = base.VirtualParam([params], _controller("SendMessagesHelper", int(args.get("account", 0) or 0)),
-                                      _compat.Missing("SendMessagesHelper.sendMessage"))
+                                      _compat.AndroidMember("org.telegram.messenger.SendMessagesHelper", "sendMessage"))
             try:
                 with client_utils.hook_scope(args.get("account", 0)):
                     with _plugin_context(plugin_id):
@@ -907,16 +1041,18 @@ _MENU_TYPE_ALIASES = {
 _settings_uitems = {}
 
 
-def _settings_activity_items():
+def _settings_activity_items(name="SettingsActivity", kind="settings_main",
+                             java_name="org.telegram.ui.SettingsActivity"):
     import exd_java
     import exd_java_more2
     uitem = exd_java_more2.UItem
     seed = [uitem("button", -1, 0, "exteraGram")]
     items = exd_java.ArrayList(list(seed))
-    cls = exd_java._CLASSES.get("org.telegram.ui.SettingsActivity")
-    activity = cls() if cls is not None else None
-    _run_virtual("settings_main", activity, "SettingsActivity.fillItems", [items, None])
-    _settings_uitems.clear()
+    cls = exd_java._CLASSES.get(java_name)
+    activity = cls() if isinstance(cls, type) else __import__("exd_hook_sites").instance(name)
+    _run_virtual(kind, activity, name + ".fillItems", [items, None])
+    for key in [key for key, value in _settings_uitems.items() if value[3] == kind]:
+        del _settings_uitems[key]
     result = []
     for index, item in enumerate(list(items)):
         if any(item is entry for entry in seed):
@@ -924,8 +1060,8 @@ def _settings_activity_items():
         text = getattr(item, "text", None)
         if not text:
             continue
-        key = "settings_item:%d:%d" % (index, int(getattr(item, "id", 0) or 0))
-        _settings_uitems[key] = (activity, item, index)
+        key = "settings_item:%s:%d:%d" % (kind, index, int(getattr(item, "id", 0) or 0))
+        _settings_uitems[key] = (activity, item, index, kind)
         result.append({"id": key, "text": str(text), "subtext": "", "priority": 0})
     return result
 
@@ -935,8 +1071,9 @@ def _settings_item_click(key):
     entry = _settings_uitems.get(key)
     if entry is None:
         return False
-    activity, item, index = entry
-    _run_virtual("settings_main_click", activity, "SettingsActivity.onClick",
+    activity, item, index, kind = entry
+    _run_virtual(kind + "_click", activity,
+                 ("SettingsActivity" if kind == "settings_main" else "MainPreferencesActivity") + ".onClick",
                  [item, android_views.View(None), index, 0.0, 0.0])
     return True
 
@@ -945,9 +1082,10 @@ def _menu_list(args):
     wanted = args.get("type")
     wanted = _MENU_TYPE_ALIASES.get(str(wanted).lower(), str(wanted).upper())
     result = []
-    if wanted == "DRAWER_MENU":
+    if wanted in ("SETTINGS_MAIN", "PREFS_MAIN"):
         try:
-            result.extend(_settings_activity_items())
+            result.extend(_settings_activity_items() if wanted == "SETTINGS_MAIN" else _settings_activity_items(
+                "MainPreferencesActivity", "prefs_main", "com.exteragram.messenger.preferences.MainPreferencesActivity"))
         except Exception:
             log(f"settings items failed:\n{traceback.format_exc(limit=4)}")
     for item_id, (plugin_id, data) in _menu_items.items():
@@ -966,8 +1104,52 @@ def _menu_list(args):
                        "subtext": str(data.subtext or ""),
                        "icon": str(getattr(data, "icon", "") or ""),
                        "priority": data.priority})
+    if wanted in ("CHAT_ACTION_MENU", "PROFILE_ACTION_MENU", "DRAWER_MENU"):
+        import exd_fields
+        try:
+            result.extend(exd_fields.header_items(wanted))
+        except Exception:
+            log(f"chat header items failed:\n{traceback.format_exc(limit=4)}")
+    if wanted == "MESSAGE_CONTEXT_MENU" and args.get("message_id"):
+        try:
+            result.extend(_message_options(int(args["dialog_id"]), int(args["message_id"])))
+        except Exception:
+            log(f"message options failed:\n{traceback.format_exc(limit=4)}")
     result.sort(key=lambda x: -x["priority"])
     return result
+
+
+_options = {}
+
+
+def _message_options(dialog, ident):
+    import exd_java
+    _options.clear()
+    chat = _chat_for_event(dialog)
+    raw = json.loads(_extera.message_info(dialog, ident) or "{}")
+    if chat is None or not raw:
+        return []
+    message = exd_java.message_object(raw, 0)
+    chat.selectedObject = message
+    icons, labels, actions = (exd_java.ArrayList() for _ in range(3))
+    _run_virtual("message_options", chat, "ChatActivity.fillMessageMenu", [message, icons, labels, actions],
+                 original=lambda p: None, exact=True)
+    result = []
+    for label, action in zip(list(labels), list(actions)):
+        key = "message_option:%d" % int(action)
+        _options[key] = (chat, int(action))
+        result.append({"id": key, "text": str(label), "subtext": "", "icon": "", "priority": 0})
+    return result
+
+
+def _option_click(key):
+    entry = _options.get(key)
+    if entry is None:
+        return False
+    chat, action = entry
+    _run_virtual("message_options", chat, "ChatActivity.processSelectedOption", [action],
+                 original=lambda p: None, exact=True)
+    return True
 
 
 def _menu_message(plugin_id, context):
@@ -992,6 +1174,11 @@ def _menu_message(plugin_id, context):
 def _menu_click(args):
     if str(args.get("id") or "").startswith("settings_item:"):
         return _settings_item_click(str(args.get("id")))
+    if str(args.get("id") or "").startswith("message_option:"):
+        return _option_click(str(args.get("id")))
+    if str(args.get("id") or "").startswith("header_item:"):
+        import exd_fields
+        return exd_fields.header_click(str(args.get("id")))
     entry = _menu_items.get(args.get("id"))
     if not entry:
         return False
@@ -1047,7 +1234,10 @@ def _matching_request_plugins(name):
     return [plugin_id for _, plugin_id in matches]
 
 
-_FRAGMENT_PHASES = frozenset(("onFragmentCreate", "createView", "onResume", "onPause", "onFragmentDestroy"))
+_FRAGMENT_PHASES = frozenset((
+    "onFragmentCreate", "createView", "onResume", "onPause", "onFragmentDestroy",
+    "onTransitionAnimationEnd", "onBecomeFullyVisible", "onBecomeFullyHidden",
+))
 
 
 def _run_virtual(kind, this, name, args=(), original=None, account=0, records=None, phase=None, always_original=False, exact=False):
@@ -1061,9 +1251,9 @@ def _run_virtual(kind, this, name, args=(), original=None, account=0, records=No
         if not record.instance:
             continue
         handlers = list(record.instance.__dict__.get("_exd_virtual_" + kind) or ())
-        if not handlers or not _perm(record.id, "hooks", True, "hook_method(%s)" % (name,)):
+        if not handlers:
             continue
-        if kind in ("compose_text", "reply", "compose_changed", "player_progress", "player_seek", "dialogs_query", "dialogs_results", "filter_tab", "message_text", "chat_layout", "chat_title", "chat_subtitle", "chat_subtitle_get", "chat_subtitle_set", "player_notification", "player_playlist", "play_message", "mention_search", "media_view_open") and not _perm(record.id, "messages.read"):
+        if kind in ("compose_text", "reply", "compose_changed", "player_progress", "player_pause", "player_seek", "dialogs_query", "dialogs_results", "filter_tab", "message_text", "chat_layout", "chat_title", "chat_subtitle", "chat_subtitle_get", "chat_subtitle_set", "player_notification", "player_playlist", "play_message", "mention_search", "media_view_open") and not _perm(record.id, "messages.read"):
             continue
         for handler in handlers:
             entry = {"plugin": record.id, "handler": handler,
@@ -1072,8 +1262,8 @@ def _run_virtual(kind, this, name, args=(), original=None, account=0, records=No
             key = getattr(handler, "_exd_key", None)
             if exact and key != tuple(name.rsplit(".", 1)):
                 continue
-            if phase is not None and kind == "dialogs_open" and key:
-                if key != ("DialogsActivity", phase):
+            if phase is not None and kind in ("dialogs_open", "dialogs_close") and key:
+                if key != (type(this).__name__, phase):
                     continue
             if phase is not None:
                 method = key[1] if key and key[1] in _FRAGMENT_PHASES else (
@@ -1092,7 +1282,7 @@ def _run_virtual(kind, this, name, args=(), original=None, account=0, records=No
     if this is None and name == "ChatAvatarContainer.getChatSubtitle":
         import exd_player
         member = exd_java.ShimMethod(exd_player.ChatAvatarContainer, "getChatSubtitle")
-    param = base.VirtualParam(list(args), this, member or _compat.Missing(name))
+    param = base.VirtualParam(list(args), this, member or _host_member(name))
     if not entries and not adapted and phase is None and not always_original:
         return param, False
     with client_utils.hook_scope(account):
@@ -1107,7 +1297,7 @@ def _run_virtual(kind, this, name, args=(), original=None, account=0, records=No
                 target_this, target_args = adapted_value[0], adapted_value[1]
                 default = adapted_value[2] if len(adapted_value) > 2 else None
                 target_member = (exd_java.ShimMethod(type(target_this), key[1])
-                                 if target_this is not None else _compat.Missing(".".join(key)))
+                                 if target_this is not None else _host_member(".".join(key)))
                 sub = base.VirtualParam(target_args, target_this, target_member)
                 exd_xposed.run(group, sub, lambda p, value=default: value)
                 if key[1] == "createView" and target_this is not None:
@@ -1120,6 +1310,15 @@ def _run_virtual(kind, this, name, args=(), original=None, account=0, records=No
             except Exception:
                 log(f"{key[0]}.{key[1]} hook failed: {traceback.format_exc(limit=4)}")
     return param, bool(param.returnEarly)
+
+
+def _host_member(name):
+    import _compat
+    import exd_index
+    owner, _, method = str(name).rpartition(".")
+    full = exd_index.find(owner) or owner
+    found = exd_index.methods(full, method)
+    return _compat.AndroidMember(full, method, found[1][0] if found else None)
 
 
 def _virtual_screen(kind, fragment, name, args=()):
@@ -1145,18 +1344,25 @@ def sync_ui_hooks(exclude=None):
             kinds.add(event)
     if exd_player._active_edits:
         kinds.add("compose_changed")
+    more = sys.modules.get("exd_java_more5")
+    if more is not None and more.PillRegistry._pills:
+        kinds.add("home_pills")
     for record in list(_records.values()):
         if not record.instance or record.id == exclude:
             continue
         for kind, target in base._HOST_KINDS.items():
             if record.instance.__dict__.get("_exd_virtual_" + kind):
-                kinds.add(target)
+                kinds.update((target,) if isinstance(target, str) else target)
                 if kind in ("player_playlist", "player_notification"):
                     kinds.update(("play_message", "player_next", "player_prev", "player_progress", "player_order"))
     try:
         _extera.set_ui_hooks(json.dumps(sorted(kinds)))
     except Exception:
         pass
+
+
+class _CellDelegate:
+    _java_name = "org.telegram.ui.ChatActivity$ChatMessageCellDelegate"
 
 
 class _ChatMessageCell:
@@ -1169,6 +1375,13 @@ class _ChatMessageCell:
         self.messageObject = message
         self.waveform = None
 
+    def requestLayout(self):
+        import exd_ui
+        exd_ui._command("update")
+
+    def getCurrentMessagesGroup(self):
+        return None
+
     def updateWaveform(self):
         self.waveform = self.message._media_data.get("waveform") if self.message else None
 
@@ -1180,6 +1393,18 @@ class _ChatMessageCell:
 
     def setMessageObject(self, message, *args):
         self.message = self.messageObject = self.currentMessageObject = message
+
+    def onMeasure(self, width_spec, height_spec):
+        self.setMeasuredDimension(int(width_spec) & 0x3FFFFFFF, 1)
+
+    def setMeasuredDimension(self, width, height):
+        self._measured = (int(width), int(height))
+
+    def getMeasuredWidth(self):
+        return max(0, self.__dict__.get("_measured", (0, -1))[0])
+
+    def getMeasuredHeight(self):
+        return self.__dict__.get("_measured", (0, -1))[1]
 
 
 def _badge_hook(dialog_id):
@@ -1249,9 +1474,15 @@ def _bind_message_cell(cell, message, account):
                    lambda p: current.generateLayout(*p.args))
         if ("MessageObject", "applyEntities") in watched:
             invoke("MessageObject.applyEntities", current, [], lambda p: current.applyEntities())
-        if vars(current.messageOwner).get("translatedText"):
-            invoke("MessageObject.updateTranslation", current, [],
-                   lambda p: current.updateTranslation(*p.args))
+
+    if ("ChatMessageCell", "bind") in watched:
+        invoke("ChatMessageCell.bind", cell, [message, None, False, False, False])
+    if ("ChatMessageCell", "setAvatar") in watched:
+        invoke("ChatMessageCell.setAvatar", cell, [message])
+    if ("ChatMessageCell", "setMessage") in watched:
+        invoke("ChatMessageCell.setMessage", cell, [message])
+    if ("MessageObject", "measureInlineBotButtons") in watched:
+        invoke("MessageObject.measureInlineBotButtons", message, [])
 
     def bind(param):
         def internal(inner):
@@ -1279,6 +1510,15 @@ def _search_event(args):
                          original=close, exact=True, always_original=True)
     _run_virtual("dialogs_search", root, "DialogsActivity.showSearch", [show, True, True],
                  original=apply, exact=True, always_original=True)
+    import exd_hook_sites
+    for name, values in (("ActionBarMenuItem.openSearch", [True]), ("ActionBarMenuItem.showSearchField", [show]),
+                         ("ActionBarMenuItem.setSearchFieldVisible", [show]),
+                         ("SearchTextWatcher.toggleSearch", [show]),
+                         ("FragmentSearchField.checkCloseButtonVisible", [])):
+        if name == "ActionBarMenuItem.openSearch" and not show:
+            continue
+        _run_virtual("dialogs_search", exd_hook_sites.instance(name.partition(".")[0]), name, values,
+                     original=lambda p: None, exact=True)
 
 
 def _search_query(text):
@@ -1372,6 +1612,11 @@ def _mention_event(data):
         adapter._building = False
 
 
+def _topic(topic_id):
+    import exd_java
+    return exd_java._tl("TL_forumTopic", id=topic_id)
+
+
 def _header_text(kind, dialog_id, text):
     import tgnet_bridge
     chat = _chat_for_event(dialog_id)
@@ -1383,6 +1628,9 @@ def _header_text(kind, dialog_id, text):
 
     if kind == "chat_title":
         def avatar(param):
+            topic = int(_extera.current_topic() or 0) if hasattr(_extera, "current_topic") else 0
+            if topic:
+                call(kind, header, "ChatAvatarContainer.setTopic", [_topic(topic)], None)
             if dialog_id < 0:
                 call(kind, header, "ChatAvatarContainer.setChatAvatar", [chat.getCurrentChat()],
                      lambda p: header.setChatAvatar(*p.args))
@@ -1413,6 +1661,8 @@ def _header_text(kind, dialog_id, text):
                     value = str(built.getResult())
             call("chat_subtitle_set", header, "ChatAvatarContainer.setSubtitle", [value],
                  lambda p: header.setSubtitle(*p.args))
+        if getattr(chat.getCurrentChat(), "forum", False):
+            call(kind, chat, "TopicsFragment.updateSubtitle", [], None)
         call(kind, chat, "ChatActivity.updateSubtitle", [],
              lambda p: call(kind, header, "ChatAvatarContainer.updateSubtitle", [False], subtitle))
         value = str(header.subtitle or "")
@@ -1457,6 +1707,32 @@ def _ui_hook(args):
         if shown == text:
             shown = str(getattr(message.messageOwner, "message", text) or "")
         return shown if shown != text else None
+    if kind == "message_layout":
+        data = dict(args.get("message") or {})
+        data.setdefault("text", text)
+        account = int(args.get("account") or 0)
+        message = exd_java.message_object(data, account)
+        had_media = bool(message._media_data)
+        had_type = message.type
+        cell = _ChatMessageCell(message)
+        message = _bind_message_cell(cell, message, account)
+        width = 480
+        _run_virtual("message_text", cell, "ChatMessageCell.onMeasure", [width | (1 << 30), 0],
+                     original=lambda p: cell.onMeasure(*p.args), always_original=True,
+                     account=account, exact=True)
+        owner = message.messageOwner
+        result = {}
+        if cell.getMeasuredHeight() == 0:
+            result["hidden"] = True
+        if had_media and (getattr(owner, "media", None) is None
+                          or (had_type != message.TYPE_TEXT and message.type == message.TYPE_TEXT)):
+            result["strip_media"] = True
+        if data.get("has_markup") and (getattr(owner, "reply_markup", None) is None
+                                       or getattr(message, "replyMarkup", None) is None):
+            result["strip_reply_markup"] = True
+        if data.get("has_reactions") and getattr(owner, "reactions", None) is None:
+            result["strip_reactions"] = True
+        return result or None
     if kind in ("chat_title", "chat_subtitle"):
         return _header_text(kind, int(args.get("dialog_id") or 0), text)
     if kind == "dialog_name":
@@ -1562,20 +1838,32 @@ def _client_event(args):
                 return player.playMessage(param.args[0])
         return cancelled
     if kind == "reply":
-        enter = _chat_for_event(dialog_id).getChatActivityEnterView() if dialog_id else None
+        chat = _chat_for_event(dialog_id) if dialog_id else None
+        enter = chat.getChatActivityEnterView() if chat is not None else None
+        for name, values in (("ChatActivity.showFieldPanelForReply", [message]),
+                             ("ChatActivity.showFieldPanel", [True, message, None, None, None])):
+            if _run_virtual("reply", chat, name, values, exact=True)[1]:
+                return True
         _, cancelled = _run_virtual("reply", enter, "ChatActivityEnterView.setReplyingMessageObject",
                                     [message, None, None], exact=True)
         return cancelled
     if kind == "start_call":
         user = int(args.get("user_id") or dialog_id or 0)
-        _, cancelled = _run_virtual("start_call", _compat.Stub("VoIPHelper"), "VoIPHelper.startCall",
+        _, cancelled = _run_virtual("start_call", None, "VoIPHelper.startCall",
                                     [tgnet_bridge.get_user(user) if hasattr(tgnet_bridge, "get_user") else user,
-                                     bool(args.get("video")), True, _compat._LaunchActivity.instance, None, None])
+                                     bool(args.get("video")), True, _compat._LaunchActivity.instance, None,
+                                     _controller("AccountInstance", int(args.get("account") or 0)), False])
         return cancelled
     if kind == "player_next":
         return _run_virtual("player_next", player, "MediaController.playNextMessage", [])[1]
     if kind == "player_prev":
         return _run_virtual("player_prev", player, "MediaController.playPreviousMessage", [])[1]
+    if kind == "player_pause":
+        return _run_virtual("player_pause", player, "MediaController.pauseMessage", [message])[1]
+    if kind == "share_plugin":
+        import exd_android
+        return _run_virtual("share_plugin", exd_android.PythonPluginsEngine, "PythonPluginsEngine.sharePlugin",
+                            [str(args.get("plugin") or "")])[1]
     if kind == "player_stop":
         return _run_virtual("player_stop", player, "MediaController.cleanupPlayer", [True, True])[1]
     if kind == "transcribe":
@@ -1613,6 +1901,8 @@ def _client_event(args):
         return _run_virtual("select_message", chat, "ChatActivity.addToSelectedMessages",
                             [message, False, True])[1]
     if kind == "avatar_click":
+        if _run_virtual("avatar_click", _chat_for_event(dialog_id), "ChatActivity.openProfile", [True], exact=True)[1]:
+            return True
         param, cancelled = _run_virtual("avatar_click", _chat_for_event(dialog_id).avatarContainer,
                                         "ChatAvatarContainer.onAvatarClick", [], exact=True)
         return bool(cancelled and param.getResult() is not False)
@@ -1635,6 +1925,7 @@ def _client_event(args):
         screen = str(args.get("screen") or "")
         target = {"plugins": ("screen_plugins", "com.exteragram.messenger.plugins.ui.PluginsActivity",
                               "PluginsActivity.createView"),
+                  "settings": ("screen_settings", "org.telegram.ui.SettingsActivity", "SettingsActivity.onResume"),
                   "sessions": ("screen_sessions", "org.telegram.ui.SessionsActivity", "SessionsActivity.createView"),
                   "proxies": ("screen_proxies", "org.telegram.ui.ProxyListActivity",
                               "ProxyListActivity.createView")}.get(screen)
@@ -1671,6 +1962,12 @@ def _client_event(args):
         activity = _compat._LaunchActivity.instance
         _run_virtual(kind, viewer, "PhotoViewer.setParentActivity", [activity, fragment, None],
                      exact=True, always_original=True, original=lambda p: viewer.setParentActivity(*p.args))
+        if message is not None:
+            _, pressed = _run_virtual(kind, _CellDelegate(),
+                                      "ChatMessageCellDelegate.didPressImage",
+                                      [_ChatMessageCell(message), 0.0, 0.0, False], exact=True)
+            if pressed:
+                return True
         param, cancelled = _run_virtual(kind, viewer, "PhotoViewer.openPhoto",
                                        [message, fragment, dialog_id, 0, 0, None], exact=True)
         return cancelled
@@ -1859,7 +2156,7 @@ def _viewer_event(data):
         item = viewer.menuItem._find(int(data["id"]))
         if item is not None and item.shown:
             owner = item.__dict__.get("_menu_owner")
-            if owner in _records and _records[owner].instance and _perm(owner, "hooks"):
+            if owner in _records and _records[owner].instance and _perm(owner, "hooks.menu"):
                 with _plugin_context(owner):
                     viewer.menuItem._clicked(item.item_id)
     return None
@@ -1895,6 +2192,7 @@ def _player_menu(args):
 
 
 _CONTROLLER_GETTERS = {
+    "AccountInstance": "get_account_instance",
     "MediaController": "get_media_controller",
     "SendMessagesHelper": "get_send_messages_helper",
     "NotificationsController": "get_notifications_controller",
@@ -1905,7 +2203,7 @@ def _controller(name, account=0):
     import client_utils
     import _compat
     getter = getattr(client_utils, _CONTROLLER_GETTERS.get(name, ""), None)
-    return getter(account) if callable(getter) else _compat.Stub(name)
+    return getter(account) if callable(getter) else __import__("exd_hook_sites").instance(name)
 
 
 def _media_controller(account=0):
@@ -1984,7 +2282,7 @@ def _open_url_hook(args):
         return False
     _compat._BROWSER_EXTERNAL[0] = False
     try:
-        cls.openUrl(_compat._LaunchActivity.instance, url)
+        cls.openUrl(_compat._LaunchActivity.instance, _compat._UrlText(url))
     finally:
         handled = not _compat._BROWSER_EXTERNAL[0]
         _compat._BROWSER_EXTERNAL[0] = True
@@ -2024,21 +2322,46 @@ def _dialogs_visible(fragment, created, returning):
                              ("updateCounters", [False]), ("updateDialogsHint", [])):
             emit(fragment, "DialogsActivity." + method, args,
                  lambda p, fn=getattr(fragment, method): fn(*p.args))
+        import exd_hook_sites
+        exd_hook_sites.local("dialogs_items", account=account)
     emit(fragment, "DialogsActivity.updateProxyButton", [False, created])
+    emit(fragment, "DialogsActivity.updateFloatingButtonOffset")
     emit(fragment, "DialogsActivity.onTransitionAnimationEnd", [True, returning],
          lambda p: fragment.onTransitionAnimationEnd(*p.args))
     emit(fragment, "DialogsActivity.onBecomeFullyVisible",
          original=lambda p: fragment.onBecomeFullyVisible())
+    emit(tabs, "MainTabsActivity.onTransitionAnimationEnd", [True, returning])
     emit(tabs, "MainTabsActivity.onBecomeFullyVisible",
          original=lambda p: tabs.onBecomeFullyVisible())
 
 
 def _fragment_event(kind, fragment, phase, *args):
+    if phase == "onPause":
+        if fragment.isPaused():
+            return
+        if fragment.fullyVisible:
+            _fragment_event(kind, fragment, "onBecomeFullyHidden")
+    if kind == "dialogs_close":
+        tabs = fragment.__dict__.get("_main_tabs")
+        if tabs is not None:
+            _fragment_event(kind, tabs, phase)
+            if phase == "onFragmentDestroy":
+                fragment.__dict__.pop("_main_tabs", None)
     name = type(fragment).__name__ + "." + phase
     original = getattr(fragment, phase)
     param, _ = _run_virtual(kind, fragment, name, args,
                             original=lambda p: original(*p.args), phase=phase)
+    if phase in ("onFragmentDestroy", "onFragmentCreate"):
+        import exd_hook_sites
+        exd_hook_sites.local("base_" + phase, fragment=fragment, account=getattr(fragment, "currentAccount", 0) or 0)
     return param.getResult()
+
+
+def _fragment_visible(kind, fragment, backward):
+    if fragment.isPaused() or fragment.fullyVisible:
+        return
+    _fragment_event(kind, fragment, "onTransitionAnimationEnd", True, backward)
+    _fragment_event(kind, fragment, "onBecomeFullyVisible")
 
 
 def _screen_event(args):
@@ -2047,9 +2370,21 @@ def _screen_event(args):
     screen = str(args.get("screen") or "")
     dialog_id = int(args.get("dialog_id") or 0)
     nav = tgnet_bridge.navigation
+    view_id = int(args.get("view_id") or 0)
+    if screen in ("chat_visible", "chat_visible_back"):
+        if nav.profile is None and nav.chat is not None and nav.chat.getDialogId() == dialog_id:
+            _fragment_visible("chat_open", nav.chat, screen == "chat_visible_back")
+        return True
+    if screen == "profile_closed":
+        if (nav.profile is None or nav.profile.getDialogId() != dialog_id
+                or nav.profile.__dict__.get("_exd_view_id", 0) != view_id):
+            return True
+        screen = "chat"
+        dialog_id = nav.chat.getDialogId() if nav.chat else 0
     if screen not in ("chat", "profile") or (screen == "profile" and not dialog_id):
         return False
     if screen == "profile" and nav.profile is not None and nav.profile.getDialogId() == dialog_id:
+        nav.profile._exd_view_id = view_id
         return True
     returning = nav.profile is not None
     if returning:
@@ -2060,6 +2395,7 @@ def _screen_event(args):
         if not returning:
             _fragment_event("chat_close" if nav.chat else "dialogs_close", nav.getLastFragment(), "onPause")
         nav.profile = exd_profile.activity(dialog_id)
+        nav.profile._exd_view_id = view_id
         current, kind = nav.profile, "profile_open"
     else:
         previous = nav.chat.getDialogId() if nav.chat else 0
@@ -2081,12 +2417,17 @@ def _screen_event(args):
     _fragment_event(kind, current, "onResume")
     if kind == "dialogs_open":
         _dialogs_visible(current, created, returning or not created)
+    elif kind == "profile_open" or (returning and not created):
+        _fragment_visible(kind, current, returning and not created)
     return True
 
 
 def _virtual_incoming(account, update):
     import exd_java
     import _compat
+    import exd_hook_sites
+    exd_hook_sites.local("messages_stored", account=account, messages=exd_java.ArrayList(
+        [exd_java.message_object(update, account).messageOwner]))
     if not any(r.instance and r.instance.__dict__.get("_exd_virtual_incoming") for r in _records.values()):
         return
     message = exd_java.message_object(update, account)
@@ -2095,6 +2436,24 @@ def _virtual_incoming(account, update):
     _run_virtual("incoming", tgnet_bridge.MessagesController.getInstance(account),
                  "MessagesController.processNewMessages",
                  [values, int(update.get("dialog_id") or 0), False, False], account=account)
+
+
+def _language_event(code):
+    import exd_java
+    if not code:
+        return False
+    exd_java.set_language(code)
+    cls = exd_java.LocaleController
+    controller = cls.getInstance()
+    for method, values in (("applyLanguage", (exd_java._LocaleInfo(exd_java.language()), True, False, 0)),
+                           ("recreateFormatters", ())):
+        if not exd_java.has_shim_hooks(cls, method):
+            continue
+        try:
+            getattr(controller, method)(*values)
+        except Exception:
+            log(f"LocaleController.{method} hook failed: {traceback.format_exc(limit=4)}")
+    return True
 
 
 def _event(args):
@@ -2159,9 +2518,15 @@ def _event(args):
         return True
     if kind == "screen":
         return _screen_event(args)
+    if kind == "language":
+        return _language_event(str(args.get("lang") or ""))
     if kind == "app":
         name = str(args.get("name", ""))
         if name in ("app_resume", "app_pause"):
+            import _compat
+            _compat._ApplicationLoader.mainInterfacePaused = name == "app_pause"
+            import exd_more6
+            exd_more6.lifecycle(name == "app_resume")
             import _compat
             _virtual_screen(name, _compat._LaunchActivity.instance,
                             "LaunchActivity.onResume" if name == "app_resume" else "LaunchActivity.onPause")
@@ -2209,6 +2574,12 @@ def _event(args):
     if kind == "webview_nav":
         import exd_webview
         return exd_webview.navigate(args)
+    if kind == "function_event":
+        import exd_ui
+        return exd_ui.dispatch_function(args)
+    if kind in ("widget_event", "widget_paint"):
+        import exd_ui
+        return exd_ui.dispatch(args)
     if kind == "sheet_closed":
         import android_views
         return android_views.handle_sheet_closed(args.get("id"))
@@ -2335,6 +2706,8 @@ def _install(args):
 
 
 def _delete(args):
+    if args["id"] in _records:
+        __import__("exd_hook_sites").local("plugin_delete", plugin=args["id"])
     record = _records.pop(args["id"], None)
     if not record:
         return False
@@ -2397,6 +2770,7 @@ def _setting_changed(args):
     value = args.get("value")
     if key:
         set_setting(plugin_id, key, value)
+        __import__("exd_hook_sites").local("plugin_setting", plugin=plugin_id, key=key, value=value)
     if type(item).__name__ == "Custom":
         uitem = getattr(item, "item", None)
         if uitem is not None:
@@ -2641,6 +3015,24 @@ def _reload(args):
 
 
 def _shutdown(args):
+    # Finish existing views while their hook owners are still active.
+    bridge = sys.modules.get("tgnet_bridge")
+    nav = getattr(bridge, "navigation", None)
+    if nav is not None:
+        for slot, kind in (("profile", "profile_close"), ("chat", "chat_close"),
+                           ("dialogs", "dialogs_close")):
+            fragment = getattr(nav, slot, None)
+            if fragment is None:
+                continue
+            try:
+                if not fragment.isPaused():
+                    _fragment_event(kind, fragment, "onPause")
+                if fragment.getFragmentView() is not None:
+                    _fragment_event(kind, fragment, "onFragmentDestroy")
+            except Exception:
+                log(f"Closing {slot} failed:\n{traceback.format_exc(limit=4)}")
+            finally:
+                setattr(nav, slot, None)
     for record in list(_records.values()):
         _deactivate(record)
     return True
@@ -2669,6 +3061,9 @@ _METHODS = {
     "send_menu_click": _send_menu_click,
     "file_open_hook": _file_open_hook,
     "client_event": _client_event,
+    "pill_click": lambda args: __import__("exd_hook_sites").pill_click(args),
+    "field_menu_click": lambda args: __import__("exd_hook_sites").field_click(args),
+    "hook_site": lambda args: __import__("exd_hook_sites").run(args),
     "player_menu": _player_menu,
     "filter_tabs_event": _filter_tabs_event,
     "viewer_event": _viewer_event,
@@ -2679,6 +3074,7 @@ _METHODS = {
     "mention_event": _mention_event,
     "menu_list": _menu_list,
     "menu_click": _menu_click,
+    "plugin_load": _plugin_load,
     "install": _install,
     "delete": _delete,
     "set_enabled": _set_enabled,
@@ -2689,6 +3085,8 @@ _METHODS = {
     "request_callback": _request_callback,
     "view_click": _view_click,
     "view_event": _view_event,
+    "toast": lambda args: __import__("exd_more7").toast_event(args),
+    "peer_photo": lambda args: __import__("exd_more7").photo_ready(args),
     "text_changed": _text_changed,
     "view_checked": _view_checked,
     "view_progress": _view_progress,
@@ -2698,6 +3096,10 @@ _METHODS = {
 def _file_picked(args):
     import exd_picker
     return exd_picker.picked(args.get("token"), args.get("paths") or [])
+
+
+def _port_folder():
+    return os.path.join(os.path.dirname(PLUGINS_DIR), "ai_ports")
 
 
 def _port_prepare(args):
@@ -2711,48 +3113,47 @@ def _port_prepare(args):
         capabilities = capability_scan.scan(path)
     except Exception:
         capabilities = {}
-    result = exd_porter.prepare(path, meta, capabilities)
+    result = exd_porter.prepare(path, meta, capabilities, _port_folder(), str(args.get("language") or ""))
     result["name"] = str(meta.get("name") or meta.get("id") or "")
     return result
 
 
 def _port_check(args):
     import exd_porter
-    prepared = args.get("prepared") or {}
-    need = exd_porter.needed(args.get("answer"), prepared)
-    if need:
-        return {
-            "code": "",
-            "report": "",
-            "need": need,
-            "errors": ["NEED: " + ", ".join(need)],
-            "fix": exd_porter.need_prompt(need),
-        }
-    code, report = exd_porter.extract(args.get("answer"))
-    code = exd_porter.autofix(code)
-    errors = exd_porter.check(code, args.get("prepared") or {})
-    if not errors and not exd_porter.has_function(code):
-        return {"code": "", "report": report, "parsed": exd_porter.parse_report(report), "nothing": True,
-                "errors": [], "fix": ""}
-    return {
-        "code": code,
-        "report": report,
-        "parsed": exd_porter.parse_report(report),
-        "errors": errors,
-        "fix": exd_porter.fix_prompt(errors) if errors else "",
-    }
+    return exd_porter.handle(args.get("answer"), args.get("prepared") or {}, bool(args.get("free")))
+
+
+def _port_stage(args):
+    import android_views
+    import exd_port_run
+    import exd_porter
+    colors = {name: android_views.theme_color(name) for name in (
+        "windowBg", "windowFg", "windowSubTextFg", "windowActiveTextFg", "windowBgActive", "windowBgOver")}
+    return exd_porter.stage(args.get("prepared") or {}, _port_folder(), {
+        "runtime": [os.path.dirname(os.path.abspath(exd_port_run.__file__))] + [p for p in sys.path if p],
+        "metrics": json.loads(_extera.ui_metrics() or "{}"), "colors": colors, "timeout": 40,
+        "lang": _client_lang, "version": _client_version})
+
+
+def _port_collect(args):
+    import exd_porter
+    first = bool(args.get("first"))
+    result = exd_porter.collect(str(args.get("folder") or ""), first)
+    result["prompt"] = exd_porter.next_prompt(result["message"], result["errors"], first)
+    return result
 
 
 def _port_save(args):
     import exd_porter
-    out_dir = os.path.join(os.path.dirname(PLUGINS_DIR), "ai_ports")
-    return exd_porter.save(str(args.get("code") or ""), args.get("prepared") or {}, out_dir)
+    return exd_porter.save(args.get("prepared") or {}, _port_folder())
 
 
 _METHODS.update({
     "file_picked": _file_picked,
     "port_prepare": _port_prepare,
     "port_check": _port_check,
+    "port_stage": _port_stage,
+    "port_collect": _port_collect,
     "port_save": _port_save,
 })
 

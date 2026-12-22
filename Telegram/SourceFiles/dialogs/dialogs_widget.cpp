@@ -2288,13 +2288,20 @@ void Widget::updateSuggestions(anim::type animated) {
 			_suggestions->recommendationChosen(),
 			_suggestions->globalChannelChosen()
 		) | rpl::on_next([=](not_null<PeerData*> peer) {
+			if (base::IsCtrlPressed()) {
+				const auto history = peer->owner().history(peer);
+				crl::on_main(this, [=] {
+					chosenRow({ .key = history, .newWindow = true });
+				});
+				return;
+			}
 			if (_searchSuggestionsLocked
 				&& (!_suggestions || !_suggestions->persist())) {
 				processSearchFocusChange();
 			}
 			chosenRow({
 				.key = peer->owner().history(peer),
-				.newWindow = base::IsCtrlPressed(),
+				.newWindow = false,
 			});
 			if (!_searchSuggestionsLocked && _searchHasFocus) {
 				setFocus();
@@ -3011,6 +3018,7 @@ void Widget::updateStoriesVisibility(anim::type animated) {
 		|| (widthAnimation && _openedFolder)
 		|| _childList
 		|| _stories->empty()
+		|| !Exd::Plugins::SiteValue(u"stories_bar"_q, true).toBool(true)
 		|| (pulledDown && hiddenAnimated);
 	const auto hidden = hiddenInstant || hiddenAnimated;
 	const auto changed = (_stories->toggledHidden() != hidden);
@@ -3167,6 +3175,11 @@ void Widget::escape() {
 }
 
 void Widget::escape(CancelSearchOptions options) {
+	if (Exd::Plugins::SiteCancelled(u"dialogs_back"_q, {
+		{ u"forum"_q, controller()->shownForum().current() != nullptr },
+	})) {
+		return;
+	}
 	if (!cancelSearch(options)) {
 		if (const auto forum = controller()->shownForum().current()) {
 			const auto id = controller()->windowId();
@@ -3489,6 +3502,11 @@ void Widget::showMainMenu() {
 }
 
 void Widget::searchMessages(SearchState state) {
+	if (Exd::Plugins::SiteCancelled(u"dialogs_message_search"_q, {
+		{ u"query"_q, state.query },
+	})) {
+		return;
+	}
 	if (const auto peer = state.inChat.peer()) {
 		if (_openedForum && peer->forum() != _openedForum) {
 			controller()->closeForum();

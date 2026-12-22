@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "iv/iv_instance.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_news_feed.h"
 #include "apiwrap.h"
@@ -715,6 +716,11 @@ void Instance::showOpenedPage(
 		QString hash,
 		bool requestFullOnOpen,
 		ShownCallback shown) {
+	if (Exd::Plugins::SiteCancelled(u"article_open"_q, {
+		{ u"url"_q, data->id() },
+	})) {
+		return;
+	}
 	if (Platform::IsMac()) {
 		// Otherwise IV is not visible under the media viewer.
 		Core::App().hideMediaView();

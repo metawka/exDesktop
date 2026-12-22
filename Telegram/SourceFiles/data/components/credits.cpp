@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/components/credits.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_credits.h"
 #include "apiwrap.h"
@@ -99,7 +100,16 @@ CreditsAmount Credits::balanceCurrency(PeerId peerId) const {
 }
 
 rpl::producer<CreditsAmount> Credits::balanceValue() const {
-	return _nonLockedBalance.value();
+	return _nonLockedBalance.value(
+	) | rpl::map([](CreditsAmount amount) {
+		if (!Exd::Plugins::HasUiHook(u"stars_balance"_q)) {
+			return amount;
+		}
+		const auto whole = Exd::Plugins::SiteValue(
+			u"stars_balance"_q,
+			double(amount.whole())).toDouble();
+		return CreditsAmount(int64(whole), amount.nano());
+	});
 }
 
 void Credits::tonLoad(bool force) {

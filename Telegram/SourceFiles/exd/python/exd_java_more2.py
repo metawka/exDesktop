@@ -91,12 +91,35 @@ _THEME_KEYS = {
 }
 
 
+class ThemeInfo(JavaObject):
+    _java_name = "org.telegram.ui.ActionBar.Theme$ThemeInfo"
+
+    def isDark(self):
+        return Theme.isCurrentThemeDark()
+
+    def isLight(self):
+        return not self.isDark()
+
+    @property
+    def name(self):
+        return "Night" if self.isDark() else "Day"
+
+    def getName(self):
+        return self.name
+
+    def getKey(self):
+        return self.name
+
+
 def _theme_meta_getattr(cls, item):
+    if item == "class_":
+        import exd_java
+        return exd_java.JavaClassInfo("org.telegram.ui.ActionBar.Theme", cls)
     if item.startswith("key_"):
         return _THEME_KEYS.get(item, "windowFg")
     if item.startswith("__"):
         raise AttributeError(item)
-    return _compat.Stub("Theme." + item)
+    raise _compat.absent("org.telegram.ui.ActionBar.Theme", item)
 
 
 def _theme_getattr(self, item):
@@ -177,11 +200,11 @@ class _ThemeExtras:
 
     @staticmethod
     def getActiveTheme(*args):
-        return _compat.Stub("Theme.ThemeInfo")
+        return ThemeInfo()
 
     @staticmethod
     def getCurrentTheme(*args):
-        return _compat.Stub("Theme.ThemeInfo")
+        return ThemeInfo()
 
     @staticmethod
     def createEditTextDrawable(context=None, alert=False, *args):
@@ -385,10 +408,6 @@ class _AndroidUtilitiesExtras:
         return re.sub(r"\*\*(.+?)\*\*", r"\1", str(text or ""))
 
     @staticmethod
-    def shakeView(view, *args):
-        return None
-
-    @staticmethod
     def makeAccessibilityAnnouncement(text):
         return None
 
@@ -433,12 +452,16 @@ class _AndroidUtilitiesExtras:
         return False
 
     @staticmethod
-    def readRes(*args):
-        return None
+    def readRes(resource, *args):
+        raise _compat.UnsupportedOperationException("raw resource %s of the Android application" % (resource,))
 
     @staticmethod
-    def openSharing(*args):
-        return None
+    def openSharing(fragment, url=None, *args):
+        import _extera
+        from urllib.parse import quote
+        if url:
+            _extera.open_url("tg://msg_url?url=" + quote(str(url), safe=""))
+        return bool(url)
 
     @staticmethod
     def formatFileSize(size, *args):
@@ -1161,7 +1184,8 @@ class MessagesStorage(_Singleton):
         return client_utils.get_queue_by_name("storageQueue:%d" % self.currentAccount)
 
     def getDatabase(self):
-        return _compat.Stub("SQLiteDatabase")
+        import exd_database
+        return exd_database.shared(self.currentAccount)
 
     def getDialogFolderId(self, dialog_id, *args):
         return tgnet_bridge.MessagesController.getInstance(self.currentAccount).getDialogFolderId(dialog_id)
@@ -2000,6 +2024,7 @@ class _HttpConnection(JavaObject):
     def __init__(self, url):
         self._url = url
         self._method = "GET"
+        self._redirects = True
         self._headers = {}
         self._body = None
         self._response = None
@@ -2020,8 +2045,9 @@ class _HttpConnection(JavaObject):
     def setReadTimeout(self, value):
         self._timeout = max(1, int(value) / 1000.0)
 
-    def setDoOutput(self, *args):
-        return None
+    def setDoOutput(self, value=True):
+        if value and self._method == "GET":
+            self._method = "POST"
 
     def setDoInput(self, *args):
         return None
@@ -2029,8 +2055,8 @@ class _HttpConnection(JavaObject):
     def setUseCaches(self, *args):
         return None
 
-    def setInstanceFollowRedirects(self, *args):
-        return None
+    def setInstanceFollowRedirects(self, value):
+        self._redirects = bool(value)
 
     def getOutputStream(self):
         connection = self
@@ -2055,7 +2081,13 @@ class _HttpConnection(JavaObject):
             import urllib.request
             request = urllib.request.Request(self._url, data=self._body, headers=self._headers, method=self._method)
             try:
-                self._response = urllib.request.urlopen(request, timeout=self._timeout)
+                if self._redirects:
+                    self._response = urllib.request.urlopen(request, timeout=self._timeout)
+                else:
+                    class Stay(urllib.request.HTTPRedirectHandler):
+                        def redirect_request(self, *args):
+                            return None
+                    self._response = urllib.request.build_opener(Stay).open(request, timeout=self._timeout)
             except urllib.error.HTTPError as error:
                 self._response = error
         return self._response
@@ -2425,9 +2457,8 @@ class _NotificationBuilder(JavaObject):
         return self
 
     def __getattr__(self, item):
-        if item.startswith(("set", "add")):
-            return lambda *args, **kwargs: self
-        return JavaObject.__getattr__(self, item)
+        import _compat
+        return _compat.bean(self, "android.app.Notification$Builder", item)
 
     def build(self):
         result = Notification()
@@ -2867,6 +2898,19 @@ class PluginSettingsActivity(JavaObject):
     def __init__(self, plugin=None, *args):
         self.plugin = plugin
 
+    def getParentActivity(self):
+        import _compat
+        return _compat._LaunchActivity.instance
+
+    def getContext(self):
+        return self.getParentActivity()
+
+    def getResources(self):
+        return self.getContext().getResources()
+
+    def getCurrentAccount(self):
+        return tgnet_bridge.current_account()
+
     def _exd_present(self):
         plugin_id = getattr(self.plugin, "id", None) or getattr(self.plugin, "getId", lambda: None)()
         if isinstance(plugin_id, str) and plugin_id:
@@ -3025,18 +3069,18 @@ class UItem(JavaObject):
         return self
 
     def __getattr__(self, item):
-        if item.startswith("set") and len(item) > 3:
+        import exd_index
+        name = UItem._java_name
+        if item.startswith("set") and len(item) > 3 and exd_index.methods(name, item):
             key = item[3].lower() + item[4:]
 
-            def setter(*args, **kwargs):
+            def setter(*args):
                 self.__dict__[key] = args[0] if len(args) == 1 else args
                 return self
             return setter
-        if item.startswith(("get", "is")) and len(item) > 2:
-            key = item[3:] if item.startswith("get") else item[2:]
-            key = key[:1].lower() + key[1:]
-            if key in self.__dict__:
-                return lambda *args: self.__dict__[key]
+        found = exd_index.field(name, item)
+        if found is not None:
+            return {"boolean": False, "int": 0, "long": 0, "float": 0.0}.get(found[1][0])
         return JavaObject.__getattr__(self, item)
 
 
@@ -3113,9 +3157,8 @@ class ItemOptions(JavaObject):
         return self
 
     def __getattr__(self, item):
-        if item.startswith(("set", "add", "translate", "force", "needs", "allow")):
-            return lambda *args, **kwargs: self
-        return JavaObject.__getattr__(self, item)
+        import _compat
+        return _compat.bean(self, "org.telegram.ui.Components.ItemOptions", item)
 
 
 class PhotoViewer(JavaObject):

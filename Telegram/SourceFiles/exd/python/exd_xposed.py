@@ -130,7 +130,7 @@ def _resolve_class(path):
         return None
     try:
         import _compat
-        if isinstance(found, _compat.Missing):
+        if isinstance(found, _compat.AndroidClass):
             return None
     except Exception:
         pass

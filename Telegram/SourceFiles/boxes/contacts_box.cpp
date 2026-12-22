@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/contacts_box.h"
+#include "exd/exd_plugins.h"
 
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -354,6 +355,7 @@ void ContactsListController::removeRows(
 object_ptr<Ui::BoxContent> PrepareContactsBox(
 		not_null<Window::SessionController*> window) {
 	using Mode = ContactsBoxController::SortMode;
+	Exd::Plugins::NotifySite(u"screen_contacts"_q);
 	auto controller = std::make_unique<ContactsListController>(window);
 	controller->setStyleOverrides(&st::contactsWithStories);
 	controller->setStoriesShown(true);

@@ -371,6 +371,12 @@ DateText ResolveDateText(
 		|| cache.todaySerial != LastTodaySerial) {
 		const auto qdt = base::unixtime::parse(date);
 		cache.text = Ui::FormatDialogsDate(qdt);
+		if (Exd::Plugins::HasUiHook(u"dialog_date"_q)) {
+			cache.text = Exd::Plugins::SiteValue(
+				u"dialog_date"_q,
+				cache.text,
+				{ { u"date"_q, double(date) } }).toString();
+		}
 		cache.width = st::dialogsDateFont->width(cache.text);
 		cache.messageTimeId = date;
 		cache.todaySerial = LastTodaySerial;

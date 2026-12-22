@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "ui/controls/send_button.h"
 #include "api/api_common.h"
 #include "base/object_ptr.h"
 #include "base/required.h"
@@ -68,6 +69,10 @@ class Widget;
 class Result;
 struct ResultSelected;
 } // namespace InlineBots
+
+namespace Exd {
+class CharsCounter;
+} // namespace Exd
 
 namespace Ui {
 class FlatLabel;
@@ -445,7 +450,7 @@ private:
 	[[nodiscard]] QRect exdPillRect(QRect full) const;
 
 	[[nodiscard]] auto baseSendButtonType() const;
-	[[nodiscard]] auto computeSendButtonType() const;
+	[[nodiscard]] Ui::SendButton::Type computeSendButtonType() const;
 	[[nodiscard]] bool sendButtonSends() const;
 	[[nodiscard]] bool submitSends() const;
 	[[nodiscard]] SendMenu::Details sendMenuDetails() const;
@@ -643,8 +648,8 @@ private:
 	std::unique_ptr<Ui::SilentToggle> _silent;
 	std::unique_ptr<Controls::TTLButton> _ttlInfo;
 	base::unique_qptr<Controls::CharactersLimitLabel> _charsLimitation;
-	base::unique_qptr<Ui::FlatLabel> _exdCharsCounter;
-	int _exdCharsCountShown = -1;
+	base::unique_qptr<Exd::CharsCounter> _exdCharsCounter;
+	void exdPlaceCounter();
 	FieldCharsCountManager _fieldCharsCountManager;
 	base::unique_qptr<Ui::IconButton> _scheduled;
 	base::unique_qptr<Ui::IconButton> _giftToUser;

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/connection_box.h"
+#include "exd/exd_grouped_row.h"
 
 #include "exd/exd_ws_proxy.h"
 #include "exd/exd_plugins.h"
@@ -965,7 +966,11 @@ int ProxyRow::resizeGetHeight(int newWidth) {
 void ProxyRow::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
-	if (!_view.deleted) {
+	if (!Exd::Md3::PaintRow(p, this, !_view.deleted && isOver(), [&] {
+		if (!_view.deleted) {
+			paintRipple(p, 0, 0);
+		}
+	}) && !_view.deleted) {
 		paintRipple(p, 0, 0);
 	}
 
@@ -1362,53 +1367,77 @@ void ProxiesBox::setupContent() {
 		}
 	}, inner->lifetime());
 
-	if (Exd::WsProxy::Available()) {
-		const auto wsProxy = inner->add(
-			object_ptr<Ui::Checkbox>(
+	const auto grouped = style::Md3Grouped();
+	const auto inset = grouped ? style::ConvertScale(10) : 0;
+	const auto pad = [=](style::margins margins) {
+		return margins - style::margins(inset, 0, inset, 0);
+	};
+	const auto card = [&]() -> not_null<Ui::VerticalLayout*> {
+		return grouped
+			? Exd::Md3::AddGroupedCard(
 				inner,
+				style::margins(inset, 0, inset, 0))
+			: not_null<Ui::VerticalLayout*>(inner);
+	};
+	const auto edge = [&](not_null<Ui::VerticalLayout*> to) {
+		if (grouped) {
+			to->add(object_ptr<Ui::FixedHeightWidget>(
+				to,
+				style::ConvertScale(6)));
+		}
+	};
+	const auto checks = card();
+	edge(checks);
+	if (Exd::WsProxy::Available()) {
+		const auto wsProxy = checks->add(
+			object_ptr<Ui::Checkbox>(
+				checks,
 				tr::lng_exd_ws_proxy(tr::now),
 				Exd::WsProxy::Enabled()),
-			st::proxyTryIPv6Padding);
+			pad(st::proxyTryIPv6Padding));
 		wsProxy->checkedChanges(
 		) | rpl::on_next([](bool checked) {
 			Exd::WsProxy::SetEnabled(checked);
 		}, wsProxy->lifetime());
 	}
-	_tryIPv6 = inner->add(
+	_tryIPv6 = checks->add(
 		object_ptr<Ui::Checkbox>(
-			inner,
+			checks,
 			tr::lng_connection_try_ipv6(tr::now),
 			_settings.tryIPv6()),
-		st::proxyTryIPv6Padding);
+		pad(st::proxyTryIPv6Padding));
+	edge(checks);
+	const auto modes = card();
+	edge(modes);
 	_proxySettings
 		= std::make_shared<Ui::RadioenumGroup<ProxyData::Settings>>(
 			_settings.settings());
-	inner->add(
+	modes->add(
 		object_ptr<Ui::Radioenum<ProxyData::Settings>>(
-			inner,
+			modes,
 			_proxySettings,
 			ProxyData::Settings::Disabled,
 			tr::lng_proxy_disable(tr::now)),
-		st::proxyUsePadding);
-	inner->add(
+		pad(st::proxyUsePadding));
+	modes->add(
 		object_ptr<Ui::Radioenum<ProxyData::Settings>>(
-			inner,
+			modes,
 			_proxySettings,
 			ProxyData::Settings::System,
 			tr::lng_proxy_use_system_settings(tr::now)),
-		st::proxyUsePadding);
-	inner->add(
+		pad(st::proxyUsePadding));
+	modes->add(
 		object_ptr<Ui::Radioenum<ProxyData::Settings>>(
-			inner,
+			modes,
 			_proxySettings,
 			ProxyData::Settings::Enabled,
 			tr::lng_proxy_use_custom(tr::now)),
-		st::proxyUsePadding);
-	_proxyRotation = inner->add(
+		pad(st::proxyUsePadding));
+	_proxyRotation = modes->add(
 		object_ptr<Ui::SlideWrap<Ui::Checkbox>>(
-			inner,
+			modes,
 			object_ptr<Ui::Checkbox>(
-				inner,
+				modes,
 				tr::lng_proxy_auto_switch(tr::now),
 				_settings.proxyRotationEnabled()),
 			style::margins(
@@ -1417,14 +1446,14 @@ void ProxiesBox::setupContent() {
 				0,
 				st::proxyUsePadding.bottom())),
 		style::margins(
-			st::proxyTryIPv6Padding.left(),
+			st::proxyTryIPv6Padding.left() - inset,
 			0,
-			st::proxyTryIPv6Padding.right(),
+			st::proxyTryIPv6Padding.right() - inset,
 			st::proxyTryIPv6Padding.top()));
-	_proxyRotationOptions = inner->add(
+	_proxyRotationOptions = modes->add(
 		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
-			inner,
-			object_ptr<Ui::VerticalLayout>(inner)));
+			modes,
+			object_ptr<Ui::VerticalLayout>(modes)));
 	_proxyRotationTimeout = _proxyRotationOptions->entity()->add(
 		object_ptr<Ui::SettingsSlider>(
 			_proxyRotationOptions->entity(),
@@ -1445,6 +1474,7 @@ void ProxiesBox::setupContent() {
 			tr::lng_proxy_auto_switch_about(tr::now),
 			st::boxDividerLabel),
 		st::proxyAboutPadding);
+	edge(modes);
 
 	_about = inner->add(
 		object_ptr<Ui::DividerLabel>(

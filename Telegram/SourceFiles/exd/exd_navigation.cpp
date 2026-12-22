@@ -39,7 +39,6 @@ struct Item {
 		{ u"contacts"_q, tr::lng_menu_contacts, &st::menuIconUserShow },
 		{ u"calls"_q, tr::lng_menu_calls, &st::menuIconPhone },
 		{ u"saved"_q, tr::lng_saved_messages, &st::menuIconSavedMessages },
-		{ u"feed"_q, tr::lng_exd_feed, &st::exdMenuIconFeed },
 		{ u"plugins"_q, tr::lng_exd_plugins, &st::exdIconPlugins },
 		{ u"wallet"_q, tr::lng_wallet_menu, &st::walletMenuIcon },
 		{ u"news"_q, tr::lng_menu_news, &st::menuIconNews },

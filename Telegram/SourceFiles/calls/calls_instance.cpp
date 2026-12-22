@@ -306,6 +306,12 @@ void Instance::startOrJoinGroupCall(
 		std::shared_ptr<Ui::Show> show,
 		not_null<PeerData*> peer,
 		StartGroupCallArgs args) {
+	if (Exd::Plugins::SiteCancelled(u"group_call"_q, {
+		{ u"dialog_id"_q, double(Exd::Plugins::DialogId(peer)) },
+		{ u"create"_q, !peer->groupCall() },
+	})) {
+		return;
+	}
 	const auto start = [=](StartGroupCallArgs args) {
 		using JoinConfirm = Calls::StartGroupCallArgs::JoinConfirm;
 		const auto existing = peer->groupCall();

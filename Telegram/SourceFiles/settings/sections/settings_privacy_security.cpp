@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_privacy_security.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_authorizations.h"
 #include "api/api_blocked_peers.h"
@@ -774,7 +775,10 @@ void BuildSecuritySection(
 
 	auto sessionsCount = session->api().authorizations().totalValue(
 	) | rpl::map([](int count) {
-		return count ? QString::number(count) : QString();
+		const auto text = count ? QString::number(count) : QString();
+		return Exd::Plugins::SiteValue(
+			u"devices_count"_q,
+			text).toString();
 	});
 
 	builder.addButton({

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/settings_builder.h"
+#include "exd/exd_plugins_ui.h"
 #include "base/event_filter.h"
 #include "core/deep_links/deep_links_settings.h"
 #include "ui/widgets/popup_menu.h"
@@ -388,6 +389,8 @@ void AddCopyLinkMenu(
 		}
 		if (link.isEmpty()) {
 			return base::EventFilterResult::Continue;
+		} else if (Exd::Plugins::SettingsRowMenuCancelled(id, link)) {
+			return base::EventFilterResult::Cancel;
 		}
 		*menu = base::make_unique_q<Ui::PopupMenu>(
 			widget,

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_chat_filters.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
@@ -812,14 +813,25 @@ void ProcessFilterInvite(
 			bool importing = false;
 		};
 		const auto state = box->lifetime().make_state<State>();
+		box->lifetime().add([] {
+			Exd::Plugins::NotifySite(u"folder_close"_q);
+		});
 
 		raw->selectedValue(
 		) | rpl::on_next([=](
 				base::flat_set<not_null<PeerData*>> &&peers) {
+			Exd::Plugins::NotifySite(u"folder_invite"_q, {
+				{ u"title"_q, title.text.text },
+				{ u"count"_q, int(peers.size()) },
+			});
 			button->setClickedCallback([=] {
 				if (peers.empty()) {
 					box->closeBox();
-				} else if (!state->importing) {
+				} else if (!state->importing
+					&& !Exd::Plugins::SiteCancelled(u"folder_join"_q, {
+						{ u"title"_q, title.text.text },
+						{ u"count"_q, int(peers.size()) },
+					})) {
 					state->importing = true;
 					const auto added = int(peers.size());
 					ImportInvite(slug, filterId, peers, crl::guard(box, [=] {

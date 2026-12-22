@@ -587,7 +587,7 @@ void BoxController::prepare() {
 	}, lifetime());
 
 	delegate()->peerListSetTitle(tr::lng_call_box_title());
-	setDescriptionText(tr::lng_contacts_loading(tr::now));
+	setLoadingDescription();
 	delegate()->peerListRefreshRows();
 
 	loadMoreRows();

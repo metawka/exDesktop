@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/channel_statistics/boosts/giveaway/giveaway_type_row.h"
+#include "exd/exd_grouped_row.h"
 
 #include "lang/lang_keys.h"
 #include "ui/effects/credits_graphics.h"
@@ -104,10 +105,13 @@ void GiveawayTypeRow::paintEvent(QPaintEvent *e) {
 		|| isPrepaid
 		|| (!_customUserpic.isNull());
 
-	if (paintOver) {
-		p.fillRect(e->rect(), _st.button.textBgOver);
+	const auto ripple = [&] { Ui::RippleButton::paintRipple(p, 0, 0); };
+	if (!Exd::Md3::PaintRow(p, this, paintOver, ripple)) {
+		if (paintOver) {
+			p.fillRect(e->rect(), _st.button.textBgOver);
+		}
+		ripple();
 	}
-	Ui::RippleButton::paintRipple(p, 0, 0);
 	if (hasUserpic) {
 		_userpic.paintCircle(
 			p,

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_location.h"
+#include "exd/exd_loading_glare.h"
 
 #include "base/unixtime.h"
 #include "data/data_cloud_file.h"
@@ -500,6 +501,9 @@ void Location::draw(QPainter &p, const PaintContext &context) const {
 				.outbg = context.outbg,
 				.rounding = rounding,
 			});
+	}
+	if (!mediaEditor && !paintPrevious && _data->loading()) {
+		Exd::PaintLoadingMedia(p, rthumb, rounding, context.paused);
 	}
 	if (_liveLocation) {
 		ensureUserpicCreated();

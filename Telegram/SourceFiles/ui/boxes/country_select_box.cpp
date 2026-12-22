@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/boxes/country_select_box.h"
+#include "exd/exd_grouped_row.h"
 
 #include "base/event_filter.h"
 #include "base/invoke_queued.h"
@@ -16,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/multi_select.h"
 #include "ui/widgets/scroll_area.h"
 #include "ui/painter.h"
+#include "ui/emoji_config.h"
 #include "ui/screen_reader_mode.h"
 #include "ui/ui_utility.h"
 
@@ -144,6 +146,43 @@ namespace {
 }
 
 } // namespace
+
+CountryList CreateCountryList(QWidget *parent, const QString &iso) {
+	auto inner = object_ptr<CountrySelectBox::Inner>(
+		parent,
+		iso,
+		CountrySelectBox::Type::Phones);
+	const auto raw = inner.data();
+	return {
+		.widget = std::move(inner),
+		.filter = [=](QString query) { raw->updateFilter(query); },
+		.submit = [=] { raw->chooseCountry(); },
+		.navigate = [=](QKeyEvent *e, int height) {
+			return ForwardListNavigation(e, raw, height);
+		},
+		.chosen = raw->countryChosen(),
+		.scroll = raw->mustScrollTo(),
+	};
+}
+
+void PaintCountryFlag(QPainter &p, const QString &iso, QRect rect) {
+	if (iso.isEmpty()) {
+		return;
+	}
+	const auto text = Countries::Instance().flagEmojiByISO2(iso);
+	const auto emoji = Emoji::Find(text);
+	if (!emoji) {
+		return;
+	}
+	const auto size = Emoji::GetSizeLarge();
+	const auto natural = size / float64(style::DevicePixelRatio());
+	p.save();
+	auto hq = PainterHighQualityEnabler(p);
+	p.translate(rect.topLeft());
+	p.scale(rect.width() / natural, rect.height() / natural);
+	Emoji::Draw(p, emoji, size, 0, 0);
+	p.restore();
+}
 
 CountrySelectBox::CountrySelectBox(QWidget*)
 : CountrySelectBox(nullptr, QString(), Type::Phones) {
@@ -377,7 +416,19 @@ void CountrySelectBox::Inner::paintEvent(QPaintEvent *e) {
 		const auto y = rowTop(i);
 		const auto row = QRect(0, y, width(), _rowHeight);
 
-		p.fillRect(row, selected ? st::countryRowBgOver : st::countryRowBg);
+		if (style::Md3Grouped()) {
+			Exd::Md3::PaintListRow(
+				p,
+				row,
+				!i,
+				i + 1 == int(list.size()),
+				selected,
+				st::countryRowBg->c);
+		} else {
+			p.fillRect(
+				row,
+				selected ? st::countryRowBgOver : st::countryRowBg);
+		}
 		if (i < int(_ripples.size()) && _ripples[i]) {
 			_ripples[i]->paint(p, 0, y, width());
 			if (_ripples[i]->empty()) {
@@ -388,21 +439,26 @@ void CountrySelectBox::Inner::paintEvent(QPaintEvent *e) {
 		const auto code = u"+"_q + list[i].code;
 		const auto codeWidth = codeFont->width(code);
 
-		auto name = list[i].country;
-		auto nameWidth = nameFont->width(name);
-		const auto availableWidth = width()
-			- padding.left()
-			- padding.right()
-			- codeWidth
-			- st::boxScroll.width;
-		if (nameWidth > availableWidth) {
-			name = nameFont->elided(name, availableWidth);
-			nameWidth = nameFont->width(name);
-		}
+		const auto flag = style::ConvertScale(28);
+		const auto left = padding.left() + flag + style::ConvertScale(14);
+		const auto right = width() - padding.left() - codeWidth;
+		const auto name = nameFont->elided(
+			list[i].country,
+			std::max(right - left - padding.right(), 1));
+		PaintCountryFlag(p, list[i].iso2, QRect(
+			padding.left(),
+			y + (_rowHeight - flag) / 2,
+			flag,
+			flag));
 
 		p.setFont(nameFont);
 		p.setPen(st::countryRowNameFg);
-		Ui::DrawTextLeft(p, padding.left(), y + padding.top(), width(), name);
+		Ui::DrawTextLeft(
+			p,
+			left,
+			y + (_rowHeight - nameFont->height) / 2,
+			width(),
+			name);
 
 		if (_type == Type::Phones) {
 			p.setFont(codeFont);
@@ -411,8 +467,8 @@ void CountrySelectBox::Inner::paintEvent(QPaintEvent *e) {
 				: st::countryRowCodeFg);
 			Ui::DrawTextLeft(
 				p,
-				padding.left() + nameWidth + padding.right(),
-				y + padding.top(),
+				right,
+				y + (_rowHeight - codeFont->height) / 2,
 				width(),
 				code);
 		}
@@ -517,7 +573,15 @@ void CountrySelectBox::Inner::updateFilter(QString filter) {
 	};
 	if (!_filter.isEmpty()) {
 		_filtered.clear();
-		for (const auto index : _byLetter[_filter[0].toLower()]) {
+		auto digits = _filter;
+		digits.remove('+').remove(' ');
+		if (!digits.isEmpty() && digits[0].isDigit()) {
+			for (const auto &entry : _list) {
+				if (entry.code.startsWith(digits)) {
+					_filtered.push_back(entry);
+				}
+			}
+		} else for (const auto index : _byLetter[_filter[0].toLower()]) {
 			if (hasAllWords(_namesList[index])) {
 				_filtered.push_back(_list[index]);
 			}

@@ -86,7 +86,7 @@ private:
 CodeDigit::CodeDigit(not_null<Ui::RpWidget*> widget)
 : Ui::AbstractButton(widget)
 , _shaker(this) {
-	setBorderColor(st::windowBgRipple);
+	setBorderColor(st::transparent);
 }
 
 void CodeDigit::setDigit(int digit) {
@@ -127,10 +127,13 @@ void CodeDigit::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
 	auto clipPath = QPainterPath();
-	clipPath.addRoundedRect(rect(), st::boxRadius, st::boxRadius);
+	const auto radius = style::ConvertScale(16);
+	clipPath.addRoundedRect(rect(), radius, radius);
 	p.setClipPath(clipPath);
 
-	p.fillRect(rect(), st::windowBgOver);
+	p.fillRect(
+		rect(),
+		anim::color(st::windowBg, st::windowFg, 0.055));
 	{
 		auto hq = PainterHighQualityEnabler(p);
 		p.strokePath(clipPath, _borderPen);
@@ -190,7 +193,10 @@ void CodeInput::setDigitsCountMax(int digitsCount) {
 	_currentIndex = 0;
 
 	constexpr auto kWidthRatio = 0.8;
-	const auto digitWidth = st::introCodeDigitHeight * kWidthRatio;
+	const auto digitWidth = (digitsCount <= 6)
+		? ((st::introNextButton.width
+			- st::introCodeDigitSkip * (digitsCount - 1)) / digitsCount)
+		: int(st::introCodeDigitHeight * kWidthRatio);
 	const auto padding = Margins(st::introCodeDigitSkip);
 	resize(
 		padding.left()
@@ -342,7 +348,7 @@ void CodeInput::unfocusAll(int except) {
 		const auto focused = (i == except);
 		_digits[i]->setBorderColor(focused
 			? st::windowActiveTextFg
-			: st::windowBgRipple);
+			: st::transparent);
 	}
 }
 

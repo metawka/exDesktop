@@ -64,6 +64,8 @@ private:
 		bool toBeginning = false,
 		const Ui::FilterTitleIcon *titleIcon = nullptr);
 	void setupMainMenuIcon();
+	[[nodiscard]] not_null<Ui::VerticalLayout*> bottomLayout();
+	void updateGeometry();
 	void showMenu(QPoint position, FilterId id);
 	void scrollToButton(not_null<Ui::RpWidget*> widget);
 	void applyFilterAt(int start, int delta);
@@ -80,6 +82,9 @@ private:
 	Ui::SideBarButton _menu;
 	Ui::ScrollArea _scroll;
 	not_null<Ui::VerticalLayout*> _container;
+	object_ptr<Ui::VerticalLayout> _footer;
+	bool _blocks = false;
+	QColor _menuDot;
 	Ui::VerticalLayout *_list = nullptr;
 	std::unique_ptr<Ui::VerticalLayoutReorder> _reorder;
 	base::unique_qptr<Ui::SideBarButton> _setup;

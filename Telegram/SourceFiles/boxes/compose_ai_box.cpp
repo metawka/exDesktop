@@ -60,6 +60,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/menu/menu_action.h"
 #include "ui/widgets/buttons.h"
+#include "exd/exd_grouped_row.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/checkbox.h"
 #include "ui/widgets/labels.h"
@@ -321,6 +322,10 @@ struct ComposeAiStylePanel {
 		auto p = QPainter(bg);
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
+		if (style::Md3Grouped()) {
+			Exd::Md3::PaintCard(p, bg->rect());
+			return;
+		}
 		p.setBrush(st::aiComposeStyleTabsBg);
 		const auto radius = st::aiComposeStyleTabsRadius;
 		p.drawRoundedRect(bg->rect(), radius, radius);
@@ -759,6 +764,10 @@ void ComposeAiModeTabs::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
+	if (style::Md3Grouped()) {
+		Exd::Md3::PaintCard(p, rect());
+		return;
+	}
 	p.setBrush(st::aiComposeTabsBg);
 	const auto radius = st::aiComposeTabsRadius;
 	p.drawRoundedRect(
@@ -1123,6 +1132,10 @@ void ComposeAiPreviewCard::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
+	if (style::Md3Grouped()) {
+		Exd::Md3::PaintCard(p, rect(), _dividerVisible ? _dividerTop : 0);
+		return;
+	}
 	p.setBrush(st::aiComposeCardBg);
 	p.drawRoundedRect(
 		rect(),

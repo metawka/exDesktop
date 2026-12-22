@@ -357,7 +357,7 @@ void Widget::stopAndClose() {
 }
 
 void Widget::setShadowGeometryToLeft(int x, int y, int w, int h) {
-	_shadow->setGeometryToLeft(x, y, w, style::Md3Grouped() ? 0 : h);
+	_shadow->setGeometryToLeft(x, y, w, style::Md3Enabled() ? 0 : h);
 }
 
 void Widget::showShadowAndDropdowns() {
@@ -491,16 +491,60 @@ void Widget::updateControlsWrapVisibility() {
 		isHidden() ? anim::type::instant : anim::type::normal);
 }
 
+std::vector<QRect> Widget::exdBubbles() const {
+	auto result = std::vector<QRect>();
+	if (!style::Md3Grouped()) {
+		return result;
+	}
+	const auto plaque = QRect(0, 0, width(), st::mediaPlayerHeight)
+		.marginsRemoved(st::exdMediaPlayerPlaqueMargins);
+	const auto gap = style::ConvertScale(6);
+	const auto add = [&](int from, int to) {
+		if (to > from) {
+			result.push_back(style::rtlrect(
+				from,
+				plaque.y(),
+				to - from,
+				plaque.height(),
+				width()));
+		}
+	};
+	const auto start = getNameLeft() - style::ConvertScale(14);
+	const auto edge = plaque.x() + plaque.width();
+	const auto end = width() - getNameRight() - getTimeRight()
+		- _timeLabel->width() - style::ConvertScale(4);
+	add(plaque.x(), start - gap);
+	add(start, _narrow ? edge : end - gap);
+	if (!_narrow) {
+		add(end, edge);
+	}
+	return result;
+}
+
+void Widget::exdSetOverlay(bool overlay, bool plain, Fn<bool()> glass) {
+	_exdGlass = std::move(glass);
+	if (_exdOverlay != overlay || _exdPlain != plain) {
+		_exdOverlay = overlay;
+		_exdPlain = plain;
+		update();
+	}
+}
+
 void Widget::paintEvent(QPaintEvent *e) {
-	if (style::Md3Grouped()) {
-		const auto content = _controller->content();
-		Window::SectionWidget::PaintBackground(
-			_controller->currentChatTheme(),
-			this,
-			content->height(),
-			-mapTo(content, QPoint()).y(),
-			e->rect(),
-			_controller->isGifPausedAtLeastFor(Window::GifPauseReason::Any));
+	if (style::Md3Grouped() && !_exdOverlay) {
+		if (_exdPlain) {
+			QPainter(this).fillRect(e->rect(), st::windowBg);
+		} else {
+			const auto content = _controller->content();
+			Window::SectionWidget::PaintBackground(
+				_controller->currentChatTheme(),
+				this,
+				content->height(),
+				-mapTo(content, QPoint()).y(),
+				e->rect(),
+				_controller->isGifPausedAtLeastFor(
+					Window::GifPauseReason::Any));
+		}
 	}
 	auto p = QPainter(this);
 	auto fill = e->rect().intersected(
@@ -515,25 +559,22 @@ void Widget::paintEvent(QPaintEvent *e) {
 		const auto plaque = QRect(0, 0, width(), st::mediaPlayerHeight)
 			.marginsRemoved(st::exdMediaPlayerPlaqueMargins);
 		if (style::Md3Grouped()) {
-			const auto bg = Ui::Md3PlaqueBg(st::windowBg->c);
-			const auto gap = style::ConvertScale(6);
-			const auto radius = plaque.height() / 2.;
-			const auto bubble = [&](int from, int to) {
-				if (to > from) {
-					p.drawRoundedRect(style::rtlrect(from, plaque.y(),
-						to - from, plaque.height(), width()), radius, radius);
-				}
-			};
-			p.setPen(Qt::NoPen);
-			p.setBrush(bg);
-			const auto start = getNameLeft() - style::ConvertScale(14);
-			const auto edge = plaque.x() + plaque.width();
-			const auto end = width() - getNameRight() - getTimeRight()
-				- _timeLabel->width() - style::ConvertScale(4);
-			bubble(plaque.x(), start - gap);
-			bubble(start, _narrow ? edge : end - gap);
-			if (!_narrow) {
-				bubble(end, edge);
+			if (_exdOverlay && _exdGlass && _exdGlass()) {
+				return;
+			}
+			const auto line = std::max(style::ConvertScale(1), 1);
+			const auto half = line / 2.;
+			for (const auto &rect : exdBubbles()) {
+				const auto radius = rect.height() / 2.;
+				p.setPen(Qt::NoPen);
+				p.setBrush(Ui::Md3PlaqueBg(st::windowBg->c));
+				p.drawRoundedRect(rect, radius, radius);
+				p.setPen(QPen(Ui::Md3PlaqueOutline(st::windowBg->c), line));
+				p.setBrush(Qt::NoBrush);
+				p.drawRoundedRect(
+					QRectF(rect).marginsRemoved({ half, half, half, half }),
+					radius - half,
+					radius - half);
 			}
 			return;
 		}
@@ -650,6 +691,19 @@ void Widget::updateOverLabelsState(bool over) {
 void Widget::updatePlayPrevNextPositions() {
 	auto left = st::mediaPlayerPlayLeft + (style::Md3Grouped() ? style::ConvertScale(9) : 0);
 	auto top = st::mediaPlayerPlayTop;
+	if (style::Md3Grouped()) {
+		const auto controls = _previousTrack
+			? (_previousTrack->width()
+				+ _playPause->width()
+				+ _nextTrack->width()
+				+ 2 * st::mediaPlayerPlaySkip)
+			: _playPause->width();
+		const auto from = st::exdMediaPlayerPlaqueMargins.left();
+		const auto till = getNameLeft()
+			- style::ConvertScale(14)
+			- style::ConvertScale(6);
+		left = from + std::max(0, (till - from - controls) / 2);
+	}
 	if (_previousTrack) {
 		_previousTrack->moveToLeft(left, top); left += _previousTrack->width() + st::mediaPlayerPlaySkip;
 		_playPause->moveToLeft(left, top); left += _playPause->width() + st::mediaPlayerPlaySkip;
@@ -691,6 +745,9 @@ int Widget::getTimeRight() const {
 }
 
 void Widget::updateLabelsGeometry() {
+	const auto changed = gsl::finally([&] {
+		_exdBubblesChanged.fire({});
+	});
 	const auto left = getNameLeft();
 	const auto widthForName = width()
 		- left

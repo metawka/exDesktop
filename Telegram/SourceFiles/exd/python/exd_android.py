@@ -142,9 +142,7 @@ class _Vibrator(JavaObject):
 
 class _ServiceStub:
     def __getattr__(self, item):
-        if item.startswith("__"):
-            raise AttributeError(item)
-        return lambda *args, **kwargs: None
+        raise AttributeError(item)
 
 
 _CONTEXT_CONSTANTS = {
@@ -173,7 +171,7 @@ def get_system_service(name):
     if name == "vibrator":
         return _Vibrator()
     import _compat
-    return _compat.Stub("android.app.Service." + name)
+    return None
 
 
 def _context_class():
@@ -400,6 +398,11 @@ def post(notification_id, account, *args):
                               always_original=True, exact=True)
         except Exception as error:
             _log("player notification %d failed: %r" % (notification_id, error))
+    if account >= 0 and notification_id not in MESSAGE_EVENTS:
+        import exd_hook_sites
+        import tgnet_bridge
+        exd_hook_sites.local("center_event", account=account, chat=tgnet_bridge.navigation.chat,
+                             values=[notification_id, account, list(args)])
     for plugin_id, delegate in host.observers_for(account, notification_id):
         if plugin_id and notification_id in MESSAGE_EVENTS and not host._perm(plugin_id, "messages.read"):
             continue
@@ -1144,15 +1147,8 @@ class PorterDuffXfermode(PorterDuffColorFilter):
 
 class _LenientConfigMeta(_LenientJavaMeta):
     def __getattr__(cls, item):
-        if item.startswith("__"):
-            raise AttributeError(item)
-        if item.startswith(("get", "load")):
-            return lambda *args, **kwargs: args[-1] if len(args) > 1 else 0
-        if item.startswith(("is", "has", "should", "can")):
-            return lambda *args, **kwargs: False
-        if item.startswith(("put", "set", "toggle", "save", "remove")):
-            return lambda *args, **kwargs: None
-        return False
+        import _compat
+        return _compat.member("com.exteragram.messenger.ExteraConfig", item)
 
 
 class ExteraConfig(JavaObject, metaclass=_LenientConfigMeta):
@@ -1388,7 +1384,7 @@ class _SendHelper(JavaObject):
     _java_name = "org.telegram.messenger.SendMessagesHelper"
 
     def __init__(self, account=0):
-        self.account = account
+        self.account = self.currentAccount = account
 
     def sendMessage(self, params, *args):
         import client_utils
@@ -1735,6 +1731,13 @@ class PythonPluginsEngine(JavaObject):
     @staticmethod
     def isInitialized():
         return True
+
+    @staticmethod
+    def sharePlugin(plugin_id: str = None):
+        record = _host()._records.get(str(plugin_id))
+        path = getattr(record, "path", "") if record is not None else ""
+        if path:
+            _extera.share_plugin(str(path))
 
     @staticmethod
     def unloadPlugin(plugin_id=None, *args):

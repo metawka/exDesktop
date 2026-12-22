@@ -109,6 +109,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_chat.h"
 #include "exd/exd_plugins.h"
+#include "exd/exd_widgets.h"
 #include "styles/style_window.h" // columnMaximalWidthLeft
 
 #include <QtCore/QMimeData>
@@ -629,6 +630,13 @@ ListWidget::ListWidget(
 	setAttribute(Qt::WA_AcceptTouchEvents);
 	setMouseTracking(true);
 	setAccessibleName(tr::lng_sr_message_list(tr::now));
+	Exd::Config::Instance().boolChanges(
+		u"exd_noise_collapse"_q
+	) | rpl::skip(1) | rpl::on_next([=] {
+		if (!_items.empty()) {
+			Exd::Flood::RefreshViews(_items.front()->history(), _items);
+		}
+	}, lifetime());
 	if (const auto scroll = _delegate->listScrollArea()) {
 		scroll->lockWheelDirection();
 		const auto crossAxis = [=](QPoint delta, Qt::ScrollPhase phase) {
@@ -1989,6 +1997,13 @@ MessageIdsList ListWidget::collectSelectedIds() const {
 }
 
 void ListWidget::pushSelectedItems() {
+	const auto ids = collectSelectedIds();
+	const auto first = ids.empty()
+		? nullptr
+		: session().data().message(ids.front());
+	Exd::Plugins::SetSelection(
+		first ? Exd::Plugins::DialogId(first->history()->peer) : 0,
+		ids);
 	_delegate->listSelectionChanged(collectSelectedItems());
 	Tgw::RefreshNativeCopy();
 }
@@ -2093,7 +2108,12 @@ bool ListWidget::isGoodForSelection(
 	if (!applyTo.contains(item->fullId())) {
 		++totalCount;
 	}
-	return (totalCount <= MaxSelectedItems);
+	return (totalCount <= MaxSelectedItems)
+		&& !Exd::Plugins::SiteValue(u"select_limit"_q, false, {
+			{ u"dialog_id"_q, double(
+				Exd::Plugins::DialogId(item->history()->peer)) },
+			{ u"count"_q, totalCount },
+		}).toBool(false);
 }
 
 bool ListWidget::addToSelection(
@@ -3688,7 +3708,9 @@ void ListWidget::paintEvent(QPaintEvent *e) {
 			context.fullMessageSelected = selection.fullMessageSelected;
 			context.messageSelection = selection.messageSelection;
 			context.highlight = _highlighter.state(item);
-			view->draw(p, context);
+			Exd::Widgets::PaintMessage(p, view, [&] {
+				view->draw(p, context);
+			});
 			if (view == keptToPaint) {
 				markKeptPainted();
 			}
@@ -4761,6 +4783,34 @@ void ListWidget::showContextMenu(
 	const auto linkPhoneNumber = link
 		? link->property(kPhoneNumberLinkProperty).toString()
 		: QString();
+	if (link && _overSenderUserpicItemId) {
+		if (const auto sender = session().data().message(
+				_overSenderUserpicItemId)) {
+			if (Exd::Plugins::SiteCancelled(u"avatar_menu"_q, {
+				{ u"dialog_id"_q, double(Exd::Plugins::DialogId(
+					sender->history()->peer)) },
+				{ u"sender_id"_q, double(Exd::Plugins::DialogId(
+					sender->displayFrom()
+						? not_null<PeerData*>(sender->displayFrom())
+						: sender->history()->peer)) },
+			}, sender)) {
+				return;
+			}
+		}
+	}
+	if (const auto markup = dynamic_cast<ReplyMarkupClickHandler*>(
+			link.get())) {
+		const auto button = markup->getButton();
+		if (button && overItem && Exd::Plugins::SiteCancelled(
+				u"bot_button_long"_q,
+				{
+					{ u"text"_q, button->text },
+					{ u"data"_q, QString::fromLatin1(button->data.toHex()) },
+				},
+				overItem)) {
+			return;
+		}
+	}
 	const auto linkUserpicPeerId = (link && _overSenderUserpicItemId)
 		? PeerId(link->property(kPeerLinkPeerIdProperty).toULongLong())
 		: PeerId();
@@ -5518,6 +5568,19 @@ void ListWidget::clearDragSelection() {
 	}
 }
 
+bool ListWidget::exdMessageTouch(int action) {
+	if (!_overElement) {
+		return false;
+	}
+	return Exd::Plugins::SiteCancelled(u"message_touch"_q, {
+		{ u"action"_q, action },
+		{ u"x"_q, _overState.point.x() },
+		{ u"y"_q, _overState.point.y() },
+		{ u"width"_q, _overElement->width() },
+		{ u"height"_q, _overElement->height() },
+	}, _overElement->data());
+}
+
 void ListWidget::mouseActionStart(
 		const QPoint &globalPosition,
 		Qt::MouseButton button,
@@ -5525,6 +5588,8 @@ void ListWidget::mouseActionStart(
 	mouseActionUpdate(globalPosition);
 	if (button != Qt::LeftButton) {
 		_widgetTouch->mousePress(button);
+		return;
+	} else if (exdMessageTouch(0)) {
 		return;
 	}
 
@@ -5684,6 +5749,9 @@ void ListWidget::mouseActionFinish(
 		const QPoint &globalPosition,
 		Qt::MouseButton button) {
 	mouseActionUpdate(globalPosition);
+	if (button == Qt::LeftButton) {
+		[[maybe_unused]] const auto taken = exdMessageTouch(1);
+	}
 
 	auto pressState = base::take(_pressState);
 	const auto pressExact = base::take(_pressItemExact);

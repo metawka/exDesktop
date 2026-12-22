@@ -51,9 +51,10 @@ def _java_name_of(target):
     return cls.__name__
 
 
-def _missing(name):
+def _missing(name, types=()):
     import _compat
-    return _compat.MissingMember(name)
+    owner, _, item = str(name).rpartition(".")
+    return _compat.find_member(owner, item, types)
 
 
 def _field_or_missing(cls, owner, name):
@@ -64,7 +65,10 @@ def _field_or_missing(cls, owner, name):
             return ShimField(cls, name)
         except AttributeError:
             pass
-    return ShimField(cls, name) if isinstance(cls, type) else _missing("%s.%s" % (owner, name))
+        if name in {field._method for field in shim_fields(cls)}:
+            return ShimField(cls, name)
+    import _compat
+    return _compat.find_field(owner, name)
 
 
 class JavaClassInfo:
@@ -229,7 +233,7 @@ class _LenientJavaMeta(type):
         if (item.startswith("__") and item.endswith("__")) or item == "_java_name" or item.startswith("_exd"):
             raise AttributeError(item)
         import _compat
-        return _compat.lenient(_java_name_of(cls), item)
+        return _compat.member(_java_name_of(cls), item)
 
 
 class JavaObject(metaclass=_LenientJavaMeta):
@@ -237,7 +241,7 @@ class JavaObject(metaclass=_LenientJavaMeta):
         if item.startswith("__") and item.endswith("__"):
             raise AttributeError(item)
         import _compat
-        return _compat.lenient(_java_name_of(self) + "()", item)
+        raise _compat.absent(_java_name_of(self), item)
 
     @hybridmethod
     def getClass(target):
@@ -653,7 +657,40 @@ class Thread(JavaObject):
         return _CurrentThread()
 
 
+class StackTraceElement(JavaObject):
+    _java_name = "java.lang.StackTraceElement"
+
+    def __init__(self, cls, method, file=None, line=-1):
+        self._values = (str(cls), str(method), file, int(line))
+
+    def getClassName(self):
+        return self._values[0]
+
+    def getMethodName(self):
+        return self._values[1]
+
+    def getFileName(self):
+        return self._values[2]
+
+    def getLineNumber(self):
+        return self._values[3]
+
+    def toString(self):
+        return "%s.%s(%s:%d)" % self._values
+
+
 class _CurrentThread(JavaObject):
+    def getStackTrace(self):
+        import sys
+        result = []
+        frame = sys._getframe(1)
+        while frame is not None and len(result) < 64:
+            code = frame.f_code
+            result.append(StackTraceElement(frame.f_globals.get("__name__", ""), code.co_name,
+                                            code.co_filename.replace("\\", "/").rpartition("/")[2], frame.f_lineno))
+            frame = frame.f_back
+        return result
+
     def getName(self):
         return threading.current_thread().name
 
@@ -725,7 +762,7 @@ def _is_java_class(obj):
     if isinstance(obj, type):
         return bool(getattr(obj, "_java_name", None)) or issubclass(obj, JavaObject)
     import _compat
-    return isinstance(obj, _compat.Stub)
+    return isinstance(obj, _compat.AndroidClass)
 
 
 class _ClassMeta(_LenientJavaMeta):
@@ -759,7 +796,7 @@ class Class(JavaObject, metaclass=_ClassMeta):
         if found is not None:
             return found
         import _compat
-        return _compat.Missing(str(name))
+        return _compat.java_class(name)
 
 
 # Util
@@ -1950,6 +1987,9 @@ class Bundle(HashMap):
         return value if isinstance(value, str) else default
 
     def __getattr__(self, item):
+        import exd_index
+        if exd_index.methods("android.os.Bundle", item) is None:
+            raise AttributeError(item)
         if item.startswith("put"):
             return lambda key, value=None: self.put(key, value)
         if item.startswith("get"):
@@ -2424,13 +2464,42 @@ class Utilities(JavaObject):
         return max(bottom, min(top, value))
 
 
+_LANGUAGE_NAMES = {
+    "en": ("English", "English"), "ru": ("Русский", "Russian"), "uk": ("Українська", "Ukrainian"),
+    "be": ("Беларуская", "Belarusian"), "kk": ("Қазақша", "Kazakh"), "de": ("Deutsch", "German"),
+    "es": ("Español", "Spanish"), "fr": ("Français", "French"), "it": ("Italiano", "Italian"),
+    "pt": ("Português", "Portuguese"), "tr": ("Türkçe", "Turkish"), "pl": ("Polski", "Polish"),
+    "ar": ("العربية", "Arabic"), "fa": ("فارسی", "Persian"), "uz": ("O'zbek", "Uzbek"),
+}
+
+
 class _LocaleInfo(JavaObject):
     def __init__(self, code):
-        self.shortName = code
+        self.shortName = self.langCode = code
         self.pluralLangCode = code
+        self.baseLangCode = ""
+        self.serverIndex = 0
+        self.pathToFile = "unofficial"
+        self.name, self.nameEnglish = _LANGUAGE_NAMES.get(code, (code, code))
+        self.isRtl = code in ("ar", "he", "fa", "ur")
+
+    def isLocal(self):
+        return False
+
+    def isUnofficial(self):
+        return False
+
+    def isBuiltIn(self):
+        return True
 
     def getLangCode(self):
-        return self.shortName
+        return self.shortName.replace("_", "-")
+
+    def getBaseLangCode(self):
+        return self.baseLangCode.replace("_", "-")
+
+    def getPluralLangCode(self):
+        return self.pluralLangCode
 
     def getKey(self):
         return self.shortName
@@ -2452,6 +2521,14 @@ class LocaleController(JavaObject):
 
     def getCurrentLocaleInfo(self):
         return _LocaleInfo(language())
+
+    @property
+    def currentLocale(self):
+        return Locale(*language().replace("_", "-").split("-")[:2])
+
+    @property
+    def currentLocaleInfo(self):
+        return self.getCurrentLocaleInfo()
 
     def getLanguageOverride(self):
         return language()
@@ -2690,6 +2767,8 @@ class _MessageOwner(JavaObject):
                                 from_id=_peer(int(data.get("fwd_from_id") or 0)),
                                 channel_post=int(data.get("fwd_msg_id") or 0))
         self.action = _tl("TL_messageActionEmpty") if data.get("service") else None
+        self.reply_markup = _tl("TL_replyInlineMarkup") if data.get("has_markup") else None
+        self.reactions = _tl("TL_messageReactions") if data.get("has_reactions") else None
         self.flags = 0
         self._exd_data = data
 
@@ -2755,6 +2834,7 @@ class MessageObject(JavaObject):
         self.audioProgressSec = 0
         self.audioPlayerDuration = int(float(self._media_data.get("duration_ms") or 0) / 1000)
         self.replyMessageObject = None
+        self.replyMarkup = getattr(self.messageOwner, "reply_markup", None)
         self.forceUpdate = False
 
     def _kind(self):
@@ -3763,25 +3843,35 @@ def _ensure_reflection(cls, name):
             return
     except TypeError:
         return
-    simple = name.split(".")[-1].split("$")[-1]
+    def label(owner):
+        for base in owner.__mro__:
+            if base is cls:
+                break
+            own = base.__dict__.get("_java_name")
+            if isinstance(own, str) and own:
+                return own
+        return name
+
     defaults = {
-        "getDeclaredMethods": lambda *a: shim_methods(cls, True),
-        "getMethods": lambda *a: shim_methods(cls),
-        "getDeclaredFields": lambda *a: shim_fields(cls),
-        "getFields": lambda *a: shim_fields(cls),
-        "getDeclaredConstructors": lambda *a: [ShimConstructor(cls)],
-        "getInterfaces": lambda *a: [],
-        "getDeclaredMethod": lambda method="", *a: shim_method(cls, method) or _missing("%s.%s" % (name, method)),
-        "getMethod": lambda method="", *a: shim_method(cls, method) or _missing("%s.%s" % (name, method)),
-        "getDeclaredField": lambda field="", *a: _field_or_missing(cls, name, field),
-        "getField": lambda field="", *a: _field_or_missing(cls, name, field),
-        "getDeclaredConstructor": lambda *a: ShimConstructor(cls),
-        "getName": lambda *a: name,
-        "getSimpleName": lambda *a: simple,
-        "getCanonicalName": lambda *a: name.replace("$", "."),
-        "getSuperclass": lambda *a: None,
-        "getClassLoader": lambda *a: _missing("ClassLoader"),
-        "isInstance": lambda value=None, *a: isinstance(value, cls),
+        "getDeclaredMethods": lambda owner, *a: shim_methods(owner, True),
+        "getMethods": lambda owner, *a: shim_methods(owner),
+        "getDeclaredFields": lambda owner, *a: shim_fields(owner),
+        "getFields": lambda owner, *a: shim_fields(owner),
+        "getDeclaredConstructors": lambda owner, *a: [ShimConstructor(owner)],
+        "getInterfaces": lambda owner, *a: [],
+        "getDeclaredMethod": lambda owner, method="", *a: shim_method(owner, method)
+        or _missing("%s.%s" % (label(owner), method)),
+        "getMethod": lambda owner, method="", *a: shim_method(owner, method)
+        or _missing("%s.%s" % (label(owner), method)),
+        "getDeclaredField": lambda owner, field="", *a: _field_or_missing(owner, label(owner), field),
+        "getField": lambda owner, field="", *a: _field_or_missing(owner, label(owner), field),
+        "getDeclaredConstructor": lambda owner, *a: ShimConstructor(owner),
+        "getName": lambda owner, *a: label(owner),
+        "getSimpleName": lambda owner, *a: label(owner).split(".")[-1].split("$")[-1],
+        "getCanonicalName": lambda owner, *a: label(owner).replace("$", "."),
+        "getSuperclass": lambda owner, *a: None,
+        "getClassLoader": lambda owner, *a: JavaClassInfo(name, owner).getClassLoader(),
+        "isInstance": lambda owner, value=None, *a: isinstance(value, owner),
     }
     for value in defaults.values():
         try:
@@ -3795,7 +3885,7 @@ def _ensure_reflection(cls, name):
                         for base in cls.__mro__[1:] if base is not object)
         if key not in cls.__dict__ and (named or not inherited):
             try:
-                setattr(cls, key, staticmethod(value))
+                setattr(cls, key, classmethod(value))
             except Exception:
                 pass
     if not hasattr(cls, "_java_name"):
@@ -3847,7 +3937,7 @@ def install(shims):
         if item.startswith("__") and item.endswith("__"):
             raise AttributeError(item)
         import _compat
-        return _compat.Missing("class." + item)
+        raise _compat.absent(self.getName(), item)
 
     if not hasattr(tl_runtime._ClassInfo, "__getattr__"):
         tl_runtime._ClassInfo.__getattr__ = class_info_getattr

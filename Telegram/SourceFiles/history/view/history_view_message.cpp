@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_message.h"
+#include "exd/exd_plugins.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "exd/exd_flood.h"
 
@@ -119,7 +120,11 @@ struct SenderBadges {
 	if (!from || !enabled) {
 		return {};
 	}
-	const auto second = Exd::BadgeSecondEmoji(from);
+	const auto second = DocumentId(Exd::Plugins::SiteValue(
+		u"author_badge"_q,
+		QString::number(Exd::BadgeSecondEmoji(from)),
+		{ { u"dialog_id"_q, double(Exd::Plugins::DialogId(from)) } }
+	).toString().toULongLong());
 	const auto icon = st::dialogsPremiumIcon.icon.width();
 	const auto gap = style::ConvertScale(2);
 	return { second, gap, icon + style::ConvertScale(4) + st::msgNameFont->spacew
@@ -128,7 +133,13 @@ struct SenderBadges {
 
 [[nodiscard]] DocumentId FromNameVerificationId(PeerData *from) {
 	const auto details = from ? from->botVerifyDetails() : nullptr;
-	return details ? details->iconId : 0;
+	return (details && details->iconId)
+		? DocumentId(Exd::Plugins::SiteValue(
+			u"author_verified"_q,
+			QString::number(details->iconId),
+			{ { u"dialog_id"_q, double(Exd::Plugins::DialogId(from)) } }
+		).toString().toULongLong())
+		: 0;
 }
 
 [[nodiscard]] int FromNameVerificationSkip(
@@ -5758,11 +5769,15 @@ void Message::validateFromNameText(PeerData *from) const {
 		return;
 	}
 	const auto version = from->nameVersion();
-	if (_fromNameVersion < version) {
+	const auto generation = Exd::Plugins::UiHookGeneration();
+	if (_fromNameVersion < version || _exdNameGeneration != generation) {
 		_fromNameVersion = version;
+		_exdNameGeneration = generation;
 		_fromName.setText(
 			st::msgNameStyle,
-			from->name(),
+			Exd::Plugins::SiteValue(u"author_name"_q, from->name(), {
+				{ u"dialog_id"_q, double(Exd::Plugins::DialogId(from)) },
+			}).toString(),
 			Ui::NameTextOptions());
 	}
 	if (Exd::BadgeEmoji(from)) {
@@ -6286,7 +6301,12 @@ bool Message::displayFastShare() const {
 	const auto peer = item->history()->peer;
 	if (!item->allowsForward()
 		|| IsAnchoredEphemeral(item)
-		|| Exd::Bool(u"hide_share_button"_q)) {
+		|| Exd::Bool(u"hide_share_button"_q)
+		|| !Exd::Plugins::SiteValue(
+			u"share_button"_q,
+			true,
+			{},
+			item).toBool(true)) {
 		return false;
 	} else if (peer->isChannel()) {
 		return !peer->isMegagroup();
@@ -6866,6 +6886,10 @@ QRect Message::countGeometry() const {
 	}
 	if (!isExdWidePost()) {
 		accumulate_min(contentWidth, maxWidth());
+	} else if (mediaDisplayed || context() == Context::Pinned) {
+		accumulate_min(
+			contentWidth,
+			std::max(maxWidth(), style::ConvertScale(720)));
 	}
 	accumulate_min(contentWidth, int(_bubbleWidthLimit));
 	if (mediaWidth < contentWidth) {
@@ -6926,7 +6950,7 @@ Ui::BubbleRounding Message::countMessageRounding() const {
 	const auto media = smallBottom ? nullptr : this->media();
 	const auto rich = smallBottom ? nullptr : richpage();
 	const auto item = data();
-	const auto keyboard = item->inlineReplyKeyboard();
+	const auto keyboard = inlineReplyKeyboard();
 	const auto richMediaAtBottom = [&] {
 		using Block = Iv::Markdown::MarkdownArticleEdgeBlock;
 		const auto edges = countRichPageBubbleEdges();
@@ -7020,6 +7044,10 @@ int Message::resizeContentGetHeight(int newWidth) {
 	}
 	if (!isExdWidePost()) {
 		accumulate_min(contentWidth, maxWidth());
+	} else if (mediaDisplayed || context() == Context::Pinned) {
+		accumulate_min(
+			contentWidth,
+			std::max(maxWidth(), style::ConvertScale(720)));
 	}
 	_bubbleWidthLimit = ((UnlimitedMessageWidth.value() && !mediaDisplayed)
 		|| isExdWidePost())
@@ -7675,6 +7703,11 @@ const HistoryMessageEdited *Message::displayedEditBadge() const {
 
 void Message::ensureSummarizeButton() const {
 	if (data()->canBeSummarized()
+		&& Exd::Plugins::SiteValue(
+			u"summarizable"_q,
+			true,
+			{},
+			data()).toBool(true)
 		&& (context() != Context::MediaEditor)
 		&& !unavailableReasonShown()
 		/*&& item->originalText().text.size() >= kSummarizeThreshold*/) {

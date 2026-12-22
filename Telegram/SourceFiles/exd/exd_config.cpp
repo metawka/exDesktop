@@ -78,6 +78,8 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"port_llm_model"_q, QString() },
 		{ u"port_llm_endpoint"_q, QString() },
 		{ u"port_llm_mode"_q, 0 },
+		{ u"port_check_mode"_q, 0 },
+		{ u"port_check_seen"_q, false },
 		{ u"guard_model_check"_q, 0 },
 		{ u"guard_model_version"_q, QString() },
 		{ u"plugins_guard_blocked"_q, QString() },
@@ -417,7 +419,9 @@ void Config::set(const QString &key, QJsonValue value) {
 	} else {
 		_values.insert(key, value);
 	}
-	_saveTimer.callOnce(kSaveDelay);
+	const auto mode = (key == u"streamer_mode"_q)
+		|| key.startsWith(u"ghost_"_q);
+	_saveTimer.callOnce(mode ? crl::time(50) : kSaveDelay);
 	_changes.fire_copy(key);
 }
 

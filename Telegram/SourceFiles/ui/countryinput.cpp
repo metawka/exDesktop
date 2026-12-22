@@ -9,9 +9,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "countries/countries_instance.h"
 #include "lang/lang_keys.h"
+#include "exd/exd_grouped_row.h"
 #include "ui/boxes/country_select_box.h"
+#include "ui/painter.h"
 
 #include "styles/style_intro.h"
+#include "styles/style_layers.h"
 #include "styles/style_widgets.h"
 
 CountryInput::CountryInput(
@@ -26,7 +29,45 @@ CountryInput::CountryInput(
 	setFocusPolicy(Qt::StrongFocus);
 }
 
+void CountryInput::exdSetRow(Fn<void()> callback) {
+	_exdRow = std::move(callback);
+	setCursor(style::cur_pointer);
+	update();
+}
+
+void CountryInput::exdPaintRow() {
+	auto p = QPainter(this);
+	auto hq = PainterHighQualityEnabler(p);
+	p.fillPath(
+		Exd::Md3::RowShape(rect(), true, false),
+		anim::color(
+			st::windowBg,
+			st::windowFg,
+			(_active || hasFocus()) ? 0.09 : 0.055));
+	const auto size = style::ConvertScale(28);
+	const auto left = style::ConvertScale(16);
+	Ui::PaintCountryFlag(
+		p,
+		_chosenIso,
+		QRect(left, (height() - size) / 2, size, size));
+	const auto text = left + size + style::ConvertScale(14);
+	const auto &icon = st::introCountryIcon;
+	const auto right = width() - left - icon.width();
+	icon.paint(p, right, (height() - icon.height()) / 2, width());
+	const auto &font = st::boxTextFont;
+	p.setFont(font);
+	p.setPen(st::windowFg);
+	p.drawText(
+		text,
+		(height() - font->height) / 2 + font->ascent,
+		font->elided(_name, right - text - style::ConvertScale(8)));
+}
+
 void CountryInput::paintEvent(QPaintEvent *e) {
+	if (_exdRow) {
+		exdPaintRow();
+		return;
+	}
 	auto p = QPainter(this);
 
 	QRect r(rect().intersected(e->rect()));
@@ -60,11 +101,18 @@ void CountryInput::mouseMoveEvent(QMouseEvent *e) {
 	if (_active != newActive) {
 		_active = newActive;
 		setCursor(_active ? style::cur_pointer : style::cur_default);
+		update();
 	}
 }
 
 void CountryInput::mousePressEvent(QMouseEvent *e) {
 	mouseMoveEvent(e);
+	if (_exdRow) {
+		if (_active && e->button() == Qt::LeftButton) {
+			_exdRow();
+		}
+		return;
+	}
 	if (_active) {
 		auto object = Box<Ui::CountrySelectBox>();
 		const auto box = base::make_weak(object.data());
@@ -100,6 +148,10 @@ void CountryInput::mousePressEvent(QMouseEvent *e) {
 
 void CountryInput::keyPressEvent(QKeyEvent* e) {
 	if (e->key() == Qt::Key_Enter || e->key() == Qt::Key_Return || e->key() == Qt::Key_Space) {
+		if (_exdRow) {
+			_exdRow();
+			return;
+		}
 		auto object = Box<Ui::CountrySelectBox>();
 		const auto box = base::make_weak(object.data());
 		_show->showBox(std::move(object), Ui::LayerOption::CloseOther);
@@ -142,6 +194,7 @@ void CountryInput::leaveEventHook(QEvent *e) {
 	setMouseTracking(false);
 	_active = false;
 	setCursor(style::cur_default);
+	update();
 }
 
 void CountryInput::onChooseCode(const QString &code) {
@@ -190,6 +243,7 @@ rpl::producer<QString> CountryInput::codeChanged() const {
 }
 
 void CountryInput::setText(const QString &newText) {
+	_name = newText;
 	_text = _st.style.font->elided(
 		newText,
 		width() - _st.textMargins.left() - _st.textMargins.right());

@@ -1,6 +1,10 @@
 #pragma once
 
 #include "ui/widgets/buttons.h"
+#include "ui/painter.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/effects/animation_value.h"
+#include "styles/style_basic.h"
 #include <QtGui/QPainterPath>
 
 namespace Exd::Md3 {
@@ -29,6 +33,94 @@ inline QPainterPath RowShape(QRectF r, bool first, bool last, bool horizontal = 
 	path.arcTo(r.left(), r.top(), 2 * a, 2 * a, 180, -90);
 	path.closeSubpath();
 	return path;
+}
+
+[[nodiscard]] inline bool PaintRow(
+		QPainter &p,
+		not_null<QWidget*> row,
+		bool over,
+		Fn<void()> ripple = nullptr) {
+	if (!style::Md3Grouped()) {
+		return false;
+	}
+	if (!row->property("md3GroupedRow").toBool()) {
+		row->setProperty("md3GroupedRow", true);
+		if (const auto parent = row->parentWidget()) {
+			parent->update();
+		}
+	}
+	const auto path = Ui::PaintGroupedRow(
+		p,
+		row,
+		st::windowBg->c,
+		over ? 1. : 0.);
+	if (ripple) {
+		p.save();
+		p.setClipPath(path, Qt::IntersectClip);
+		ripple();
+		p.restore();
+	}
+	return true;
+}
+
+inline void PaintListRow(
+		QPainter &p,
+		QRect rect,
+		bool first,
+		bool last,
+		bool over,
+		QColor base) {
+	const auto inset = style::ConvertScale(10);
+	const auto area = rect.adjusted(inset, first ? 0 : RowGap(), -inset, 0);
+	auto hq = PainterHighQualityEnabler(p);
+	p.fillRect(rect, base);
+	p.fillPath(
+		RowShape(area, first, last),
+		anim::color(
+			Ui::Md3PlaqueBg(base),
+			st::windowFg->c,
+			over ? 0.035 : 0.));
+}
+
+inline void PaintCard(QPainter &p, QRect rect, int divider = 0) {
+	const auto color = Ui::Md3PlaqueBg(st::windowBg->c);
+	const auto lower = divider + RowGap();
+	if (divider <= rect.top() || lower >= rect.bottom()) {
+		p.fillPath(RowShape(rect, true, true), color);
+		return;
+	}
+	auto upper = rect;
+	upper.setBottom(divider - 1);
+	rect.setTop(lower);
+	p.fillPath(RowShape(upper, true, false), color);
+	p.fillPath(RowShape(rect, false, true), color);
+}
+
+// Join adjacent cards only within the same vertical layout.
+inline not_null<Ui::VerticalLayout*> AddGroupedCard(
+		not_null<Ui::VerticalLayout*> layout,
+		QMargins margins) {
+	const auto previous = layout->count()
+		? layout->widgetAt(layout->count() - 1).get()
+		: nullptr;
+	const auto joined = previous && previous->property("exdInfoRow").toBool();
+	if (joined) {
+		margins.setTop(RowGap());
+		previous->setProperty("exdNextRow", true);
+		previous->update();
+	}
+	margins.setBottom(0);
+	const auto card = layout->add(
+		object_ptr<Ui::VerticalLayout>(layout), margins, style::al_justify);
+	card->setProperty("exdInfoRow", true);
+	card->setProperty("exdJoined", joined);
+	card->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(card);
+		auto hq = PainterHighQualityEnabler(p);
+		p.fillPath(RowShape(card->rect(), !joined,
+			!card->property("exdNextRow").toBool()), Ui::Md3PlaqueBg(st::windowBg->c));
+	}, card->lifetime());
+	return card;
 }
 
 } // namespace Exd::Md3

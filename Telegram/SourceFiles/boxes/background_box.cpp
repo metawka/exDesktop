@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/background_box.h"
+#include "exd/exd_loading_glare.h"
 
 #include "apiwrap.h"
 #include "boxes/background_preview_box.h"
@@ -698,6 +699,9 @@ void BackgroundBox::Inner::paintPaper(
 	validatePaperThumbnail(paper);
 	if (!paper.thumbnail.isNull()) {
 		p.drawPixmap(x, y, paper.thumbnail);
+	} else if (const auto document = paper.data.document();
+			 document && document->thumbnailLoading()) {
+		Exd::PaintLoading(p, QRect(QPoint(x, y), st::backgroundSize));
 	}
 
 	const auto over = !v::is_null(_overDown) ? _overDown : _over;

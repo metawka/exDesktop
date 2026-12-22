@@ -334,7 +334,12 @@ void ResolveDocument(
 			}
 			if (controller
 				&& Exd::Plugins::IsPluginFile(path)
-				&& Exd::Plugins::Started()) {
+				&& Exd::Plugins::Started()
+				&& Exd::Plugins::SiteValue(
+					u"plugin_file"_q,
+					true,
+					{ { u"path"_q, path } },
+					item).toBool(true)) {
 				const auto forwarded = item
 					? item->Get<HistoryMessageForwarded>()
 					: nullptr;

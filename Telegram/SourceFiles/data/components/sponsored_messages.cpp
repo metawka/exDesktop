@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/components/sponsored_messages.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_peer_search.h" // SponsoredSearchResult
 #include "api/api_text_entities.h"
@@ -303,7 +304,8 @@ HistoryItem *SponsoredMessages::injectItem(
 
 bool SponsoredMessages::canHaveFor(not_null<History*> history) const {
 	if (_session->user()->isPremiumReal()
-		|| Exd::Bool(u"premium_no_ads"_q)) {
+		|| Exd::Bool(u"premium_no_ads"_q)
+		|| !Exd::Plugins::SiteValue(u"feed_ads"_q, true).toBool(true)) {
 		return false;
 	} else if (history->peer->isChannel()) {
 		return true;
@@ -316,6 +318,7 @@ bool SponsoredMessages::canHaveFor(not_null<History*> history) const {
 bool SponsoredMessages::canHaveFor(not_null<HistoryItem*> item) const {
 	return !_session->user()->isPremiumReal()
 		&& !Exd::Bool(u"premium_no_ads"_q)
+		&& Exd::Plugins::SiteValue(u"feed_ads"_q, true).toBool(true)
 		&& item->history()->peer->isBroadcast()
 		&& item->isRegular();
 }

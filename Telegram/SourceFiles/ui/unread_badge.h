@@ -87,12 +87,13 @@ public:
 	};
 	int drawGetWidth(QPainter &p, Descriptor &&descriptor);
 	[[nodiscard]] QRect emojiStatusRect() const;
-	[[nodiscard]] QRect exdStatusRect() const;
+	[[nodiscard]] QRect exdStatusRect(bool second = false) const;
 	void paintExdStatusFrame(
 		QPainter &p,
 		crl::time now,
 		bool paused,
-		QPoint position);
+		QPoint position,
+		bool second = false);
 	void paintEmojiStatusFrame(QPainter &p, crl::time now, bool paused);
 	void paintEmojiStatusFrame(
 		QPainter &p,

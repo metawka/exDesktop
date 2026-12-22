@@ -144,6 +144,7 @@ exdCardRadius: 10px;
 exdCardGap: 12px;
 exdTitleAddPadding: margins(12px, 6px, 0px, 0px);
 exdAboutPadding: margins(34px, 8px, 34px, 6px);
+exdHookListSkip: 8px;
 exdAbout: FlatLabel(defaultFlatLabel) {
 	minWidth: 64px;
 	textFg: windowSubTextFg;
@@ -964,14 +965,14 @@ exdHomeBarHeight: 12px;
 exdHomeChipHeight: 36px;
 exdHomeChipPadding: 16px;
 exdHomeChipRadius: 10px;
-exdUpdateModeHeight: 40px;
+exdUpdateModeHeight: 44px;
 exdUpdateModeDuration: 180;
 exdUpdateModeTitlePadding: margins(22px, 14px, 22px, 8px);
 exdUpdateModePadding: margins(16px, 0px, 16px, 6px);
 exdInstallButtonPadding: 44px;
 exdInstallRightTop: 28px;
 exdInstallColumnsPadding: margins(0px, 0px, 8px, 0px);
-exdInstallColumnCardMargin: margins(0px, 0px, 8px, 10px);
+exdInstallColumnCardMargin: margins(0px, 0px, 0px, 10px);
 exdInstallSideName: FlatLabel(defaultFlatLabel) {
 	align: align(top);
 	minWidth: 100px;
@@ -993,6 +994,20 @@ exdPortHeaderIcon: 64px;
 exdPortHeaderBadge: 24px;
 exdPortHeaderIconSkip: 16px;
 exdPortHeaderPillSkip: 8px;
+exdPortField: InputField(defaultInputField) {
+	textBg: transparent;
+	textBgActive: transparent;
+	textMargins: margins(4px, 8px, 4px, 6px);
+	placeholderFgActive: windowSubTextFg;
+	placeholderMargins: margins(4px, 0px, 4px, 0px);
+	placeholderScale: 0.;
+	placeholderFont: font(14px);
+	border: 0px;
+	borderActive: 0px;
+	heightMin: 36px;
+	heightMax: 132px;
+	style: boxTextStyle;
+}
 exdInstallActionsMargin: margins(0px, 12px, 0px, 0px);
 exdCardSettingsButton: SettingsButton(settingsButtonNoIcon) {
 	textBg: transparent;
@@ -1046,9 +1061,9 @@ exdInstallBox: Box(defaultBox) {
 }
 exdInstallIconDuration: 240;
 exdInstallBadgeGlyph: 16px;
-exdInstallIcon: 96px;
-exdInstallIconRadius: 24px;
-exdInstallIconPadding: margins(22px, 28px, 22px, 0px);
+exdInstallIcon: 80px;
+exdInstallIconRadius: 20px;
+exdInstallIconPadding: margins(22px, 22px, 22px, 0px);
 exdInstallBadge: 32px;
 exdInstallBadgeStroke: 3px;
 exdInstallName: FlatLabel(defaultFlatLabel) {
@@ -1113,6 +1128,34 @@ exdInstallCancel: RoundButton(defaultLightButton) {
 	style: semiboldTextStyle;
 }
 exdInstallCancelMargin: margins(16px, 8px, 16px, 16px);
+exdPortDescription: FlatLabel(defaultFlatLabel) {
+	minWidth: 40px;
+	maxHeight: 60px;
+	textFg: windowFg;
+}
+exdWideTonal: RoundButton(exdInstallCancel) {
+	textBg: lightButtonBgOver;
+	textBgOver: lightButtonBgRipple;
+}
+exdWideTitle: FlatLabel(defaultFlatLabel) {
+	minWidth: 100px;
+	textFg: windowBoldFg;
+	style: TextStyle(defaultTextStyle) {
+		font: font(30px semibold);
+	}
+}
+exdWideSubtitle: FlatLabel(defaultFlatLabel) {
+	minWidth: 100px;
+	textFg: windowSubTextFg;
+	style: TextStyle(defaultTextStyle) {
+		font: font(14px);
+	}
+}
+exdWideHeader: FlatLabel(defaultFlatLabel) {
+	minWidth: 100px;
+	textFg: windowActiveTextFg;
+	style: semiboldTextStyle;
+}
 exdPermPrimary: RoundButton(exdInstallButton) {
 	textFg: windowBg;
 	textFgOver: windowBg;

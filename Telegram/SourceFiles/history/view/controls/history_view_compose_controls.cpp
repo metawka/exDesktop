@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/controls/history_view_compose_controls.h"
+#include "exd/exd_chars_counter.h"
+#include "exd/exd_loading_glare.h"
+#include "exd/exd_compose_timing.h"
 #include "exd/exd_config.h"
 #include "exd/exd_md3.h"
 #include "exd/exd_utils.h"
@@ -759,15 +762,10 @@ void FieldHeader::paintEditOrReplyToMessage(QPainter &p, bool paused) {
 		- st::msgReplyPadding.right();
 
 	if (!_shownMessage) {
-		p.setFont(st::msgDateFont);
-		p.setPen(st::historyComposeAreaFgService);
-		const auto top = (st::historyReplyHeight - st::msgDateFont->height) / 2;
-		p.drawText(
-			replySkip,
-			top + st::msgDateFont->ascent,
-			st::msgDateFont->elided(
-				tr::lng_profile_loading(tr::now),
-				availableWidth));
+		Exd::PaintLoadingReply(
+			p,
+			QRect(replySkip, 0, availableWidth * 3 / 5, st::historyReplyHeight),
+			paused);
 		return;
 	}
 
@@ -3434,6 +3432,8 @@ void ComposeControls::initField() {
 				{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_history->peer)) },
 				{ u"scheduled"_q, _mode == Mode::Scheduled },
 				{ u"reply"_q, double(reply.messageId.msg.bare) },
+				{ u"reply_quote"_q, reply.quote.text },
+				{ u"reply_quote_offset"_q, reply.quoteOffset },
 				{ u"reply_dialog"_q, reply.messageId.peer
 					? double(Exd::Plugins::DialogId(_history->owner().peer(reply.messageId.peer)))
 					: 0. },
@@ -3528,6 +3528,14 @@ void ComposeControls::initField() {
 			_exdCharsCounter->setVisible(shown);
 		}
 	}, _field->lifetime());
+	_wrap->geometryValue() | rpl::on_next([=] {
+		exdPlaceCounter();
+	}, _wrap->lifetime());
+	_wrap->shownValue() | rpl::on_next([=](bool shown) {
+		if (_exdCharsCounter) {
+			_exdCharsCounter->setVisible(shown && !_field->isHidden());
+		}
+	}, _wrap->lifetime());
 	Exd::Config::Instance().boolChanges(
 		u"chars_counter"_q
 	) | rpl::skip(1) | rpl::on_next([=] {
@@ -3788,6 +3796,7 @@ void ComposeControls::updateExdMathGhost() {
 }
 
 void ComposeControls::fieldChanged() {
+	auto timing = Exd::ComposeTiming();
 	updateExdMathGhost();
 	const auto original = _field->getLastText();
 	if (const auto math = Exd::InlineMathResult(original)) {
@@ -3802,6 +3811,7 @@ void ComposeControls::fieldChanged() {
 			_field->setCursorPosition(int(result.size()));
 		});
 	}
+	timing.finishStage("math");
 	if (_history) {
 		[[maybe_unused]] const auto ignored
 			= Exd::Plugins::InterceptClientEvent(
@@ -3812,6 +3822,7 @@ void ComposeControls::fieldChanged() {
 						Exd::Plugins::DialogId(_history->peer)) },
 				});
 	}
+	timing.finishStage("plugins");
 	if (_stashHintManager) {
 		const auto save = bool(_textUpdateEvents & TextUpdateEvent::SaveDraft);
 		const auto sendTyping = bool(
@@ -3829,7 +3840,9 @@ void ComposeControls::fieldChanged() {
 	const auto ttlVisible = _ttlInfo && _ttlInfo->isVisible();
 	updateSendButtonType();
 	_hasSendText = _field->isVisible() && HasSendText(_field);
+	timing.finishStage("typing");
 	_fieldCharsCountManager.setCount(Ui::ComputeFieldCharacterCount(_field));
+	timing.finishStage("counter");
 	const auto commandShown = updateBotCommandShown();
 	const auto menuRefreshed = refreshBotMenuButton();
 	const auto likeShown = updateLikeShown();
@@ -3859,8 +3872,10 @@ void ComposeControls::fieldChanged() {
 		}
 	});
 
+	timing.finishStage("controls");
 	checkCharsLimitation();
 
+	timing.finishStage("limit");
 	_saveCloudDraftTimer.cancel();
 	if (bypassNormalDraftHandling()) {
 		return;
@@ -5333,7 +5348,7 @@ auto ComposeControls::baseSendButtonType() const {
 	return (_mode == Mode::Normal) ? Type::Send : Type::Schedule;
 }
 
-auto ComposeControls::computeSendButtonType() const {
+Ui::SendButton::Type ComposeControls::computeSendButtonType() const {
 	using Type = Ui::SendButton::Type;
 
 	if (_header->isEditingMessage()) {
@@ -5539,9 +5554,6 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		- ((_ttlInfo && _ttlInfo->isVisible()) ? _ttlInfo->width() : 0)
 		- (_starsReaction
 			? (_st.starsSkip + _starsReaction->width())
-			: 0)
-		- (_exdCharsCounter
-			? (_exdCharsCounter->width() + st::exdCharsCounterSkip)
 			: 0);
 	{
 		_field->resizeToWidth(fieldWidth);
@@ -5590,12 +5602,7 @@ void ComposeControls::updateControlsGeometry(QSize size) {
 		- fieldHeight
 		- exdExtra;
 	_field->moveToLeft(left, fieldTop);
-	if (_exdCharsCounter) {
-		_exdCharsCounter->moveToLeft(
-			left + fieldWidth + st::exdCharsCounterSkip / 2,
-			buttonsTop + (_st.attach.height - _exdCharsCounter->height()) / 2);
-		_exdCharsCounter->raise();
-	}
+	exdPlaceCounter();
 	if (_richDraftPreview) {
 		_richDraftPreview->moveToLeft(left, fieldTop);
 	}
@@ -5741,6 +5748,7 @@ void ComposeControls::updateControlsVisibility() {
 
 void ComposeControls::updateAiButtonVisibility() {
 	const auto hidden = !hasEnoughLinesForAi()
+		|| !Exd::Plugins::SiteValue(u"ai_button"_q, true).toBool(true)
 		|| !_wrap->isVisible()
 		|| _recording.current()
 		|| !_field->isVisible();
@@ -6298,17 +6306,28 @@ int ComposeControls::exdExtraPadding() const {
 
 QRect ComposeControls::exdPillRect(QRect full) const {
 	full = full.marginsRemoved(st::historyComposePillMargins);
-	const auto sendType = _send->type();
-	const auto sendInside = (sendType == Ui::SendButton::Type::Record)
-		|| (sendType == Ui::SendButton::Type::Round);
-	if (!_wrap->isHidden()
-		&& !_send->isHidden()
-		&& !sendInside
-		&& _st.send.sendIconFillPadding > 0) {
-		full.setRight(
-			_send->x() - st::historyComposePillMargins.right() - 1);
-	}
 	return full;
+}
+
+void ComposeControls::exdPlaceCounter() {
+	if (!_exdCharsCounter) {
+		return;
+	}
+	const auto parent = _exdCharsCounter->parentWidget();
+	if (!parent) {
+		return;
+	}
+	const auto pill = exdFloating()
+		? exdPillRect(_wrap->rect())
+		: _wrap->rect();
+	const auto origin = _wrap->mapTo(parent, pill.topLeft());
+	_exdCharsCounter->move(
+		origin.x()
+			+ pill.width()
+			- _exdCharsCounter->width()
+			- style::ConvertScale(16),
+		origin.y() - st::exdCharsCounterSkip - _exdCharsCounter->height());
+	_exdCharsCounter->raise();
 }
 
 void ComposeControls::setExdGlass(bool glass) {
@@ -7201,7 +7220,6 @@ void ComposeControls::checkCharsLimitation() {
 	const auto dropCounter = [&] {
 		if (_exdCharsCounter) {
 			_exdCharsCounter = nullptr;
-			updateControlsGeometry(_wrap->size());
 		}
 	};
 	if (!_history || (!editing && !counter)) {
@@ -7240,23 +7258,13 @@ void ComposeControls::checkCharsLimitation() {
 	} else if (counter && count > 0) {
 		_charsLimitation = nullptr;
 		if (!_exdCharsCounter) {
-			_exdCharsCounter = base::make_unique_q<Ui::FlatLabel>(
-				_wrap.get(),
-				st::exdCharsCounter);
-			_exdCharsCounter->setAttribute(Qt::WA_TransparentForMouseEvents);
-			_exdCharsCounter->setVisible(!_field->isHidden());
-			_exdCharsCountShown = -1;
+			_exdCharsCounter = base::make_unique_q<Exd::CharsCounter>(
+				_wrap->parentWidget());
+			_exdCharsCounter->setVisible(
+				_field->isVisible() && !_wrap->isHidden());
 		}
-		if (_exdCharsCountShown != count) {
-			_exdCharsCountShown = count;
-			const auto text = QString::number(count);
-			const auto oldWidth = _exdCharsCounter->width();
-			_exdCharsCounter->setText(text);
-			_exdCharsCounter->resizeToWidth(
-				st::exdCharsCounter.style.font->width(text) + 1);
-			if (!hadCounter || oldWidth != _exdCharsCounter->width()) {
-				updateControlsGeometry(_wrap->size());
-			}
+		if (_exdCharsCounter->setCount(count, maxTextSize) || !hadCounter) {
+			exdPlaceCounter();
 		}
 	} else {
 		_charsLimitation = nullptr;

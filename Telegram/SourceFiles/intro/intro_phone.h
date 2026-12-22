@@ -41,12 +41,22 @@ public:
 	bool hasBack() const override {
 		return true;
 	}
+	int exdNextTop() const override;
+	int exdContentHeight() const override;
+	int errorTop() const override;
+	int exdShape() const override {
+		return 1;
+	}
+	rpl::producer<bool> exdNextEnabled() const override {
+		return _filled.value();
+	}
 
 protected:
 	void resizeEvent(QResizeEvent *e) override;
 
 private:
 	void setupQrLogin();
+	void exdPlaceFields();
 	void phoneChanged();
 	void checkRequest();
 	void countryChanged();
@@ -61,6 +71,7 @@ private:
 	void hidePhoneError();
 
 	bool _changed = false;
+	rpl::variable<bool> _filled = false;
 
 	object_ptr<CountryInput> _country;
 	object_ptr<Ui::CountryCodeInput> _code;

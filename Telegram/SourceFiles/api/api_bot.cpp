@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_bot.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_cloud_password.h"
 #include "api/api_send_progress.h"
@@ -70,6 +71,12 @@ void SendBotCallbackData(
 	const auto fullId = item->fullId();
 	const auto button = lookup();
 	if (!button || button->requestId) {
+		return;
+	}
+	if (!password && Exd::Plugins::SiteCancelled(u"bot_callback"_q, {
+		{ u"text"_q, button->text },
+		{ u"data"_q, QString::fromLatin1(button->data.toHex()) },
+	}, item)) {
 		return;
 	}
 
@@ -641,6 +648,19 @@ void ActivateBotCommand(ClickHandlerContext context, int row, int column) {
 	}
 	const auto owner = &strong->session().data();
 	const auto itemId = context.itemId;
+	const auto pressed = HistoryMessageMarkupButton::Get(
+		owner,
+		itemId,
+		row,
+		column);
+	if (pressed && Exd::Plugins::SiteCancelled(u"bot_button"_q, {
+		{ u"text"_q, pressed->text },
+		{ u"data"_q, QString::fromLatin1(pressed->data.toHex()) },
+		{ u"row"_q, row },
+		{ u"column"_q, column },
+	}, owner->message(itemId))) {
+		return;
+	}
 	ActivateBotButton(context, [=] {
 		return HistoryMessageMarkupButton::Get(owner, itemId, row, column);
 	});

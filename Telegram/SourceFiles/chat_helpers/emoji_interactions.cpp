@@ -319,6 +319,7 @@ void EmojiInteractions::sendAccumulatedOutgoing(
 		return;
 	}
 	if (Exd::GhostTyping()) {
+		animations.erase(from, till);
 		return;
 	}
 	const auto peer = item->history()->peer;

@@ -143,7 +143,9 @@ void TopPeersStrip::setupHeader() {
 	}, _header.lifetime());
 
 	_header.paintRequest() | rpl::on_next([=](QRect clip) {
-		QPainter(&_header).fillRect(clip, st::searchedBarBg);
+		QPainter(&_header).fillRect(
+			clip,
+			style::Md3Enabled() ? st::dialogsBg : st::searchedBarBg);
 	}, _header.lifetime());
 }
 

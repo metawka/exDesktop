@@ -18,6 +18,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "intro/intro_code.h"
+#include "intro/intro_country.h"
+#include "intro/intro_exd_panel.h"
+#include "boxes/language_box.h"
 #include "intro/intro_password_check.h"
 #include "intro/intro_phone.h"
 #include "intro/intro_qr.h"
@@ -84,18 +87,18 @@ Widget::Widget(
 , _back(this, object_ptr<Ui::IconButton>(this, st::introBackButton))
 , _settings(
 	this,
-	object_ptr<Ui::RoundButton>(
-		this,
-		tr::lng_menu_settings(),
-		st::defaultBoxButton))
+	object_ptr<Ui::IconButton>(this, st::exdIntroSettings))
 , _next(
 	this,
 	object_ptr<Ui::RoundButton>(this, nullptr, *_nextStyle))
+, _panel(this)
+, _connectHost(this)
 , _connecting(std::make_unique<Window::ConnectionState>(
-		this,
+		_connectHost.data(),
 		account,
 		rpl::single(true))) {
-	_settings->entity()->setTextTransform(Ui::RoundButtonTextTransform::ToUpper);
+	_settings->entity()->setAccessibleName(tr::lng_menu_settings(tr::now));
+	_panel->lower();
 	controller->setDefaultFloatPlayerDelegate(floatPlayerDelegate());
 
 	getData()->country = ComputeNewAccountCountry();
@@ -277,10 +280,14 @@ void Widget::createLanguageLink() {
 			object_ptr<Ui::LinkButton>(this, text));
 		_changeLanguage->hide(anim::type::instant);
 		_changeLanguage->entity()->setClickedCallback([=] {
-			Lang::CurrentCloudManager().switchToLanguage(languageId);
+			if (languageId.isEmpty()) {
+				LanguageBox::Show(nullptr);
+			} else {
+				Lang::CurrentCloudManager().switchToLanguage(languageId);
+			}
 		});
 		_changeLanguage->toggle(
-			!_resetAccount && !_terms && _nextShown,
+			!_resetAccount && !_terms,
 			anim::type::normal);
 		updateControlsGeometry();
 	};
@@ -304,6 +311,8 @@ void Widget::createLanguageLink() {
 				createLink(i->second, suggested);
 			}
 		}).send();
+	} else {
+		createLink(Lang::GetInstance().nativeName(), QString());
 	}
 }
 
@@ -333,6 +342,22 @@ void Widget::checkUpdateStatus() {
 		_update.destroy();
 	}
 	updateControlsGeometry();
+}
+
+void Widget::exdTestStep(int index) {
+	const auto forward = [&](Step *step) {
+		moveToStep(step, StackAction::Forward, Animate::Forward);
+	};
+	switch (index) {
+	case 0: backRequested(); break;
+	case 1: forward(new PhoneWidget(this, _account, getData())); break;
+	case 2: forward(new CountryWidget(this, _account, getData())); break;
+	case 3: {
+		getData()->codeByTelegram = true;
+		forward(new CodeWidget(this, _account, getData()));
+	} break;
+	case 4: forward(new QrWidget(this, _account, getData())); break;
+	}
 }
 
 void Widget::setInnerFocus() {
@@ -366,7 +391,17 @@ void Widget::setupStep() {
 		}
 	}, getStep()->lifetime());
 
+	_panel->showShape(getStep()->exdShape());
+
 	getStep()->finishInit();
+}
+
+QRect Widget::exdSide() const {
+	if (width() < style::ConvertScale(760)) {
+		return rect();
+	}
+	const auto left = width() / 2;
+	return QRect(left, 0, width() - left, height());
 }
 
 void Widget::historyMove(StackAction action, Animate animate) {
@@ -394,15 +429,15 @@ void Widget::historyMove(StackAction action, Animate animate) {
 
 	getStep()->prepareShowAnimated(wasStep);
 	if (wasStep->hasCover() != getStep()->hasCover()) {
-		_nextTopFrom = wasStep->contentTop() + st::introNextTop;
 		_controlsTopFrom = wasStep->hasCover() ? st::introCoverHeight : 0;
-		_coverShownAnimation.start(
-			[this] { updateControlsGeometry(); },
-			0.,
-			1.,
-			st::introCoverDuration,
-			wasStep->hasCover() ? anim::linear : anim::easeOutCirc);
 	}
+	_nextTopFrom = wasStep->contentTop() + wasStep->exdNextTop();
+	_coverShownAnimation.start(
+		[this] { updateControlsGeometry(); },
+		0.,
+		1.,
+		st::introCoverDuration,
+		anim::easeOutCirc);
 
 	_stepLifetime.destroy();
 	if (action == StackAction::Forward || action == StackAction::Replace) {
@@ -440,6 +475,7 @@ void Widget::hideAndDestroy(object_ptr<Ui::FadeWrap<Ui::RpWidget>> widget) {
 }
 
 void Widget::fixOrder() {
+	_connectHost->raise();
 	_next->raise();
 	if (_update) _update->raise();
 	if (_changeLanguage) _changeLanguage->raise();
@@ -463,7 +499,7 @@ void Widget::moveToStep(Step *step, StackAction action, Animate animate) {
 
 void Widget::appendStep(Step *step) {
 	_stepHistory.push_back(step);
-	step->setGeometry(rect());
+	step->setGeometry(exdSide());
 	step->setGoCallback([=](Step *step, StackAction action, Animate animate) {
 		if (action == StackAction::Back) {
 			backRequested();
@@ -528,7 +564,7 @@ void Widget::showTerms() {
 	}
 	if (_changeLanguage) {
 		_changeLanguage->toggle(
-			!_terms && !_resetAccount && _nextShown,
+			!_terms && !_resetAccount,
 			anim::type::normal);
 	}
 }
@@ -716,7 +752,7 @@ void Widget::showControls() {
 	}
 	if (_changeLanguage) {
 		_changeLanguage->toggle(
-			!_resetAccount && !_terms && _nextShown,
+			!_resetAccount && !_terms,
 			anim::type::instant);
 	}
 	if (_terms) {
@@ -727,6 +763,19 @@ void Widget::showControls() {
 
 void Widget::setupNextButton() {
 	_next->entity()->setClickedCallback([=] { getStep()->submit(); });
+	_next->entity()->setTextTransform(
+		Ui::RoundButtonTextTransform::NoTransform);
+	getStep()->exdNextEnabled(
+	) | rpl::on_next([=](bool enabled) {
+		const auto button = _next->entity();
+		button->setDisabled(!enabled);
+		button->setBrushOverride(enabled
+			? std::optional<QBrush>()
+			: st::windowBgOver->b);
+		button->setTextFgOverride(enabled
+			? std::optional<QColor>()
+			: st::windowSubTextFg->c);
+	}, _stepLifetime);
 
 	_next->entity()->setText(getStep()->nextButtonText(
 	) | rpl::filter([](const QString &text) {
@@ -742,7 +791,7 @@ void Widget::setupNextButton() {
 		_nextShown = visible;
 		if (_changeLanguage) {
 			_changeLanguage->toggle(
-				!_resetAccount && !_terms && _nextShown,
+				!_resetAccount && !_terms,
 				anim::type::normal);
 		}
 		_nextShownAnimation.start(
@@ -813,8 +862,19 @@ void Widget::resizeEvent(QResizeEvent *e) {
 		return;
 	}
 	for (const auto step : _stepHistory) {
-		step->setGeometry(rect());
+		step->setGeometry(exdSide());
 	}
+	const auto side = exdSide();
+	_panel->setGeometry(0, 0, side.x(), height());
+	_panel->setVisible(side.x() > 0);
+	const auto host = QSize(
+		std::min(side.width(), style::ConvertScale(260)),
+		style::ConvertScale(56));
+	_connectHost->setGeometry(
+		side.x(),
+		height() - host.height(),
+		host.width(),
+		host.height());
 
 	updateControlsGeometry();
 	floatPlayerAreaUpdated();
@@ -828,6 +888,10 @@ void Widget::updateControlsGeometry() {
 		_controlsTopFrom,
 		getStep()->hasCover() ? st::introCoverHeight : 0,
 		shown);
+	const auto side = exdSide();
+	const auto center = [&](int width) {
+		return side.x() + (side.width() - width) / 2;
+	};
 	_settings->moveToRight(skip, controlsTop + skip);
 	if (_testModeLabel) {
 		_testModeLabel->moveToRight(
@@ -841,32 +905,33 @@ void Widget::updateControlsGeometry() {
 			skip + _settings->width() + skip,
 			_settings->y());
 	}
-	_back->moveToLeft(0, controlsTop);
+	_back->moveToLeft(side.x() + skip, controlsTop + skip);
 
-	auto nextTopTo = getStep()->contentTop() + st::introNextTop;
+	auto nextTopTo = getStep()->contentTop() + getStep()->exdNextTop();
 	auto nextTop = anim::interpolate(_nextTopFrom, nextTopTo, shown);
 	const auto shownAmount = _nextShownAnimation.value(_nextShown ? 1. : 0.);
 	const auto realNextTop = anim::interpolate(
 		nextTop + st::introNextSlide,
 		nextTop,
 		shownAmount);
-	_next->moveToLeft((width() - _next->width()) / 2, realNextTop);
+	_next->moveToLeft(center(_next->width()), realNextTop);
 	getStep()->setShowAnimationClipping(shownAmount > 0
 		? QRect(0, 0, width(), realNextTop)
 		: QRect());
 	if (_changeLanguage) {
-		_changeLanguage->moveToLeft(
-			(width() - _changeLanguage->width()) / 2,
-			_next->y() + _next->height() + _changeLanguage->height());
+		_changeLanguage->moveToRight(
+			skip + _settings->width() + skip,
+			_settings->y()
+				+ (_settings->height() - _changeLanguage->height()) / 2);
 	}
 	if (_resetAccount) {
 		_resetAccount->moveToLeft(
-			(width() - _resetAccount->width()) / 2,
+			center(_resetAccount->width()),
 			height() - st::introResetBottom - _resetAccount->height());
 	}
 	if (_terms) {
 		_terms->moveToLeft(
-			(width() - _terms->width()) / 2,
+			center(_terms->width()),
 			height() - st::introTermsBottom - _terms->height());
 	}
 }

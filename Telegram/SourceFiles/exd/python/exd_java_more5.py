@@ -296,9 +296,8 @@ class StaticLayout(Layout):
             return self
 
         def __getattr__(self, name):
-            if name.startswith("set"):
-                return lambda *a, **k: self
-            raise AttributeError(name)
+            import _compat
+            return _compat.bean(self, "android.text.StaticLayout$Builder", name)
 
         def build(self):
             layout = StaticLayout(self._text, self._paint, self._width, self._align, self._mult, self._add)
@@ -499,9 +498,8 @@ class LayoutTransition(JavaObject):
     CHANGING = 4
 
     def __getattr__(self, name):
-        if name.startswith(("set", "enable", "disable", "add", "remove")):
-            return lambda *a, **k: None
-        raise AttributeError(name)
+        import _compat
+        return _compat.bean(self, "android.animation.LayoutTransition", name)
 
 
 # Frames
@@ -620,9 +618,8 @@ class InsetDrawable(android_views.Drawable):
         return inner() if callable(inner) else {"kind": "flat", "color": 0}
 
     def __getattr__(self, name):
-        if name.startswith("set"):
-            return lambda *a, **k: None
-        raise AttributeError(name)
+        import _compat
+        return _compat.bean(self, "android.graphics.drawable.InsetDrawable", name)
 
 
 class PathShape(JavaObject):
@@ -654,9 +651,8 @@ class ShapeDrawable(android_views.Drawable):
         return {"kind": "flat", "color": int(getattr(self._paint, "color", 0) or 0)}
 
     def __getattr__(self, name):
-        if name.startswith("set"):
-            return lambda *a, **k: None
-        raise AttributeError(name)
+        import _compat
+        return _compat.bean(self, "android.graphics.drawable.ShapeDrawable", name)
 
 
 class ClipDrawable(InsetDrawable):
@@ -779,9 +775,8 @@ class AnimatedEmojiDrawable(android_views.Drawable):
         return {"kind": "flat", "color": 0}
 
     def __getattr__(self, name):
-        if name.startswith(("set", "add", "remove", "update")):
-            return lambda *a, **k: None
-        raise AttributeError(name)
+        import _compat
+        return _compat.bean(self, "org.telegram.ui.Components.AnimatedEmojiDrawable", name)
 
 
 def _row(context, vertical=False):
@@ -1437,9 +1432,8 @@ class AvatarDrawable(android_views.Drawable):
         return {"kind": "flat", "color": self.getColor()}
 
     def __getattr__(self, name):
-        if name.startswith(("set", "draw", "update")):
-            return lambda *a, **k: None
-        raise AttributeError(name)
+        import _compat
+        return _compat.bean(self, "org.telegram.ui.Components.AvatarDrawable", name)
 
 
 class RippleDrawable(android_views.Drawable):
@@ -1454,9 +1448,8 @@ class RippleDrawable(android_views.Drawable):
         return inner() if callable(inner) else {"kind": "flat", "color": 0}
 
     def __getattr__(self, name):
-        if name.startswith(("set", "jump")):
-            return lambda *a, **k: None
-        raise AttributeError(name)
+        import _compat
+        return _compat.bean(self, "android.graphics.drawable.RippleDrawable", name)
 
 
 # Views
@@ -1681,7 +1674,8 @@ class ChatMessageCell(android_views.View):
         return False
 
     def getDelegate(self):
-        return None
+        import exd_hook_sites
+        return exd_hook_sites.instance("ChatMessageCellDelegate")
 
 
 # Popups
@@ -1758,9 +1752,8 @@ class PopupWindow(JavaObject):
             _listener_call(self._dismiss)
 
     def __getattr__(self, name):
-        if name.startswith("set"):
-            return lambda *a, **k: None
-        raise AttributeError(name)
+        import _compat
+        return _compat.bean(self, "android.widget.PopupWindow", name)
 
 
 class ActionBarPopupWindow(PopupWindow):
@@ -1832,29 +1825,14 @@ android_views.View.getViewTreeObserver = _view_tree_observer
 
 # Fragments
 
-class _ActionBar(JavaObject):
-    def __init__(self):
-        self.title = ""
-
-    def setTitle(self, title, *args):
-        self.title = str(title or "")
-
-    def getTitle(self):
-        return self.title
-
-    def __getattr__(self, name):
-        if name.startswith(("set", "create", "add")):
-            return lambda *a, **k: _compat.Stub("ActionBar")
-        raise AttributeError(name)
-
-
 class BaseFragment(JavaObject):
     _java_name = "org.telegram.ui.ActionBar.BaseFragment"
 
     def __init__(self, args=None, *rest):
         self.arguments = args
         self.fragmentView = None
-        self.actionBar = _ActionBar()
+        import exd_java_more2
+        self.actionBar = exd_java_more2.ActionBar()
         self.currentAccount = 0
         self._handle = None
 
@@ -2046,9 +2024,8 @@ class ImageReceiver(JavaObject):
         return self._bitmap is not None
 
     def __getattr__(self, name):
-        if name.startswith(("set", "draw", "onAttached", "onDetached", "clear", "start", "stop")):
-            return lambda *a, **k: None
-        raise AttributeError(name)
+        import _compat
+        return _compat.bean(self, "org.telegram.messenger.ImageReceiver", name)
 
 
 # Share
@@ -2546,9 +2523,8 @@ class _LayoutManager(JavaObject):
         self.orientation = orientation
 
     def __getattr__(self, name):
-        if name.startswith(("set", "scroll")):
-            return lambda *a, **k: None
-        raise AttributeError(name)
+        import _compat
+        return _compat.bean(self, "androidx.recyclerview.widget.LinearLayoutManager", name)
 
 
 class _GridLayoutManager(_LayoutManager):
@@ -2638,9 +2614,8 @@ class RecyclerView(android_views.ScrollView):
             self._list.addView(view)
 
     def __getattr__(self, name):
-        if name.startswith(("set", "add", "scroll", "smooth", "remove", "invalidate")):
-            return lambda *a, **k: None
-        raise AttributeError(name)
+        import _compat
+        return _compat.bean(self, "androidx.recyclerview.widget.RecyclerView", name)
 
 
 # Web and text helpers
@@ -2970,9 +2945,8 @@ class _Animation(JavaObject):
                     pass
 
     def __getattr__(self, name):
-        if name.startswith(("set", "cancel", "reset", "initialize")):
-            return lambda *a, **k: None
-        raise AttributeError(name)
+        import _compat
+        return _compat.bean(self, "android.view.animation.Animation", name)
 
 
 AlphaAnimation = type("AlphaAnimation", (_Animation,), {"_java_name": "android.view.animation.AlphaAnimation"})
@@ -3258,11 +3232,8 @@ class ProxyController(JavaObject):
             _open_link("tg://socks?server=%s&port=%s&user=%s&pass=%s" % (address, port, user or "", password or ""))
 
     def __getattr__(self, name):
-        if name.startswith(("is", "has")):
-            return lambda *a, **k: False
-        if name.startswith("get"):
-            return lambda *a, **k: None
-        return lambda *a, **k: None
+        import _compat
+        return _compat.bean(self, "com.exteragram.messenger.proxy.ProxyController", name)
 
 
 class StickersAlert(Dialog):
@@ -3757,6 +3728,20 @@ class BasePill(android_views.FrameLayout):
         super().__init__(context)
         self._data = None
         self._text = ""
+        self.textView = android_views.TextView(context)
+        self.iconView = android_views.ImageView(context)
+        self.addView(self.iconView)
+        self.addView(self.textView)
+        self._tags = {}
+
+    def setTag(self, key, value=None):
+        self._tags[key if value is not None else None] = key if value is None else value
+
+    def getTag(self, key=None):
+        return self._tags.get(key)
+
+    def displayText(self):
+        return str(self.textView.getText() or "") or self._text
 
     def getPillId(self):
         return type(self).__name__.lower()
@@ -3778,6 +3763,7 @@ class BasePill(android_views.FrameLayout):
 
     def setText(self, text, *args):
         self._text = str(text or "")
+        self.textView.setText(self._text)
 
     def getText(self):
         return self._text
@@ -3787,7 +3773,18 @@ class WeatherPill(BasePill):
     _java_name = "com.exteragram.messenger.pillstack.ui.pills.weather.WeatherPill"
 
     def getPillId(self):
-        return "weather"
+        return 1
+
+    def onUpdateData(self, *args):
+        self.setData(self._data, False)
+
+    def setData(self, state, *args):
+        self._data = state
+        if state is not None:
+            self.setText("%s %s" % (getattr(state, "emoji", ""), getattr(state, "temperature", "")))
+
+    def updateColors(self, *args):
+        return None
 
 
 class _PillCreator(JavaObject):
@@ -3802,9 +3799,11 @@ class _PillInfo(JavaObject):
 
     def __init__(self, *args):
         self.args = args
-        self.id = next((a for a in args if isinstance(a, str)), "pill")
-        texts = [a for a in args if isinstance(a, str)]
-        self.name = texts[1] if len(texts) > 1 else self.id
+        texts = [str(a) for a in args if isinstance(a, str)]
+        first = args[0] if args else "pill"
+        self.id = str(int(first)) if isinstance(first, int) else str(first)
+        names = texts[1:] if isinstance(first, str) else texts
+        self.name = names[0] if names else self.id
         self.creator = next((a for a in args if hasattr(a, "create")), None)
 
 
@@ -3865,7 +3864,8 @@ class PillRegistry(JavaObject):
         pill = None
         if creator is not None:
             try:
-                pill = creator.create(None, None)
+                import _compat
+                pill = creator.create(_compat._LaunchActivity.instance, None)
             except Exception:
                 pill = None
         if pill is None:
@@ -3873,6 +3873,7 @@ class PillRegistry(JavaObject):
         owner = PillRegistry._owner()
         entry = {"info": info, "pill": pill, "owner": owner, "menu": None}
         PillRegistry._pills[pill_id] = entry
+        PillRegistry._sync()
         if pill_id not in list(PillStackConfig.activePills):
             PillStackConfig.activePills.add(pill_id)
         try:
@@ -3897,8 +3898,25 @@ class PillRegistry(JavaObject):
         return True
 
     @staticmethod
+    def _sync():
+        try:
+            import extera_host
+            extera_host.sync_ui_hooks()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _alive(entry):
+        owner = entry.get("owner")
+        if owner is None:
+            return True
+        import extera_host
+        return any(r.instance is owner for r in list(extera_host._records.values()))
+
+    @staticmethod
     def unregister(pill_id, *args):
         entry = PillRegistry._pills.pop(str(pill_id), None)
+        PillRegistry._sync()
         if entry and entry.get("owner") is not None and entry.get("menu"):
             try:
                 entry["owner"].remove_menu_item(entry["menu"])
@@ -4018,9 +4036,30 @@ class AppUtils(JavaObject):
         return _Gson()
 
 
+class _SettingCellFactory(JavaObject):
+    _java_name = "org.telegram.ui.SettingsActivity$SettingCell$Factory"
+
+    @staticmethod
+    def of(id: int, color: int, color2: int, icon: int, title, *args):
+        import exd_java_more2
+        item = exd_java_more2.UItem("settingscell", int(id), int(icon), str(title or ""))
+        item.iconResId = int(icon)
+        item.color = int(color)
+        item.color2 = int(color2)
+        if args and args[0] is not None:
+            item.subtext = str(args[0])
+        return item
+
+
+class _SettingCell(android_views.FrameLayout):
+    _java_name = "org.telegram.ui.SettingsActivity$SettingCell"
+    Factory = _SettingCellFactory
+
+
 class SettingsActivity(_LinkFragment):
     _java_name = "org.telegram.ui.SettingsActivity"
     _link = "tg://settings"
+    SettingCell = _SettingCell
 
 
 class _ColorPickerDelegate(JavaObject):
@@ -4363,7 +4402,7 @@ _register = [
     _TimeSetListener, TimePickerDialog, ClipDescription, AlarmManager, SessionsActivity, CacheControlActivity,
     TopicsFragment, ProxyController, StickersAlert, ArticleViewer, TranslateAlert2, Iterable, Application,
     _MeasureSpec, _ScaleType, _MentionsAdapter, _DialogsSearchAdapter, BasePill, WeatherPill, _PillCreator,
-    _PillInfo, PillStackConfig, PillRegistry, AppUtils, SettingsActivity, _ColorPickerDelegate, ColorPicker,
+    _PillInfo, PillStackConfig, PillRegistry, AppUtils, SettingsActivity, _SettingCell, _SettingCellFactory, _ColorPickerDelegate, ColorPicker,
     UniversalRecyclerView, MediaFormat, MediaExtractor, AudioTrack,
 ]
 exd_java._register(*_register)

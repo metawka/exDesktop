@@ -6,6 +6,27 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/local_url_handlers.h"
+#include "ui/boxes/country_select_box.h"
+#include "ui/boxes/choose_font_box.h"
+#include <QtCore/QJsonArray>
+#include <QtCore/QJsonObject>
+#include <QtCore/QTimer>
+#include "styles/style_layers.h"
+#include "ui/widgets/checkbox.h"
+#include "ui/wrap/vertical_layout.h"
+#include "ui/layers/generic_box.h"
+#include "base/unixtime.h"
+#include "api/api_who_reacted.h"
+#include "boxes/story_drafts_box.h"
+#include "boxes/story_privacy_box.h"
+#include "chat_helpers/emoji_sets_manager.h"
+#include "info/channel_statistics/boosts/giveaway/giveaway_type_row.h"
+#include "passport/ui/passport_form_row.h"
+#include "calls/calls_instance.h"
+#include "calls/group/calls_group_call.h"
+#include "calls/group/calls_group_common.h"
+#include "exd/exd_full_player.h"
+#include "intro/intro_widget.h"
 
 #include "ayu/features/message_shot/message_shot.h"
 
@@ -63,6 +84,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_birthday.h"
 #include "data/data_channel.h"
 #include "data/data_document.h"
+#include "data/data_media_types.h"
 #include "data/data_poll.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -95,6 +117,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "wallet/wallet_panel.h"
 #include "wallet/wallet_ton_connect_link.h"
 #include "apiwrap.h"
+#include "window/themes/window_theme.h"
 
 #include "styles/style_chat_helpers.h"
 
@@ -1966,13 +1989,289 @@ bool ShowExdTestBox(
 		Window::SessionController *controller,
 		const Match &match,
 		const QVariant &context) {
-	if (!controller
-		|| !QFile::exists(cWorkingDir() + u"exd_test.enable"_q)) {
+	if (!QFile::exists(cWorkingDir() + u"exd_test.enable"_q)) {
 		return false;
+	}
+	if (!controller) {
+		const auto kind = match->captured(1);
+		const auto window = QApplication::activeWindow()
+			? QApplication::activeWindow()
+			: Core::App().activePrimaryWindow()
+			? Core::App().activePrimaryWindow()->widget().get()
+			: nullptr;
+		if (!window) {
+			return false;
+		} else if (kind == u"intro"_q) {
+			for (const auto widget : window->findChildren<QWidget*>()) {
+				if (const auto intro = dynamic_cast<Intro::Widget*>(widget)) {
+					intro->exdTestStep(match->captured(3).toInt());
+					return true;
+				}
+			}
+		} else if (kind == u"grab"_q) {
+			const auto folder = cWorkingDir() + u"tdata/exd_test/"_q;
+			QDir().mkpath(folder);
+			window->grab().save(folder + u"grab.png"_q);
+			return true;
+		}
+		return false;
+	}
+	if (match->captured(1) == u"perm"_q
+		&& !match->captured(3).isEmpty()) {
+		const auto index = match->captured(3).toInt();
+		const auto path = cWorkingDir()
+			+ u"tdata/plugins/plugins/word_counter.plugin"_q;
+		if (index == 1) {
+			Exd::Plugins::ShowPortedPlugins(controller);
+		} else if (index == 2) {
+			Exd::Plugins::RunGuard(controller, path, QString());
+		} else if (index == 3) {
+			const auto self = controller->session().user();
+			controller->session().api().request(MTPmessages_Search(
+				MTP_flags(0),
+				self->input(),
+				MTP_string(),
+				MTP_inputPeerEmpty(),
+				MTPInputPeer(),
+				MTPVector<MTPReaction>(),
+				MTPint(),
+				MTP_inputMessagesFilterMusic(),
+				MTP_int(0),
+				MTP_int(0),
+				MTP_int(0),
+				MTP_int(0),
+				MTP_int(1),
+				MTP_int(0),
+				MTP_int(0),
+				MTP_long(0)
+			)).done([=](const MTPmessages_Messages &result) {
+				result.match([](const MTPDmessages_messagesNotModified &) {
+				}, [&](const auto &data) {
+					auto &owner = self->owner();
+					owner.processUsers(data.vusers());
+					owner.processChats(data.vchats());
+					for (const auto &message : data.vmessages().v) {
+						const auto item = owner.addNewMessage(
+							message,
+							MessageFlags(),
+							NewMessageType::Existing);
+						const auto media = item ? item->media() : nullptr;
+						const auto document = media
+							? media->document()
+							: nullptr;
+						if (document) {
+							Media::Player::instance()->play(
+								AudioMsgId(document, item->fullId()));
+							Media::Player::instance()->pause(
+								AudioMsgId::Type::Song);
+						}
+					}
+				});
+			}).send();
+		} else if (index == 4) {
+			Window::Theme::ToggleNightMode();
+			Window::Theme::KeepApplied();
+		} else if (index == 5) {
+			Exd::Config::Instance().setBool(
+				u"feed_wide_posts"_q,
+				match->captured(4).toInt() != 0);
+		}
+		return true;
+	}
+	if (match->captured(1) == u"perm"_q) {
+		const auto id = [&] {
+			for (const auto &entry : Exd::Plugins::Call(u"list"_q).toArray()) {
+				return entry.toObject().value(u"id"_q).toString();
+			}
+			return QString();
+		}();
+		Exd::Plugins::ShowPermissionAlert(controller, QJsonObject{
+			{ u"message"_q, tr::lng_exd_perm_request_about(tr::now) },
+			{ u"exd"_q, QJsonObject{
+				{ u"kind"_q, u"net"_q },
+				{ u"plugin"_q, id },
+				{ u"target"_q, u"example.com"_q },
+			} },
+			{ u"buttons"_q, QJsonArray{
+				QJsonObject{ { u"which"_q, -1 }, { u"text"_q, tr::lng_box_yes(tr::now) } },
+				QJsonObject{ { u"which"_q, -2 }, { u"text"_q, tr::lng_cancel(tr::now) } },
+			} },
+		}, [](QJsonValue) {});
+		return true;
 	}
 	if (match->captured(1) == u"profile"_q) {
 		controller->showSection(
 			Info::Stories::MakeMyProfile(controller->session().user()));
+		return true;
+	} else if (match->captured(1) == u"player"_q) {
+		if (const auto history = controller->activeChatCurrent().history()) {
+			for (const auto &block : history->blocks) {
+				for (const auto &view : block->messages) {
+					const auto item = view->data();
+					const auto media = item->media();
+					const auto document = media ? media->document() : nullptr;
+					if (document && document->isSong()) {
+						Media::Player::instance()->play(
+							AudioMsgId(document, item->fullId()));
+						if (match->captured(3).isEmpty()) {
+							Exd::FullPlayer::Show(controller);
+						}
+						return true;
+					}
+				}
+			}
+		}
+		Exd::FullPlayer::Show(controller);
+		return true;
+	} else if (match->captured(1) == u"screens"_q) {
+		const auto index = match->captured(3).toInt();
+		const auto self = controller->session().user();
+		if (index == 0) {
+			controller->show(
+				Box<Ui::Emoji::ManageSetsBox>(&controller->session()));
+		} else if (index == 1) {
+			const auto preview = [] {
+				const auto ratio = style::DevicePixelRatio();
+				auto result = QImage(
+					QSize(st::boxWidth, st::boxWidth) * ratio,
+					QImage::Format_ARGB32_Premultiplied);
+				result.setDevicePixelRatio(ratio);
+				result.fill(st::windowBgOver->c);
+				return result;
+			};
+			controller->show(Box(
+				Ui::ChooseFontBox,
+				Fn<QImage()>(preview),
+				QString(),
+				Fn<void(QString)>([](QString) {})));
+		} else if (index == 2) {
+			controller->show(Box([](not_null<Ui::GenericBox*> box) {
+				using Row = Giveaway::GiveawayTypeRow;
+				using Type = Row::Type;
+				box->setTitle(rpl::single(u"Giveaway"_q));
+				const auto inner = box->verticalLayout();
+				const auto group = std::make_shared<Ui::RadioenumGroup<Type>>(
+					Type::Random);
+				for (const auto type : { Type::Random, Type::SpecificUsers }) {
+					inner->add(object_ptr<Row>(
+						inner,
+						type,
+						rpl::single(u"Subtitle"_q),
+						false))->addRadio(group);
+				}
+				box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+			}));
+		} else if (index == 3) {
+			ShowStoryDraftsBox(controller);
+		} else if (index == 4) {
+			controller->show(ChooseStoryPostAsBox({
+				.controller = controller,
+				.peers = { self },
+				.selected = self,
+				.done = [](not_null<PeerData*>) {},
+			}));
+		} else if (index == 5) {
+			controller->show(Box([](not_null<Ui::GenericBox*> box) {
+				box->setTitle(rpl::single(u"Passport"_q));
+				const auto inner = box->verticalLayout();
+				for (auto i = 0; i != 4; ++i) {
+					inner->add(object_ptr<Passport::Ui::FormRow>(
+						inner))->updateContent(
+							u"Document %1"_q.arg(i + 1),
+							u"Description"_q,
+							(i == 1),
+							(i == 2),
+							anim::type::instant);
+				}
+				box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+			}));
+		} else if (index == 6) {
+			const auto window = controller->widget()->window();
+			for (const auto widget : window->findChildren<QWidget*>()) {
+				const auto field = dynamic_cast<Ui::InputField*>(widget);
+				if (field && field->isVisible()
+					&& field->mapTo(window, QPoint()).y()
+						> window->height() / 2) {
+					const auto fill = match->captured(4).toInt() == 1;
+					field->setTextWithTags({ fill
+						? (u"123456789:AAH"_q + QString(32, QChar('x')))
+						: QString() });
+					break;
+				}
+			}
+		} else if (index == 7) {
+			Exd::Config::Instance().setBool(
+				u"exd_paste_guard"_q,
+				match->captured(4).toInt() == 1);
+		} else if (index == 8) {
+			controller->showToast(Api::FormatReadDate(
+				base::unixtime::now(),
+				QDateTime::currentDateTime()));
+		}
+		return true;
+	} else if (match->captured(1) == u"conf"_q) {
+		const auto action = match->captured(3).toInt();
+		auto &calls = Core::App().calls();
+		const auto log = [](const QString &line) {
+			auto file = QFile(cWorkingDir() + u"exd_conf.log"_q);
+			if (file.open(QIODevice::Append)) {
+				file.write((QTime::currentTime().toString(u"HH:mm:ss.zzz "_q)
+					+ line
+					+ u"\n"_q).toUtf8());
+			}
+		};
+		if (action == 0) {
+			if (!calls.inCall() && !calls.inGroupCall()) {
+				log(u"start"_q);
+				calls.startOrJoinConferenceCall({
+					.show = controller->uiShow(),
+					.muted = true,
+				});
+			}
+			return true;
+		}
+		const auto call = calls.currentGroupCall();
+		if (!call) {
+			log(u"no call"_q);
+			return true;
+		}
+		if (action == 1) {
+			log(u"state=%1 instance=%2 muted=%3 camera=%4 screen=%5 frames=%6"_q
+				.arg(int(call->state()))
+				.arg(int(call->instanceState()))
+				.arg(int(call->muted()))
+				.arg(call->isSharingCamera() ? 1 : 0)
+				.arg(call->isSharingScreen() ? 1 : 0)
+				.arg(call->hasVideoWithFrames() ? 1 : 0));
+		} else if (action == 2) {
+			auto best = (QWidget*)nullptr;
+			for (const auto widget : QApplication::topLevelWidgets()) {
+				if (widget->isVisible()
+					&& !widget->isMinimized()
+					&& (!best || widget->width() * widget->height()
+						> best->width() * best->height())) {
+					best = widget;
+				}
+			}
+			if (best) {
+				const auto id = u"desktop_capturer_window_%1"_q.arg(
+					qulonglong(best->winId()));
+				log(u"share "_q + id);
+				call->toggleScreenSharing(id);
+			}
+		} else if (action == 3) {
+			log(u"unshare"_q);
+			call->toggleScreenSharing(std::nullopt);
+		} else if (action == 4) {
+			log(u"hangup"_q);
+			call->hangup();
+		}
+		return true;
+	} else if (match->captured(1) == u"gift"_q) {
+		Ui::ChooseStarGiftRecipient(controller);
+		return true;
+	} else if (match->captured(1) == u"country"_q) {
+		controller->show(Box<Ui::CountrySelectBox>());
 		return true;
 	} else if (match->captured(1) == u"third"_q) {
 		auto &columns = controller->columns();
@@ -1985,6 +2284,21 @@ bool ShowExdTestBox(
 	} else if (match->captured(1) == u"esc"_q) {
 		controller->hideLayer(anim::type::instant);
 		controller->window().hideSettingsAndLayer();
+		return true;
+	} else if (match->captured(1) == u"newwin"_q) {
+		const auto index = match->captured(3).toInt();
+		auto peer = (PeerData*)controller->session().user().get();
+		auto i = 0;
+		for (const auto &row : controller->session().data().chatsList()->indexed()->all()) {
+			if (const auto history = row->history()) {
+				if (++i == index) {
+					peer = history->peer;
+					break;
+				}
+			}
+		}
+		LOG(("ExdTest: newwin index=%1 peer=%2 name=%3").arg(index).arg(peer->id.value).arg(peer->name()));
+		controller->showInNewWindow(Window::SeparateId(not_null<PeerData*>(peer)));
 		return true;
 	} else if (match->captured(1) == u"plugins"_q) {
 		Exd::Plugins::ShowPluginsWindow(controller);
@@ -2130,6 +2444,14 @@ bool ShowExdTestBox(
 				return;
 			}
 			const auto local = target->mapFromGlobal(global);
+			auto move = QMouseEvent(
+				QEvent::MouseMove,
+				QPointF(local),
+				QPointF(global),
+				Qt::NoButton,
+				Qt::NoButton,
+				Qt::NoModifier);
+			QApplication::sendEvent(target, &move);
 			auto press = QMouseEvent(
 				QEvent::MouseButtonPress,
 				QPointF(local),
@@ -2184,6 +2506,48 @@ bool ShowExdTestBox(
 					weak->setTextWithTags({});
 				}
 			});
+		} else if (!match->captured(3).isEmpty()) {
+			static auto Mirror = (QTimer*)nullptr;
+			if (!Mirror) {
+				Mirror = new QTimer(qApp);
+				const auto path = folder + u"mirror.jpg"_q;
+				QObject::connect(Mirror, &QTimer::timeout, [=] {
+					auto area = QRect();
+					auto list = std::vector<QWidget*>();
+					for (const auto top : QApplication::topLevelWidgets()) {
+						if (top->isVisible()
+							&& top->width() > 40
+							&& !top->isMinimized()
+							&& !top->testAttribute(Qt::WA_DontShowOnScreen)
+							&& top->windowOpacity() > 0.) {
+							list.push_back(top);
+							area = area.united(top->geometry());
+						}
+					}
+					if (area.isEmpty()) {
+						return;
+					}
+					ranges::sort(list, std::greater<>(), [](QWidget *top) {
+						return top->width() * top->height();
+					});
+					auto image = QImage(area.size(), QImage::Format_RGB32);
+					image.fill(Qt::black);
+					{
+						auto p = QPainter(&image);
+						for (const auto top : list) {
+							if (!top->inherits("QOpenGLWidget")) {
+								p.drawPixmap(
+									top->geometry().translated(-area.topLeft()),
+									top->grab());
+							}
+						}
+					}
+					image.save(path + u".tmp"_q, "JPG", 80);
+					QFile::remove(path);
+					QFile::rename(path + u".tmp"_q, path);
+				});
+			}
+			Mirror->start(std::max(match->captured(3).toInt(), 150));
 		} else {
 			grab(u"grab"_q);
 		}
@@ -2599,7 +2963,7 @@ const std::vector<LocalUrlHandler> &LocalUrlHandlers() {
 			ShowExdBadge
 		},
 		{
-			u"^exd_test_box/?\\?kind=(install|port|profile|crash|rmb|forward|archive|archiveread|close|self|state|third|menu|esc|plugins|md3|lmb|fuzz|paste|ai|feed|probe|pwresize|kpm|shot|pinned|scheduled|groups|toast|type|grab)(&x=(\\d+)&y=(\\d+))?(&|$)"_q,
+			u"^exd_test_box/?\\?kind=(install|port|profile|crash|rmb|forward|archive|archiveread|close|self|state|third|menu|esc|plugins|md3|lmb|fuzz|paste|ai|feed|probe|pwresize|kpm|shot|pinned|scheduled|groups|toast|type|grab|newwin|player|gift|country|screens|conf|intro|perm)(&x=(\\d+)&y=(\\d+))?(&|$)"_q,
 			ShowExdTestBox
 		},
 		{

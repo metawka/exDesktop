@@ -677,6 +677,8 @@ def java_subclass(java_class=None, *interfaces, methods=None, constructors=None,
 
 
 class PyObj(Base):
+    obj = None
+
     def __init__(self, obj=None):
         self.__dict__["obj"] = obj
         super().__init__()

@@ -1,4 +1,5 @@
 #include "exd/exd_plugins_ui.h"
+#include "exd/exd_loading_skeleton.h"
 #include "base/event_filter.h"
 
 #include "base/unixtime.h"
@@ -18,6 +19,7 @@
 #include "core/application.h"
 #include "styles/style_chat_helpers.h"
 #include "exd/exd_grouped_row.h"
+#include "exd/exd_view_kit.h"
 #include "styles/style_boxes.h"
 #include "ui/chat/attach/attach_prepare.h"
 #include "api/api_common.h"
@@ -30,6 +32,7 @@
 #include "core/ui_integration.h"
 #include "core/file_utilities.h"
 #include "exd/exd_plugins.h"
+#include "exd/exd_widgets.h"
 #include "ui/painter.h"
 #include "exd/exd_config.h"
 #include "history/history.h"
@@ -54,10 +57,12 @@
 #include "ui/widgets/labels.h"
 #include "ui/widgets/popup_menu.h"
 #include "ui/wrap/vertical_layout.h"
+#include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "exd/exd_plugin_trust.h"
 #include "exd/exd_plugin_guard.h"
 #include "exd/exd_plugin_porter.h"
+#include "exd/exd_wide_box.h"
 #include "data/data_channel.h"
 #include "data/data_peer_values.h"
 #include "boxes/translate_box.h"
@@ -65,6 +70,7 @@
 #include "ui/wrap/slide_wrap.h"
 #include "exd/exd_config.h"
 #include "base/timer.h"
+#include "base/call_delayed.h"
 #include "settings.h"
 #include "core/click_handler_types.h"
 #include "ui/effects/animations.h"
@@ -76,6 +82,7 @@
 #include "styles/style_settings.h"
 #include "styles/style_info.h"
 
+#include <QtWidgets/QMenu>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QFile>
@@ -96,6 +103,16 @@ namespace Exd::Plugins {
 namespace {
 
 std::weak_ptr<Ui::Show> PwShowOverride;
+QPointer<QWidget> PwShowRoot;
+
+void NotePortInstalled(const QString &path);
+
+[[nodiscard]] not_null<QWidget*> PwOuter(
+		not_null<Window::SessionController*> controller) {
+	return PwShowRoot
+		? not_null<QWidget*>(PwShowRoot.data())
+		: not_null<QWidget*>(controller->widget().get());
+}
 
 void PwShowBox(
 		not_null<Window::SessionController*> controller,
@@ -150,13 +167,145 @@ void ShowInput(
 	}));
 }
 
-void FillSettings(
+// Plugin settings
+class KitHolder final : public Ui::RpWidget {
+public:
+	KitHolder(QWidget *parent, not_null<QWidget*> content)
+	: RpWidget(parent)
+	, _content(content) {
+		content->setParent(this);
+		content->show();
+	}
+
+protected:
+	int resizeGetHeight(int newWidth) override {
+		const auto height = _content->hasHeightForWidth()
+			? _content->heightForWidth(newWidth)
+			: _content->sizeHint().height();
+		_content->setGeometry(0, 0, newWidth, height);
+		return height;
+	}
+
+private:
+	const not_null<QWidget*> _content;
+
+};
+
+using SettingUpdates = base::flat_map<int, Fn<void(const QJsonObject&)>>;
+
+[[nodiscard]] QJsonArray SettingItems(const QString &id) {
+	return Call(u"settings"_q, QJsonObject{ { u"id"_q, id } }).toArray();
+}
+
+[[nodiscard]] QJsonArray SettingShape(QJsonArray items) {
+	for (auto i = 0; i != items.size(); ++i) {
+		auto item = items[i].toObject();
+		item.remove(u"value"_q);
+		items[i] = item;
+	}
+	return items;
+}
+
+[[nodiscard]] QString SettingNumber(double value) {
+	const auto rounded = std::round(value);
+	return (std::abs(value - rounded) < 0.001)
+		? QString::number(int64(rounded))
+		: QString::number(value, 'f', 1);
+}
+
+void AddSettingSlider(
+		not_null<Ui::VerticalLayout*> container,
+		const QJsonObject &item,
+		int group,
+		Fn<void(QJsonValue)> changed,
+		SettingUpdates &updates) {
+	const auto min = item.value(u"min"_q).toDouble();
+	const auto max = item.value(u"max"_q).toDouble();
+	const auto step = std::max(item.value(u"step"_q).toDouble(), 0.001);
+	if (max <= min) {
+		return;
+	}
+	const auto count = std::clamp(
+		int(std::round((max - min) / step)) + 1,
+		2,
+		2000);
+	const auto valueAt = [=](int i) {
+		return (i >= count - 1) ? max : (min + std::max(i, 0) * step);
+	};
+	const auto indexOf = [=](double value) {
+		return std::clamp(
+			int(std::round((value - min) / step)),
+			0,
+			count - 1);
+	};
+	auto current = item.value(u"value"_q).toDouble();
+	if (current < min || current > max) {
+		current = item.value(u"default"_q).toDouble(min);
+	}
+	const auto px = [](int value) { return style::ConvertScale(value); };
+	const auto card = container->add(object_ptr<Ui::RpWidget>(container));
+	card->setProperty("exdGroup", group);
+	const auto title = Ui::CreateChild<Ui::FlatLabel>(
+		card,
+		item.value(u"text"_q).toString(),
+		st::boxLabel);
+	const auto label = Ui::CreateChild<Ui::FlatLabel>(
+		card,
+		SettingNumber(current),
+		st::boxLabel);
+	const auto slider = Ui::CreateChild<Ui::MediaSlider>(
+		card,
+		st::settingsScale);
+	slider->resize(slider->width(), px(28));
+	slider->setPseudoDiscrete(
+		count,
+		[=](int i) { return valueAt(i); },
+		valueAt(indexOf(current)),
+		[=](double value) { label->setText(SettingNumber(value)); },
+		[=](double value) {
+			label->setText(SettingNumber(value));
+			changed(value);
+		});
+	rpl::combine(
+		card->widthValue(),
+		label->widthValue()
+	) | rpl::on_next([=](int width, int labelWidth) {
+		if (width <= 0) {
+			return;
+		}
+		const auto left = px(22);
+		title->resizeToWidth(
+			std::max(width - 2 * left - labelWidth - px(12), px(60)));
+		title->moveToLeft(left, px(12), width);
+		label->moveToRight(left, px(12), width);
+		slider->resize(width - 2 * left, px(28));
+		slider->moveToLeft(
+			left,
+			px(12) + title->height() + px(6),
+			width);
+		card->resize(width, slider->y() + slider->height() + px(12));
+	}, card->lifetime());
+	card->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(card);
+		p.setRenderHint(QPainter::Antialiasing);
+		p.fillPath(Kit::GroupShape(card), Kit::RowFill());
+	}, card->lifetime());
+	updates[item.value(u"index"_q).toInt()] = [=](const QJsonObject &now) {
+		const auto value = now.value(u"value"_q).toDouble();
+		if (!slider->isChanging()) {
+			slider->setValue(indexOf(value) / double(count - 1));
+			label->setText(SettingNumber(value));
+		}
+	};
+}
+
+void FillSettingRows(
 		not_null<Ui::VerticalLayout*> container,
 		not_null<Window::SessionController*> controller,
-		const QString &id) {
-	const auto items = Call(u"settings"_q, QJsonObject{
-		{ u"id"_q, id },
-	}).toArray();
+		const QString &id,
+		const QJsonArray &items,
+		SettingUpdates &updates) {
+	updates.clear();
 	if (items.isEmpty()) {
 		auto enabled = false;
 		for (const auto &entry : Call(u"list"_q).toArray()) {
@@ -176,245 +325,233 @@ void FillSettings(
 			st::exdAboutPadding);
 		return;
 	}
-	const auto changed = [=](int index, QJsonValue value) {
-		Call(u"setting_changed"_q, QJsonObject{
-			{ u"id"_q, id },
-			{ u"index"_q, index },
-			{ u"value"_q, value },
-		});
+	const auto kindAt = [&](int i) {
+		return (i >= 0 && i < items.size())
+			? items[i].toObject().value(u"kind"_q).toString()
+			: QString();
+	};
+	const auto grouped = [&](int i) {
+		const auto kind = kindAt(i);
+		return (kind == u"switch"_q)
+			|| (kind == u"selector"_q)
+			|| (kind == u"input"_q)
+			|| (kind == u"edit_text"_q)
+			|| (kind == u"edittext"_q)
+			|| (kind == u"slider"_q)
+			|| (kind == u"text"_q);
 	};
 	Ui::AddSkip(container);
-	for (const auto &entry : items) {
-		const auto item = entry.toObject();
-		const auto kind = item.value(u"kind"_q).toString();
+	for (auto i = 0; i != items.size(); ++i) {
+		const auto item = items[i].toObject();
+		const auto kind = kindAt(i);
 		const auto index = item.value(u"index"_q).toInt();
 		const auto text = item.value(u"text"_q).toString();
 		const auto subtext = item.value(u"subtext"_q).toString();
-		const auto settingIcon = PluginMenuIcon(item.value(u"icon"_q).toString());
-		const auto rowStyle = [&](
-				const style::SettingsButton &plain,
-				const style::SettingsButton &iconed)
-		-> const style::SettingsButton & {
-			return settingIcon ? iconed : plain;
+		const auto group = (grouped(i - 1) ? 1 : 0)
+			| (grouped(i + 1) ? 2 : 0);
+		const auto changed = [=](QJsonValue value) {
+			Call(u"setting_changed"_q, QJsonObject{
+				{ u"id"_q, id },
+				{ u"index"_q, index },
+				{ u"value"_q, value },
+			});
 		};
-		const auto addRowIcon = [&](
-				not_null<Ui::AbstractButton*> button,
-				const style::SettingsButton &st) {
-			if (settingIcon) {
-				Settings::AddButtonIcon(button, st, { settingIcon });
+		const auto addRow = [&](QJsonObject data) {
+			if (!subtext.isEmpty()) {
+				data.insert(u"subtitle"_q, subtext);
 			}
+			data.insert(u"icon"_q, item.value(u"icon"_q));
+			const auto row = new Kit::Row(nullptr, data);
+			row->setProperty("exdGroup", group);
+			container->add(object_ptr<KitHolder>(container, row));
+			return row;
 		};
 		if (kind == u"header"_q) {
-			Ui::AddSkip(container);
-			Ui::AddSubsectionTitle(container, rpl::single(text));
+			container->add(object_ptr<KitHolder>(
+				container,
+				new Kit::Header(nullptr, text)));
 		} else if (kind == u"divider"_q) {
 			if (text.isEmpty()) {
 				Ui::AddSkip(container);
-				Ui::AddDivider(container);
 			} else {
-				Ui::AddDividerText(container, rpl::single(text));
-			}
-		} else if (kind == u"switch"_q) {
-			const auto &rowSt = rowStyle(
-				st::settingsButtonNoIcon,
-				st::settingsButton);
-			const auto button = container->add(
-				object_ptr<Ui::SettingsButton>(
-					container,
-					rpl::single(text),
-					rowSt));
-			addRowIcon(button, rowSt);
-			button->toggleOn(rpl::single(item.value(u"value"_q).toBool()));
-			button->toggledChanges(
-			) | rpl::on_next([=](bool value) {
-				changed(index, value);
-			}, button->lifetime());
-			if (!subtext.isEmpty()) {
 				container->add(
 					object_ptr<Ui::FlatLabel>(
 						container,
-						rpl::single(subtext),
+						text,
 						st::exdSubtitle),
-					st::exdPluginSubtextPadding);
+					style::margins(
+						style::ConvertScale(22),
+						style::ConvertScale(8),
+						style::ConvertScale(22),
+						style::ConvertScale(8)));
 			}
+		} else if (kind == u"switch"_q) {
+			const auto row = addRow({
+				{ u"title"_q, text },
+				{ u"checked"_q, item.value(u"value"_q).toBool() },
+			});
+			QObject::connect(row, &QAbstractButton::clicked, row, [=] {
+				row->setToggled(!row->toggled());
+				changed(row->toggled());
+			});
+			updates[index] = [=](const QJsonObject &now) {
+				const auto value = now.value(u"value"_q).toBool();
+				if (row->toggled() != value) {
+					row->setToggled(value);
+				}
+			};
 		} else if (kind == u"selector"_q) {
 			auto options = std::vector<QString>();
 			for (const auto &option : item.value(u"items"_q).toArray()) {
 				options.push_back(option.toString());
 			}
-			const auto current = std::make_shared<rpl::variable<int>>(
+			const auto current = std::make_shared<int>(
 				item.value(u"value"_q).toInt());
-			const auto label = current->value(
-			) | rpl::map([=](int value) {
+			const auto name = [=](int value) {
 				return (value >= 0 && value < int(options.size()))
 					? options[value]
 					: QString();
+			};
+			const auto row = addRow({
+				{ u"title"_q, text },
+				{ u"value"_q, name(*current) },
+				{ u"link"_q, true },
 			});
-			const auto &rowSt = rowStyle(
-				st::settingsButtonNoIcon,
-				st::settingsButton);
-			const auto button = Settings::AddButtonWithLabel(
-				container,
-				rpl::single(text),
-				label,
-				rowSt);
-			addRowIcon(button, rowSt);
-			button->setClickedCallback([=] {
+			const auto apply = crl::guard(row, [=](int value) {
+				*current = value;
+				row->apply({ { u"value"_q, name(value) } });
+				if (const auto holder = dynamic_cast<Ui::RpWidget*>(
+						row->parentWidget())) {
+					holder->resizeToWidth(holder->width());
+				}
+			});
+			QObject::connect(row, &QAbstractButton::clicked, row, [=] {
 				PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
 					SingleChoiceBox(box, {
 						.title = rpl::single(text),
 						.options = options,
-						.initialSelection = current->current(),
+						.initialSelection = *current,
 						.callback = [=](int value) {
-							*current = value;
-							changed(index, value);
+							apply(value);
+							changed(value);
 						},
 					});
 				}));
 			});
-		} else if (kind == u"input"_q || kind == u"edit_text"_q) {
-			const auto title = (kind == u"edit_text"_q)
-				? item.value(u"hint"_q).toString()
-				: text;
-			const auto current = std::make_shared<rpl::variable<QString>>(
+			updates[index] = [=](const QJsonObject &now) {
+				const auto value = now.value(u"value"_q).toInt();
+				if (*current != value) {
+					apply(value);
+				}
+			};
+		} else if (kind == u"input"_q
+			|| kind == u"edit_text"_q
+			|| kind == u"edittext"_q) {
+			const auto title = (kind == u"input"_q || !text.isEmpty())
+				? text
+				: item.value(u"hint"_q).toString();
+			const auto current = std::make_shared<QString>(
 				item.value(u"value"_q).toString());
 			const auto secret = item.value(u"key"_q).toString().contains(
 				u"key"_q,
 				Qt::CaseInsensitive);
-			const auto label = current->value(
-			) | rpl::map([=](const QString &value) {
+			const auto shown = [=](const QString &value) {
 				return (secret && !value.isEmpty())
 					? QString(std::min(int(value.size()), 12), QChar(0x2022))
-					: value.left(40);
+					: value.left(40).simplified();
+			};
+			const auto row = addRow({
+				{ u"title"_q, title },
+				{ u"value"_q, shown(*current) },
+				{ u"link"_q, true },
 			});
-			const auto &rowSt = rowStyle(
-				st::settingsButtonNoIcon,
-				st::settingsButton);
-			const auto button = Settings::AddButtonWithLabel(
-				container,
-				rpl::single(title),
-				label,
-				rowSt);
-			addRowIcon(button, rowSt);
+			const auto apply = crl::guard(row, [=](QString value) {
+				*current = value;
+				row->apply({ { u"value"_q, shown(value) } });
+				if (const auto holder = dynamic_cast<Ui::RpWidget*>(
+						row->parentWidget())) {
+					holder->resizeToWidth(holder->width());
+				}
+			});
 			const auto multiline = item.value(u"multiline"_q).toBool();
-			button->setClickedCallback([=] {
-				ShowInput(controller, title, current->current(), multiline, [=](
+			QObject::connect(row, &QAbstractButton::clicked, row, [=] {
+				ShowInput(controller, title, *current, multiline, [=](
 						QString value) {
-					*current = value;
-					changed(index, value);
+					apply(value);
+					changed(value);
 				});
 			});
-			if (!subtext.isEmpty()) {
-				container->add(
-					object_ptr<Ui::FlatLabel>(
-						container,
-						rpl::single(subtext),
-						st::exdSubtitle),
-					st::exdPluginSubtextPadding);
-			}
+			updates[index] = [=](const QJsonObject &now) {
+				const auto value = now.value(u"value"_q).toString();
+				if (*current != value) {
+					apply(value);
+				}
+			};
 		} else if (kind == u"slider"_q) {
-			const auto min = item.value(u"min"_q).toDouble();
-			const auto max = item.value(u"max"_q).toDouble();
-			const auto step = std::max(
-				item.value(u"step"_q).toDouble(),
-				0.001);
-			if (max > min) {
-				const auto count = std::clamp(
-					int(std::round((max - min) / step)) + 1,
-					2,
-					2000);
-				auto values = std::vector<float>();
-				values.reserve(count);
-				for (auto i = 0; i != count; ++i) {
-					values.push_back(float(min + i * step));
-				}
-				values.back() = float(max);
-				auto current = item.value(u"value"_q).toDouble();
-				if (current < min || current > max) {
-					current = item.value(u"default"_q).toDouble();
-				}
-				auto index = 0;
-				for (auto i = 0; i != int(values.size()); ++i) {
-					if (std::abs(values[i] - current)
-						< std::abs(values[index] - current)) {
-						index = i;
-					}
-				}
-				const auto format = [=](float value) {
-					const auto rounded = int(std::round(value));
-					return (std::abs(value - rounded) < 0.001f)
-						? QString::number(rounded)
-						: QString::number(value, 'f', 1);
-				};
-				container->add(
-					object_ptr<Ui::FlatLabel>(
-						container,
-						rpl::single(text),
-						st::exdSubtitle),
-					st::exdPluginSubtextPadding);
-				auto sliderWithLabel = Settings::MakeSliderWithLabel(
-					container,
-					st::settingsScale,
-					st::settingsScaleLabel,
-					st::normalFont->spacew * 2,
-					st::settingsScaleLabel.style.font->width(QString(15, '0')),
-					true);
-				container->add(
-					std::move(sliderWithLabel.widget),
-					st::settingsBigScalePadding);
-				const auto slider = sliderWithLabel.slider;
-				const auto label = sliderWithLabel.label;
-				label->setText(format(values[index]));
-				slider->setPseudoDiscrete(
-					int(values.size()),
-					[=](int i) { return values[std::clamp(
-						i, 0, int(values.size()) - 1)]; },
-					values[index],
-					[=](float value) { label->setText(format(value)); },
-					[=](float value) {
-						label->setText(format(value));
-						changed(index, value);
-					});
-			}
+			AddSettingSlider(container, item, group, changed, updates);
 		} else if (kind == u"text"_q) {
-			const auto red = item.value(u"red"_q).toBool();
-			const auto accent = item.value(u"accent"_q).toBool();
-			const auto &rowSt = red
-				? rowStyle(
-					st::settingsAttentionButton,
-					st::settingsAttentionButtonWithIcon)
-				: accent
-				? rowStyle(
-					st::settingsButtonLightNoIcon,
-					st::settingsButtonLight)
-				: rowStyle(st::settingsButtonNoIcon, st::settingsButton);
-			const auto button = container->add(
-				object_ptr<Ui::SettingsButton>(
-					container,
-					rpl::single(text),
-					rowSt));
-			addRowIcon(button, rowSt);
-			if (item.value(u"clickable"_q).toBool()) {
-				button->setClickedCallback([=] {
+			const auto clickable = item.value(u"clickable"_q).toBool()
+				|| !item.contains(u"clickable"_q);
+			const auto row = addRow({
+				{ u"title"_q, text },
+				{ u"danger"_q, item.value(u"red"_q).toBool() },
+				{ u"link"_q, clickable },
+			});
+			if (item.value(u"accent"_q).toBool()) {
+				row->setProperty(
+					"exdColor",
+					qlonglong(st::windowActiveTextFg->c.rgba()));
+			}
+			if (clickable) {
+				QObject::connect(row, &QAbstractButton::clicked, row, [=] {
 					Call(u"setting_click"_q, QJsonObject{
 						{ u"id"_q, id },
 						{ u"index"_q, index },
 					});
 				});
-			} else {
-				button->setAttribute(Qt::WA_TransparentForMouseEvents);
-			}
-			if (!subtext.isEmpty()) {
-				container->add(
-					object_ptr<Ui::FlatLabel>(
-						container,
-						rpl::single(subtext),
-						st::exdSubtitle),
-					st::exdPluginSubtextPadding);
 			}
 		}
 	}
 	Ui::AddSkip(container);
+}
+
+void SetupSettings(
+		not_null<Ui::VerticalLayout*> container,
+		not_null<Window::SessionController*> controller,
+		const QString &id,
+		Fn<void()> refilled) {
+	struct State {
+		QJsonArray shape;
+		SettingUpdates updates;
+	};
+	const auto state = container->lifetime().make_state<State>();
+	const auto fill = [=](const QJsonArray &items) {
+		state->shape = SettingShape(items);
+		FillSettingRows(container, controller, id, items, state->updates);
+	};
+	fill(SettingItems(id));
+	settingsChanges(
+	) | rpl::filter([=](const QString &changed) {
+		return changed == id;
+	}) | rpl::on_next([=] {
+		crl::on_main(container, [=] {
+			const auto items = SettingItems(id);
+			if (SettingShape(items) != state->shape) {
+				container->clear();
+				fill(items);
+				refilled();
+				return;
+			}
+			for (const auto &value : items) {
+				const auto item = value.toObject();
+				const auto i = state->updates.find(
+					item.value(u"index"_q).toInt());
+				if (i != end(state->updates)) {
+					i->second(item);
+				}
+			}
+		});
+	}, container->lifetime());
 }
 
 [[nodiscard]] QString DesktopOsName(QString os) {
@@ -653,7 +790,94 @@ void FillJournal(
 		? tr::lng_exd_perm_key_settings(tr::now)
 		: (key == u"hooks"_q)
 		? tr::lng_exd_perm_key_hooks(tr::now)
+		: (key == u"hooks.look"_q)
+		? tr::lng_exd_perm_hooks_look(tr::now)
+		: (key == u"hooks.menu"_q)
+		? tr::lng_exd_perm_hooks_menu(tr::now)
+		: (key == u"hooks.read"_q)
+		? tr::lng_exd_perm_hooks_read(tr::now)
+		: (key == u"hooks.write"_q)
+		? tr::lng_exd_perm_hooks_write(tr::now)
+		: (key == u"hooks.profile"_q)
+		? tr::lng_exd_perm_hooks_profile(tr::now)
+		: (key == u"hooks.player"_q)
+		? tr::lng_exd_perm_hooks_player(tr::now)
+		: (key == u"hooks.notify"_q)
+		? tr::lng_exd_perm_hooks_notify(tr::now)
+		: (key == u"hooks.system"_q)
+		? tr::lng_exd_perm_hooks_system(tr::now)
 		: tr::lng_exd_perm_key_native(tr::now);
+}
+
+void AddHookGroup(
+		not_null<Ui::VerticalLayout*> container,
+		const QJsonObject &group,
+		int level,
+		int neighbours,
+		Fn<void(QString, bool)> changed) {
+	const auto key = group.value(u"key"_q).toString();
+	const auto allowed = (group.value(u"state"_q).toString() == u"allow"_q);
+	auto hooks = QStringList();
+	for (const auto &value : group.value(u"hooks"_q).toArray()) {
+		hooks.push_back(value.toString());
+	}
+	auto data = QJsonObject{ { u"title"_q, PermKeyTitle(key) } };
+	if (!hooks.isEmpty()) {
+		data.insert(u"subtitle"_q, tr::lng_exd_perm_hooks_show(
+			tr::now,
+			lt_amount,
+			QString::number(hooks.size())));
+	}
+	if (level == 1) {
+		data.insert(u"checked"_q, allowed);
+	} else {
+		data.insert(u"value"_q, allowed
+			? tr::lng_exd_plugin_perm_allowed(tr::now)
+			: tr::lng_exd_plugin_perm_denied(tr::now));
+	}
+	const auto row = new Kit::Row(nullptr, data);
+	row->setProperty("exdGroup", neighbours);
+	container->add(object_ptr<KitHolder>(container, row));
+	if (level == 1) {
+		QObject::connect(row, &QAbstractButton::clicked, row, [=] {
+			row->setToggled(!row->toggled());
+			changed(key, row->toggled());
+		});
+	}
+	if (hooks.isEmpty()) {
+		return;
+	}
+	const auto wrap = container->add(
+		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+			container,
+			object_ptr<Ui::VerticalLayout>(container)),
+		style::margins(),
+		style::al_justify);
+	const auto list = wrap->entity();
+	list->setProperty("exdGroup", 1 | (neighbours & 2));
+	list->add(
+		object_ptr<Ui::FlatLabel>(
+			list,
+			rpl::single(hooks.join('\n')),
+			st::exdSubtitle),
+		style::margins(
+			style::ConvertScale(22),
+			style::ConvertScale(12),
+			style::ConvertScale(22),
+			style::ConvertScale(12)),
+		style::al_justify)->setSelectable(true);
+	list->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(list);
+		p.setRenderHint(QPainter::Antialiasing);
+		p.fillPath(Kit::GroupShape(list), Kit::RowFill());
+	}, list->lifetime());
+	wrap->toggle(false, anim::type::instant);
+	row->setExpand([=] {
+		const auto shown = !wrap->toggled();
+		wrap->toggle(shown, anim::type::normal);
+		row->setProperty("exdGroup", neighbours | (shown ? 2 : 0));
+		row->setExpanded(shown);
+	});
 }
 
 void FillPermissions(
@@ -663,7 +887,6 @@ void FillPermissions(
 		Fn<void()> refresh) {
 	const auto permissions = PluginPermissions(id);
 	Ui::AddSkip(container);
-	Ui::AddSubsectionTitle(container, tr::lng_exd_plugin_permissions());
 	auto extra = std::map<QString, QString>();
 	for (const auto &entry : permissions.value(u"extra"_q).toArray()) {
 		const auto item = entry.toObject();
@@ -739,6 +962,9 @@ void FillPermissions(
 		const auto item = entry.toObject();
 		const auto key = item.value(u"key"_q).toString();
 		const auto state = item.value(u"state"_q).toString();
+		if (key.startsWith(u"hooks"_q)) {
+			continue;
+		}
 		if (pluginLevel != 1 || key == u"native"_q) {
 			Settings::AddButtonWithLabel(
 				container,
@@ -767,6 +993,23 @@ void FillPermissions(
 				}
 				Call(u"reload"_q, QJsonObject{ { u"id"_q, id } });
 			});
+	}
+	const auto groups = SandboxQuery(u"hook_groups"_q, id).toArray();
+	if (!groups.isEmpty()) {
+		Ui::AddSkip(container);
+		Ui::AddDivider(container);
+		Ui::AddSkip(container);
+		Ui::AddSubsectionTitle(container, tr::lng_exd_perm_key_hooks());
+		for (auto i = 0; i != groups.size(); ++i) {
+			const auto neighbours = (i ? 1 : 0)
+				| ((i + 1 < groups.size()) ? 2 : 0);
+			AddHookGroup(container, groups[i].toObject(), pluginLevel, neighbours, [=](
+					const QString &key,
+					bool enabled) {
+				setExtra(u"p:"_q + key, enabled ? u"allow"_q : u"deny"_q);
+				Call(u"reload"_q, QJsonObject{ { u"id"_q, id } });
+			});
+		}
 	}
 	Ui::AddSkip(container);
 	Ui::AddDividerText(container, tr::lng_exd_perm_keys_about());
@@ -897,6 +1140,8 @@ void SetPluginPinned(const QString &id, bool pinned) {
 	Config::Instance().setString(u"plugins_pinned"_q, list.join(','));
 }
 
+} // namespace
+
 void SharePluginFile(
 		not_null<Window::SessionController*> controller,
 		const QString &path) {
@@ -924,6 +1169,20 @@ void SharePluginFile(
 		controller->showToast(tr::lng_exd_plugins_shared(tr::now));
 		return true;
 	}));
+}
+
+namespace {
+
+void SharePlugin(
+		not_null<Window::SessionController*> controller,
+		const QString &id,
+		const QString &path) {
+	if (!InterceptClientEvent(
+			u"share_plugin"_q,
+			nullptr,
+			QJsonObject{ { u"plugin"_q, id } })) {
+		SharePluginFile(controller, path);
+	}
 }
 
 void OpenCodeInEditor(const QString &name, const QString &code) {
@@ -1133,6 +1392,36 @@ void PlaceMetaLabel(
 	label->show();
 }
 
+void ActivatePluginLink(
+		not_null<Window::SessionController*> controller,
+		const ClickHandlerPtr &handler,
+		Qt::MouseButton button) {
+	if (!handler) {
+		return;
+	}
+	const auto weak = base::make_weak(controller);
+	handler->onClick({
+		button,
+		QVariant::fromValue(ClickHandlerContext{
+			.sessionWindow = weak,
+		}),
+	});
+	if (const auto strong = weak.get()) {
+		strong->window().activate();
+	}
+}
+
+void SetupPluginLinks(
+		not_null<Ui::FlatLabel*> label,
+		not_null<Window::SessionController*> controller) {
+	label->setClickHandlerFilter([=](
+			const ClickHandlerPtr &handler,
+			Qt::MouseButton button) {
+		ActivatePluginLink(controller, handler, button);
+		return false;
+	});
+}
+
 void SetupLinks(
 		not_null<Ui::FlatLabel*> label,
 		not_null<Ui::GenericBox*> box) {
@@ -1284,21 +1573,23 @@ void SetupPluginIcon(
 				ExdStoreIconFrame(frameKey, frame);
 			}
 		}
-		if (state->failed && state->image.isNull() && !emojiReady) {
-			p.setBrush(st::windowBgActive);
+		const auto fallback = state->failed
+			&& state->image.isNull()
+			&& !emojiReady;
+		if (fallback) {
+			p.setBrush(st::windowBgOver);
 			p.drawRoundedRect(rect, radius, radius);
 			st::exdIconPlugins.paintInCenter(
 				p,
 				rect,
-				st::windowFgActive->c);
+				st::windowFg->c);
 		} else {
 			const auto shown = (state->image.isNull() && !emojiReady)
 				? 0.
 				: state->appear.value(1.);
 			if (shown < 1.) {
 				p.setOpacity(1. - shown);
-				p.setBrush(st::windowBgOver);
-				p.drawRoundedRect(rect, radius, radius);
+				Exd::PaintLoading(p, rect, radius);
 				p.setOpacity(1.);
 			}
 			if (shown > 0.) {
@@ -1327,7 +1618,7 @@ void SetupPluginIcon(
 				p.setOpacity(1.);
 			}
 		}
-		if (badge > 0) {
+		if (badge > 0 && !fallback) {
 			const auto side = badge * 3 / 4;
 			const auto stroke = std::max(st::exdInstallBadgeStroke / 2, 1);
 			const auto chip = QRect(
@@ -1456,7 +1747,13 @@ void AddInstallIcon(
 void ShowPluginSettings(
 		not_null<Window::SessionController*> controller,
 		const QString &id) {
+	NotifySite(u"screen_plugin_settings"_q, { { u"plugin"_q, id } });
 	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
+		box->boxClosing() | rpl::on_next([=] {
+			NotifySite(
+				u"screen_plugin_settings_close"_q,
+				{ { u"plugin"_q, id } });
+		}, box->lifetime());
 		auto title = id;
 		for (const auto &entry : Call(u"list"_q).toArray()) {
 			const auto info = entry.toObject();
@@ -1465,19 +1762,13 @@ void ShowPluginSettings(
 			}
 		}
 		box->setTitle(rpl::single(title));
-		box->setWidth(st::boxWideWidth);
+		WideBox::Fix(box, PwOuter(controller), true);
 		const auto content = box->verticalLayout();
 		const auto list = content->add(
 			object_ptr<Ui::VerticalLayout>(content));
-		FillSettings(list, controller, id);
-		settingsChanges(
-		) | rpl::filter([=](const QString &changed) {
-			return changed == id;
-		}) | rpl::on_next([=] {
-			list->clear();
-			FillSettings(list, controller, id);
+		SetupSettings(list, controller, id, [=] {
 			list->resizeToWidth(content->width());
-		}, box->lifetime());
+		});
 		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
 	}));
 }
@@ -1488,7 +1779,7 @@ void ShowPluginPermissions(
 		const QString &name) {
 	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(rpl::single(name));
-		box->setWidth(st::boxWideWidth);
+		WideBox::Fix(box, PwOuter(controller), true);
 		const auto content = box->verticalLayout();
 		const auto perms = content->add(
 			object_ptr<Ui::VerticalLayout>(content));
@@ -1616,6 +1907,7 @@ void FillPluginsList(
 					object_ptr<Ui::FlatLabel>(card, st::boxLabel),
 					st::exdPluginDescriptionPadding);
 				about->setMarkedText(WithLinks(description));
+				SetupPluginLinks(about, controller);
 			}
 			const auto unsupported = info.value(u"unsupported"_q).toArray();
 			const auto desktopMark = info.value(u"desktop"_q).toBool();
@@ -1709,7 +2001,7 @@ void FillPluginsList(
 					st::popupMenuWithIcons);
 				const auto raw = menu->get();
 				raw->addAction(tr::lng_exd_plugin_share(tr::now), [=] {
-					SharePluginFile(controller, path);
+					SharePlugin(controller, id, path);
 				}, &st::menuIconShare);
 				raw->addAction(tr::lng_exd_plugin_view_code(tr::now), [=] {
 					ShowPluginCode(controller, name, path);
@@ -1864,14 +2156,36 @@ struct Threat {
 		tr::lng_exd_threat_chip_code(tr::now),
 		tr::lng_exd_threat_native(tr::now),
 		tr::lng_exd_threat_native_about(tr::now));
+	auto hookNames = QStringList();
+	auto hookKey = QString();
+	auto hookLevel = Level::Other;
+	for (const auto &key : {
+			u"hooks.read"_q, u"hooks.write"_q, u"hooks.system"_q,
+			u"hooks.profile"_q, u"hooks.player"_q, u"hooks.notify"_q,
+			u"hooks.menu"_q, u"hooks.look"_q }) {
+		if (capabilities.contains(key)) {
+			hookNames.push_back(PermKeyTitle(key).toLower());
+			if (hookKey.isEmpty()) {
+				hookKey = key;
+			}
+			if (key == u"hooks.read"_q
+				|| key == u"hooks.write"_q
+				|| key == u"hooks.system"_q) {
+				hookLevel = Level::Attention;
+			}
+		}
+	}
 	add(
-		u"hooks"_q,
-		Level::Attention,
+		hookKey,
+		hookLevel,
 		st::exdThreatCode,
 		st::exdChipCode,
 		tr::lng_exd_threat_chip_code(tr::now),
 		tr::lng_exd_threat_hooks(tr::now),
-		tr::lng_exd_threat_hooks_about(tr::now));
+		tr::lng_exd_threat_hooks_groups(
+			tr::now,
+			lt_list,
+			hookNames.join(u", "_q)));
 	add(
 		u"files"_q,
 		Level::Attention,
@@ -1989,6 +2303,11 @@ void PaintCardBackground(not_null<Ui::RpWidget*> card) {
 	card->paintRequest() | rpl::on_next([=] {
 		auto p = QPainter(card);
 		auto hq = PainterHighQualityEnabler(p);
+		if (style::Md3Grouped()) {
+			p.fillPath(Md3::RowShape(card->rect(), true, true),
+				Ui::Md3PlaqueBg(st::windowBg->c));
+			return;
+		}
 		p.setPen(Qt::NoPen);
 		p.setBrush(st::windowBgOver);
 		p.drawRoundedRect(
@@ -1998,39 +2317,31 @@ void PaintCardBackground(not_null<Ui::RpWidget*> card) {
 	}, card->lifetime());
 }
 
+[[nodiscard]] not_null<Ui::VerticalLayout*> AddCardTo(
+	not_null<Ui::VerticalLayout*> container);
+
 [[nodiscard]] not_null<Ui::VerticalLayout*> AddCard(
 		not_null<Ui::GenericBox*> box) {
-	const auto grouped = style::Md3Grouped() && box->property("exdGroupRows").toBool();
-	const auto layout = box->verticalLayout();
-	const auto previous = (grouped && layout->count())
-		? layout->widgetAt(layout->count() - 1).get()
-		: nullptr;
-	const auto joined = previous && previous->property("exdInfoRow").toBool();
+	const auto target = dynamic_cast<Ui::VerticalLayout*>(
+		qvariant_cast<QObject*>(box->property("exdCardTarget")));
+	if (target) {
+		return AddCardTo(target);
+	}
 	auto margins = st::exdInstallCardMargin;
-	if (joined) {
-		margins.setTop(Md3::RowGap());
-		previous->setProperty("exdNextRow", true);
-		previous->update();
-	} else if (grouped) {
+	if (style::Md3Grouped()) {
 		margins.setTop(style::ConvertScale(6));
+		return Md3::AddGroupedCard(box->verticalLayout(), margins);
 	}
 	const auto card = box->addRow(object_ptr<Ui::VerticalLayout>(box), margins);
-	if (!grouped) {
-		PaintCardBackground(card);
-		return card;
-	}
-	card->setProperty("exdInfoRow", true);
-	card->paintRequest() | rpl::on_next([=] {
-		auto p = QPainter(card);
-		auto hq = PainterHighQualityEnabler(p);
-		p.fillPath(Md3::RowShape(card->rect(), !joined,
-			!card->property("exdNextRow").toBool()), Ui::Md3PlaqueBg(st::windowBg->c));
-	}, card->lifetime());
+	PaintCardBackground(card);
 	return card;
 }
 
 [[nodiscard]] not_null<Ui::VerticalLayout*> AddCardTo(
 		not_null<Ui::VerticalLayout*> container) {
+	if (style::Md3Grouped()) {
+		return Md3::AddGroupedCard(container, st::exdInstallColumnCardMargin);
+	}
 	const auto card = container->add(
 		object_ptr<Ui::VerticalLayout>(container),
 		st::exdInstallColumnCardMargin,
@@ -2162,12 +2473,21 @@ protected:
 		auto p = QPainter(this);
 		if (isOver() || isDown()) {
 			auto hq = PainterHighQualityEnabler(p);
-			p.setPen(Qt::NoPen);
-			p.setBrush(st::windowBgRipple);
-			p.drawRoundedRect(
-				rect(),
-				st::exdInstallCardRadius,
-				st::exdInstallCardRadius);
+			if (style::Md3Grouped()) {
+				const auto parent = parentWidget();
+				const auto first = (y() == 0)
+					&& !parent->property("exdJoined").toBool();
+				const auto last = (y() + height() == parent->height())
+					&& !parent->property("exdNextRow").toBool();
+				p.fillPath(Md3::RowShape(rect(), first, last), st::windowBgRipple);
+			} else {
+				p.setPen(Qt::NoPen);
+				p.setBrush(st::windowBgRipple);
+				p.drawRoundedRect(
+					rect(),
+					st::exdInstallCardRadius,
+					st::exdInstallCardRadius);
+			}
 		}
 		const auto &padding = st::exdThreatRowPadding;
 		const auto tile = st::exdThreatTile;
@@ -2411,7 +2731,8 @@ void ShowThreatsBox(
 	}).toObject();
 	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
 		box->setStyle(st::exdInstallBox);
-		box->setWidth(st::exdInstallWidth);
+		Exd::Widgets::Protect(box);
+		WideBox::Fix(box, PwOuter(controller), false);
 		box->setNoContentMargin(true);
 		const auto sections = std::array{
 			std::pair{ ThreatLevel::Danger, tr::lng_exd_threats_section_danger(tr::now) },
@@ -2434,15 +2755,17 @@ void ShowThreatsBox(
 					title,
 					st::exdThreatSectionTitle),
 				st::exdThreatSectionPadding);
-			const auto card = box->addRow(
-				object_ptr<Ui::VerticalLayout>(box),
-				style::margins(
-					st::exdInstallCardMargin.left(),
-					0,
-					st::exdInstallCardMargin.right(),
-					0));
-			PaintCardBackground(card);
+			const auto margins = style::margins(
+				st::exdInstallCardMargin.left(), 0,
+				st::exdInstallCardMargin.right(), 0);
+			auto shared = (Ui::VerticalLayout*)nullptr;
+			if (!style::Md3Grouped()) {
+				shared = box->addRow(object_ptr<Ui::VerticalLayout>(box), margins);
+				PaintCardBackground(shared);
+			}
 			for (const auto &threat : list) {
+				const auto card = shared ? shared
+					: Md3::AddGroupedCard(box->verticalLayout(), margins).get();
 				const auto data = locations.value(threat.key).toObject();
 				const auto expandable = !data.value(u"lines"_q)
 					.toArray()
@@ -2475,20 +2798,13 @@ void ShowThreatsBox(
 				});
 			}
 		}
-		const auto close = box->addRow(
-			object_ptr<Ui::RoundButton>(
-				box,
-				tr::lng_close(),
-				st::exdInstallCancel),
-			st::exdInstallButtonMargin);
-		close->setFullRadius(true);
-		close->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
-		close->setClickedCallback([=] { box->closeBox(); });
-		box->widthValue() | rpl::on_next([=](int width) {
-			const auto margin = st::exdInstallButtonMargin;
-			close->setFullWidth(width - margin.left() - margin.right());
-		}, close->lifetime());
 		Ui::AddSkip(box->verticalLayout(), st::exdInstallCancelMargin.bottom());
+		const auto foot = box->setPinnedToBottomContent(
+			object_ptr<Ui::VerticalLayout>(box));
+		WideBox::AddButton(foot, tr::lng_close(), false)->setClickedCallback([=] {
+			box->closeBox();
+		});
+		WideBox::FinishFoot(foot);
 	}), Ui::LayerOption::KeepOther);
 }
 
@@ -2588,7 +2904,14 @@ struct ConsentState {
 		u"files"_q,
 		u"intents"_q,
 		u"settings"_q,
-		u"hooks"_q,
+		u"hooks.look"_q,
+		u"hooks.menu"_q,
+		u"hooks.read"_q,
+		u"hooks.write"_q,
+		u"hooks.profile"_q,
+		u"hooks.player"_q,
+		u"hooks.notify"_q,
+		u"hooks.system"_q,
 		u"native"_q,
 	};
 	auto state = std::make_shared<ConsentState>();
@@ -2598,11 +2921,15 @@ struct ConsentState {
 		declared.emplace(value.toString());
 	}
 	auto allowed = base::flat_set<QString>();
+	auto fresh = true;
 	const auto id = meta.value(u"id"_q).toString();
 	if (!id.isEmpty()) {
 		const auto info = SandboxQuery(u"perm_info"_q, id).toObject();
 		for (const auto &value : info.value(u"perms"_q).toArray()) {
 			const auto item = value.toObject();
+			if (!item.value(u"rule"_q).toString().isEmpty()) {
+				fresh = false;
+			}
 			if (item.value(u"rule"_q).toString() == u"allow"_q) {
 				allowed.emplace(item.value(u"key"_q).toString());
 			}
@@ -2628,8 +2955,12 @@ struct ConsentState {
 		QMargins(padding.left(), padding.left(), padding.left(), 4));
 	for (const auto &key : state->shown) {
 		const auto locked = (key == u"native"_q) && !allowed.contains(key);
+		const auto hook = key.startsWith(u"hooks."_q);
 		const auto on = allowed.contains(key)
-			|| (declared.contains(key) && !locked);
+			|| (declared.contains(key) && !locked)
+			|| (hook && (declared.contains(u"hooks"_q)
+				|| allowed.contains(u"hooks"_q)))
+			|| (fresh && (key == u"hooks.look"_q || key == u"hooks.menu"_q));
 		if (on) {
 			state->granted.emplace(key);
 		}
@@ -3252,7 +3583,7 @@ void AddGuardCard(
 		QStringList lines,
 		const style::icon *icon = nullptr) {
 	const auto card = AddCard(box);
-	const auto grouped = style::Md3Grouped() && box->property("exdGroupRows").toBool();
+	const auto grouped = style::Md3Grouped();
 	const auto inset = st::exdInstallCardPadding.left();
 	const auto start = inset + (grouped ? style::ConvertScale(32) : 0);
 	if (grouped) {
@@ -3304,55 +3635,67 @@ void ShowGuardAnalysis(
 		{ u"path"_q, path },
 	}).toObject();
 	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
-		box->setTitle(tr::lng_exd_guard_analysis());
-		box->setProperty("exdGroupRows", true);
-		box->setWidth(style::Md3Grouped() ? style::ConvertScale(600) : st::exdInstallWidth);
+		const auto wide = WideBox::Setup(box, PwOuter(controller));
+		box->setProperty(
+			"exdCardTarget",
+			QVariant::fromValue(static_cast<QObject*>(wide.body)));
 		const auto color = GuardLevelColor(report.level);
-		const auto score = box->addRow(
-			object_ptr<Ui::FixedHeightWidget>(box, style::ConvertScale(92)),
-			st::exdInstallCardMargin);
+		const auto side = style::ConvertScale(120);
+		const auto score = wide.side->add(
+			object_ptr<Ui::FixedHeightWidget>(wide.side, side),
+			style::margins(
+				style::ConvertScale(24),
+				style::ConvertScale(28),
+				style::ConvertScale(24),
+				0));
 		const auto name = meta.value(u"name"_q).toString();
 		const auto level = LevelTitle(report.level);
 		score->paintRequest() | rpl::on_next([=] {
 			auto p = QPainter(score);
 			auto hq = PainterHighQualityEnabler(p);
-			const auto inset = style::ConvertScale(12);
-			if (style::Md3Grouped()) {
-				p.fillPath(Md3::RowShape(score->rect(), true, true),
-					Ui::Md3PlaqueBg(st::windowBg->c));
-			}
-			const auto side = score->height() - 2 * inset;
-			const auto circle = QRectF(inset, inset, side, side);
+			const auto circle = QRectF(
+				(score->width() - side) / 2.,
+				0,
+				side,
+				side);
 			auto pen = QPen(color);
-			pen.setWidthF(style::ConvertScale(5.));
+			pen.setCapStyle(Qt::RoundCap);
+			pen.setWidthF(style::ConvertScale(8.));
 			auto back = color;
 			back.setAlphaF(0.18);
 			p.setPen(QPen(back, pen.widthF()));
-			p.drawEllipse(circle.marginsRemoved(QMarginsF(3, 3, 3, 3)));
+			const auto ring = circle.marginsRemoved(QMarginsF(5, 5, 5, 5));
+			p.drawEllipse(ring);
 			p.setPen(pen);
 			p.drawArc(
-				circle.marginsRemoved(QMarginsF(3, 3, 3, 3)),
+				ring,
 				90 * 16,
 				-int(360 * 16 * report.score / 100.));
 			p.setFont(st::semiboldFont->f);
 			auto big = st::semiboldFont->f;
-			big.setPixelSize(style::ConvertScale(22));
+			big.setPixelSize(style::ConvertScale(32));
 			p.setFont(big);
 			p.drawText(circle, Qt::AlignCenter, QString::number(report.score));
-			const auto left = int(circle.right()) + style::ConvertScale(14);
-			p.setPen(st::windowBoldFg);
-			p.setFont(st::semiboldFont);
-			p.drawText(
-				left,
-				score->height() / 2 - style::ConvertScale(4),
-				st::semiboldFont->elided(name, std::max(1, score->width() - left - inset)));
-			p.setPen(color);
-			p.setFont(st::normalFont);
-			p.drawText(
-				left,
-				score->height() / 2 + st::normalFont->height,
-				level + u" \u00B7 "_q + QString::number(report.score) + u"/100"_q);
 		}, score->lifetime());
+		wide.side->add(
+			object_ptr<Ui::FlatLabel>(
+				wide.side,
+				rpl::single(name),
+				st::exdInstallSideName),
+			st::exdInstallNamePadding,
+			style::al_top);
+		wide.side->add(
+			object_ptr<Ui::FlatLabel>(
+				wide.side,
+				tr::lng_exd_guard_analysis(),
+				st::exdInstallSideVersion),
+			st::exdInstallVersionPadding,
+			style::al_top);
+		box->setProperty(
+			"exdPillTarget",
+			QVariant::fromValue(static_cast<QObject*>(wide.side)));
+		box->setProperty("exdPillCenter", true);
+		AddColorPill(box, level, st::exdInstallShield, [=] { return color; });
 
 		auto vectorLines = QStringList();
 		if (report.modelUsed) {
@@ -3525,12 +3868,21 @@ void ShowGuardAnalysis(
 			{ report.sha256 }, &st::menuIconLock);
 
 		if (report.level != u"clean"_q) {
-			box->addLeftButton(tr::lng_exd_guard_report(), [=] {
+			WideBox::AddButton(
+				wide.foot,
+				tr::lng_exd_guard_report(),
+				true
+			)->setClickedCallback([=] {
 				SendGuardReport(controller, path, report);
 				box->closeBox();
 			});
 		}
-		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+		WideBox::AddButton(
+			wide.foot,
+			tr::lng_close(),
+			false
+		)->setClickedCallback([=] { box->closeBox(); });
+		WideBox::FinishFoot(wide.foot);
 	}));
 }
 
@@ -3543,11 +3895,18 @@ void FillGuardSummary(
 	using namespace Exd::PluginGuard;
 	container->clear();
 	const auto column = container->property("exdColumn").toBool();
-	const auto card = container->add(
-		object_ptr<Ui::VerticalLayout>(container),
-		column ? st::exdInstallColumnCardMargin : st::exdInstallCardMargin,
-		column ? style::al_justify : style::al_left);
-	PaintCardBackground(card);
+	const auto joined = column && style::Md3Grouped();
+	const auto card = joined
+		? container
+		: not_null<Ui::VerticalLayout*>(container->add(
+			object_ptr<Ui::VerticalLayout>(container),
+			(column
+				? st::exdInstallColumnCardMargin
+				: st::exdInstallCardMargin),
+			column ? style::al_justify : style::al_left));
+	if (!joined) {
+		PaintCardBackground(card);
+	}
 	if (!report) {
 		const auto row = card->add(object_ptr<ThreatRow>(
 			card,
@@ -3562,6 +3921,7 @@ void FillGuardSummary(
 			row->setClickedCallback(startManual);
 		} else {
 			row->setAttribute(Qt::WA_TransparentForMouseEvents);
+			LoadingSkeleton::Add(card, LoadingSkeleton::Shape::Text, 2);
 		}
 	} else if (!report->ok) {
 		const auto row = card->add(object_ptr<ThreatRow>(
@@ -3644,35 +4004,16 @@ void ShowInstallBoxResolved(
 		}
 	}
 	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
-		box->setStyle(st::exdInstallBox);
-		box->setWidth(st::exdInstallWidth);
-		box->setNoContentMargin(true);
+		box->boxClosing() | rpl::on_next([] {
+			NotifySite(u"install_closed"_q);
+		}, box->lifetime());
+		const auto wide = WideBox::Setup(box, PwOuter(controller));
+		Exd::Widgets::Protect(box);
+		const auto left = wide.side;
+		const auto right = wide.body;
 		const auto context = Core::TextContext({
 			.session = &controller->session(),
 		});
-		const auto columns = box->addRow(
-			object_ptr<Ui::VerticalLayout>(box),
-			st::exdInstallColumnsPadding,
-			style::al_justify);
-		const auto leftWidth = st::exdInstallLeftWidth;
-		const auto right = columns->add(
-			object_ptr<Ui::VerticalLayout>(columns),
-			style::margins(leftWidth, st::exdInstallRightTop, 0, 0),
-			style::al_justify);
-		const auto spacer = columns->add(object_ptr<Ui::RpWidget>(columns));
-		const auto left = Ui::CreateChild<Ui::VerticalLayout>(
-			columns);
-		left->resizeToWidth(leftWidth);
-		left->moveToLeft(0, 0);
-		rpl::combine(
-			left->heightValue(),
-			right->heightValue()
-		) | rpl::on_next([=](int leftHeight, int rightHeight) {
-			const auto rightFull = rightHeight + st::exdInstallRightTop;
-			spacer->resize(
-				spacer->width(),
-				std::max(leftHeight - rightFull, 0));
-		}, spacer->lifetime());
 		AddInstallIconTo(left, controller, meta.value(u"icon"_q).toString());
 		left->add(
 			object_ptr<Ui::FlatLabel>(
@@ -3740,7 +4081,6 @@ void ShowInstallBoxResolved(
 					? QString()
 					: PortedLabel(meta));
 		}
-		left->resizeToWidth(leftWidth);
 
 		const auto description = meta.value(u"description"_q).toString();
 		const auto addReport = AddTopActions(
@@ -3749,7 +4089,6 @@ void ShowInstallBoxResolved(
 			path,
 			description,
 			left);
-		left->resizeToWidth(leftWidth);
 		if (!description.isEmpty()) {
 			AddDescription(box, WithLinks(description), context, right);
 		}
@@ -3763,6 +4102,8 @@ void ShowInstallBoxResolved(
 		const auto guardMode = Exd::PluginGuard::Mode();
 		const auto guardBox = (guardMode == 2)
 			? nullptr
+			: style::Md3Grouped()
+			? AddCardTo(right).get()
 			: right->add(
 				object_ptr<Ui::VerticalLayout>(right),
 				style::margins(),
@@ -3833,66 +4174,48 @@ void ShowInstallBoxResolved(
 		(void)reportSlot;
 
 		if (blocked) {
-			box->addRow(
+			const auto card = AddCardTo(right);
+			const auto padding = st::exdInstallCardPadding;
+			card->add(
 				object_ptr<Ui::FlatLabel>(
-					box,
+					card,
 					tr::lng_exd_plugin_danger_title(),
 					st::exdBlockedTitle),
-				st::exdInstallVersionPadding,
+				QMargins(padding.left(), padding.top(), padding.right(), 0),
 				style::al_top);
-			box->addRow(
+			card->add(
 				object_ptr<Ui::FlatLabel>(
-					box,
+					card,
 					rpl::single(*blocked),
 					st::exdBlockedText),
-				st::exdInstallVersionPadding,
+				QMargins(padding.left(), 4, padding.right(), padding.bottom()),
 				style::al_top);
-			const auto close = box->addRow(
-				object_ptr<Ui::RoundButton>(
-					box,
-					tr::lng_close(),
-					st::exdInstallCancel),
-				style::margins(
-					st::exdInstallButtonMargin.left(),
-					st::exdInstallButtonMargin.top(),
-					st::exdInstallButtonMargin.right(),
-					st::exdInstallCancelMargin.bottom()));
-			close->setFullRadius(true);
-			close->setTextTransform(
-				Ui::RoundButtonTextTransform::NoTransform);
-			box->widthValue() | rpl::on_next([=](int width) {
-				const auto margin = st::exdInstallButtonMargin;
-				close->setFullWidth(width - margin.left() - margin.right());
-			}, close->lifetime());
+			const auto close = WideBox::AddButton(
+				wide.foot,
+				tr::lng_close(),
+				false);
+			WideBox::FinishFoot(wide.foot);
 			close->setClickedCallback([=] { box->closeBox(); });
 			if (guardBox && runGuard) {
 				(*startGuard)();
 			}
 			return;
 		}
-		const auto buttons = box->addRow(
-			object_ptr<Ui::FixedHeightWidget>(
-				box,
-				st::exdInstallButton.height),
-			style::margins(
-				st::exdInstallButtonMargin.left(),
-				st::exdInstallButtonMargin.top(),
-				st::exdInstallButtonMargin.right(),
-				st::exdInstallCancelMargin.bottom()));
-		const auto cancel = Ui::CreateChild<Ui::RoundButton>(
-			buttons,
-			tr::lng_cancel(),
-			st::exdInstallCancel);
-		const auto port = Exd::PluginPorter::Suggested(meta)
-			? Ui::CreateChild<Ui::RoundButton>(
-				buttons,
-				tr::lng_exd_port_action(),
-				st::exdInstallCancel)
-			: nullptr;
-		const auto install = Ui::CreateChild<Ui::RoundButton>(
-			buttons,
+		const auto install = WideBox::AddButton(
+			wide.foot,
 			installText->value(),
-			st::exdInstallButton);
+			true);
+		const auto port = Exd::PluginPorter::Suggested(meta)
+			? WideBox::AddButton(
+				wide.foot,
+				tr::lng_exd_port_action(),
+				false).get()
+			: nullptr;
+		const auto cancel = WideBox::AddButton(
+			wide.foot,
+			tr::lng_cancel(),
+			false);
+		WideBox::FinishFoot(wide.foot);
 		*installButton = install;
 		if (noMinVersion) {
 			install->setDisabled(true);
@@ -3900,13 +4223,7 @@ void ShowInstallBoxResolved(
 			install->setTextFgOverride(st::windowSubTextFg->c);
 			*installText = tr::lng_exd_min_version_blocked(tr::now);
 		}
-		for (const auto button : { install, cancel }) {
-			button->setFullRadius(true);
-			button->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
-		}
 		if (port) {
-			port->setFullRadius(true);
-			port->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
 			port->setClickedCallback([=] {
 				const auto target = path;
 				const auto weakController = base::make_weak(controller);
@@ -3918,27 +4235,6 @@ void ShowInstallBoxResolved(
 				box->closeBox();
 			});
 		}
-		for (const auto button : { cancel, port, install }) {
-			if (button) {
-				button->setFullWidth(-st::exdInstallButtonPadding);
-			}
-		}
-		rpl::combine(
-			buttons->widthValue(),
-			install->widthValue(),
-			cancel->widthValue()
-		) | rpl::on_next([=](int width, int, int) {
-			const auto gap = st::exdInstallCancelMargin.top();
-			auto right = width;
-			for (const auto button : { install, port, cancel }) {
-				if (!button) {
-					continue;
-				}
-				right -= button->width();
-				button->moveToLeft(right, 0);
-				right -= gap;
-			}
-		}, buttons->lifetime());
 		cancel->setClickedCallback([=] { box->closeBox(); });
 		if (guardBox && runGuard) {
 			(*startGuard)();
@@ -3957,6 +4253,9 @@ void ShowInstallBoxResolved(
 				{ u"granted"_q, granted },
 				{ u"shown"_q, QJsonArray::fromStringList(consent->shown) },
 			}).toObject();
+			if (info.value(u"error"_q).toString().isEmpty()) {
+				NotePortInstalled(path);
+			}
 			const auto window = controller;
 			const auto updated = exists;
 			box->closeBox();
@@ -4021,8 +4320,7 @@ void ShowSourceBox(
 	}
 	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
 		box->setTitle(rpl::single(QFileInfo(path).fileName()));
-		box->setWidth(st::boxWideWidth * 3 / 2);
-		box->setMaxHeight(st::boxWideWidth * 2);
+		WideBox::Fix(box, PwOuter(controller), true);
 		const auto label = box->addRow(
 			object_ptr<Ui::FlatLabel>(box, st::exdSourceText),
 			st::boxRowPadding);
@@ -4056,7 +4354,7 @@ void ShowUnknownSourcesWarning(
 		};
 		const auto state = box->lifetime().make_state<State>();
 		box->setStyle(st::exdInstallBox);
-		box->setProperty("exdGroupRows", true);
+		Exd::Widgets::Protect(box);
 		box->setWidth(style::Md3Grouped() ? style::ConvertScale(500) : st::exdInstallWidth);
 		box->setNoContentMargin(true);
 		box->addRow(
@@ -4173,6 +4471,7 @@ void ShowGuardLevelConfirm(
 		const auto state = box->lifetime().make_state<State>();
 		const auto bullet = QString::fromUtf8("\xE2\x80\xA2 ");
 		box->setStyle(st::exdInstallBox);
+		Exd::Widgets::Protect(box);
 		box->setWidth(st::exdInstallWidth);
 		box->setNoContentMargin(true);
 		const auto circle = st::exdGuardLevelCircle;
@@ -4428,6 +4727,7 @@ void ShowInstallBox(
 		controller->showToast(tr::lng_exd_plugins_bad_file(tr::now));
 		return;
 	}
+	NotifySite(u"install_opened"_q);
 	const auto capabilities = meta.value(u"capabilities"_q).toObject();
 	if (!capabilities.value(u"obfuscation"_q).toArray().isEmpty()) {
 		ShowInstallBoxResolved(
@@ -4861,6 +5161,55 @@ void AddProfileMenuItems(
 	}
 }
 
+void FillFieldMenu(not_null<QMenu*> menu, int64 dialogId) {
+	if (!HasUiHook(u"field_menu"_q)) {
+		return;
+	}
+	const auto items = RunSite(u"field_menu"_q, {
+		{ u"dialog_id"_q, double(dialogId) },
+	}).value(u"value"_q).toArray();
+	if (!items.isEmpty()) {
+		menu->addSeparator();
+	}
+	for (const auto &value : items) {
+		const auto item = value.toObject();
+		const auto index = item.value(u"index"_q).toInt();
+		QObject::connect(
+			menu->addAction(item.value(u"text"_q).toString()),
+			&QAction::triggered,
+			[=] {
+				Call(u"field_menu_click"_q, QJsonObject{
+					{ u"index"_q, index },
+					{ u"dialog_id"_q, double(dialogId) },
+				});
+			});
+	}
+}
+
+bool SettingsRowMenuCancelled(const QString &title, const QString &link) {
+	return SiteCancelled(u"settings_row_menu"_q, {
+		{ u"title"_q, title },
+		{ u"link"_q, link },
+		{ u"exd"_q, link.contains(u"/exd"_q) },
+		{ u"plugin"_q, link.contains(u"/plugin"_q) },
+	});
+}
+
+void AddSettingsMenuItems(
+		const QString &type,
+		const Fn<void(QString, Fn<void()>, const style::icon*)> &add) {
+	if (!Started() || !HasUiHook(type)) {
+		return;
+	}
+	for (const auto &item : MenuItems(type)) {
+		const auto id = item.id;
+		const auto icon = PluginMenuIcon(item.icon);
+		add(item.text, [=] {
+			ClickMenuItem(id, QJsonObject());
+		}, icon ? icon : &st::menuIconBotCommands);
+	}
+}
+
 void AddDrawerMenuItems(const Fn<void(QString, Fn<void()>, const style::icon*)> &add) {
 	if (!Started()) {
 		return;
@@ -4884,7 +5233,11 @@ void AddMessageMenuItems(
 	const auto dialog = DialogId(item->history()->peer);
 	const auto messageId = item->id.bare;
 	const auto text = item->originalText().text;
-	for (const auto &entry : MenuItems(u"message_context_menu"_q)) {
+	const auto entries = MenuItems(u"message_context_menu"_q, {
+		{ u"dialog_id"_q, double(dialog) },
+		{ u"message_id"_q, double(messageId) },
+	});
+	for (const auto &entry : entries) {
 		const auto id = entry.id;
 		menu->addAction(entry.text, [=] {
 			ClickMenuItem(id, QJsonObject{
@@ -4919,13 +5272,6 @@ namespace {
 		: QString();
 }
 
-[[nodiscard]] QString PortSeconds(int ms) {
-	return tr::lng_exd_port_sec(
-		tr::now,
-		lt_seconds,
-		QString::number(std::max(ms, 0) / 1000));
-}
-
 void AddColorPill(
 		not_null<Ui::GenericBox*> box,
 		const QString &text,
@@ -4940,15 +5286,20 @@ void AddColorPill(
 		+ padding.right();
 	const auto target = dynamic_cast<Ui::VerticalLayout*>(
 		qvariant_cast<QObject*>(box->property("exdPillTarget")));
+	const auto center = box->property("exdPillCenter").toBool();
 	box->setProperty("exdPillTarget", QVariant());
-	const auto widget = target
+	const auto widget = (target && center)
+		? target->add(
+			object_ptr<Ui::RpWidget>(target),
+			st::exdInstallPillMargin)
+		: target
 		? target->add(
 			object_ptr<Ui::RpWidget>(target),
 			style::margins(0, st::exdPortHeaderPillSkip, 0, 0))
 		: box->addRow(
 			object_ptr<Ui::RpWidget>(box),
 			st::exdInstallPillMargin);
-	if (target) {
+	if (target && !center) {
 		widget->setNaturalWidth(width);
 	}
 	widget->resize(width, st::exdInstallPillHeight);
@@ -4978,88 +5329,29 @@ void AddColorPill(
 	}, widget->lifetime());
 }
 
-void AddPortHeader(
-		not_null<Ui::GenericBox*> box,
+void AddSideHeader(
+		not_null<Ui::VerticalLayout*> side,
 		not_null<Window::SessionController*> controller,
 		const QJsonObject &meta) {
-	box->setStyle(st::exdInstallBox);
-	box->setWidth(st::exdInstallWidth);
-	box->setNoContentMargin(true);
-	const auto header = box->addRow(
-		object_ptr<Ui::RpWidget>(box),
-		st::exdPortHeaderPadding,
-		style::al_justify);
-	const auto icon = Ui::CreateChild<Ui::AbstractButton>(header);
-	SetupPluginIcon(
-		icon,
-		controller,
-		meta.value(u"icon"_q).toString(),
-		st::exdPortHeaderIcon,
-		st::exdPortHeaderBadge);
-	icon->resize(
-		st::exdPortHeaderIcon + 2 * (st::exdPortHeaderBadge / 3),
-		icon->height());
-	const auto text = Ui::CreateChild<Ui::VerticalLayout>(header);
-	box->setProperty(
-		"exdPillTarget",
-		QVariant::fromValue(static_cast<QObject*>(text)));
-	const auto layout = [=] {
-		const auto width = header->width();
-		if (width <= 0) {
-			return;
-		}
-		const auto skip = st::exdPortHeaderIconSkip;
-		const auto available = std::max(width - icon->width() - skip, 1);
-		const auto natural = text->naturalWidth();
-		const auto textWidth = (natural > 0)
-			? std::min(natural, available)
-			: available;
-		if (text->width() != textWidth) {
-			text->resizeToWidth(textWidth);
-		}
-		const auto group = icon->width() + skip + textWidth;
-		const auto left = std::max((width - group) / 2, 0);
-		const auto height = std::max(icon->height(), text->height());
-		icon->moveToLeft(left, (height - icon->height()) / 2, width);
-		text->moveToLeft(
-			left + icon->width() + skip,
-			(height - text->height()) / 2,
-			width);
-		if (header->height() != height) {
-			header->resize(width, height);
-		}
-	};
-	rpl::merge(
-		header->widthValue() | rpl::to_empty,
-		text->naturalWidthValue() | rpl::to_empty,
-		text->heightValue() | rpl::to_empty
-	) | rpl::on_next(layout, header->lifetime());
-	text->add(
+	AddInstallIconTo(side, controller, meta.value(u"icon"_q).toString());
+	side->add(
 		object_ptr<Ui::FlatLabel>(
-			text,
+			side,
 			rpl::single(meta.value(u"name"_q).toString()),
-			st::exdSideTitle),
-		style::margins());
-	auto line = TextWithEntities();
-	if (const auto version = meta.value(u"version"_q).toString();
-		!version.isEmpty()) {
-		line.append(tr::lng_exd_plugins_version(tr::now)
-			+ ' '
-			+ version);
+			st::exdInstallSideName),
+		st::exdInstallNamePadding,
+		style::al_top);
+	const auto version = meta.value(u"version"_q).toString();
+	const auto author = meta.value(u"author"_q).toString();
+	if (version.isEmpty() && author.isEmpty()) {
+		return;
 	}
-	if (const auto author = meta.value(u"author"_q).toString();
-		!author.isEmpty()) {
-		if (!line.empty()) {
-			line.append(QString::fromUtf8(" \xE2\x80\xA2 "));
-		}
-		line.append(WithLinks(author));
-	}
-	if (!line.empty()) {
-		const auto subtitle = text->add(
-			object_ptr<Ui::FlatLabel>(text, st::exdSideSubtitle),
-			style::margins(0, st::exdSideSubtitleSkip, 0, 0));
-		subtitle->setMarkedText(line);
-	}
+	const auto label = side->add(
+		object_ptr<Ui::FlatLabel>(side, st::exdInstallSideVersion),
+		st::exdInstallVersionPadding,
+		style::al_top);
+	label->setMarkedText(MetaWithLinks(version, author));
+	SetupPluginLinks(label, controller);
 }
 
 [[nodiscard]] not_null<Ui::RoundButton*> AddPortButton(
@@ -5131,317 +5423,6 @@ void AddPortStep(
 	}
 }
 
-struct PortStepView {
-	GuardChip *chip = nullptr;
-	Ui::SlideWrap<Ui::FlatLabel> *details = nullptr;
-	std::shared_ptr<rpl::variable<QString>> text;
-};
-
-struct PortStepsView {
-	PortStepView prepare;
-	PortStepView model;
-	PortStepView check;
-};
-
-[[nodiscard]] PortStepView AddPortStepView(
-		not_null<Ui::VerticalLayout*> card,
-		const QString &title) {
-	auto result = PortStepView{
-		.text = std::make_shared<rpl::variable<QString>>(),
-	};
-	const auto left = st::exdInstallCardPadding.left();
-	const auto head = card->add(
-		object_ptr<Ui::FixedHeightWidget>(card, style::ConvertScale(34)),
-		QMargins(left, 4, left, 0));
-	const auto label = Ui::CreateChild<Ui::FlatLabel>(
-		head,
-		title,
-		st::exdThreatTitle);
-	const auto chip = Ui::CreateChild<GuardChip>(
-		head,
-		tr::lng_exd_port_step_pending(tr::now),
-		st::windowSubTextFg->c);
-	rpl::combine(
-		head->widthValue(),
-		chip->widthValue()
-	) | rpl::on_next([=](int width, int chipWidth) {
-		label->resizeToWidth(width - chipWidth - 8);
-		label->moveToLeft(0, (head->height() - label->height()) / 2, width);
-		chip->moveToRight(0, (head->height() - chip->height()) / 2, width);
-	}, head->lifetime());
-	label->show();
-	chip->show();
-	head->show();
-	const auto details = card->add(
-		object_ptr<Ui::SlideWrap<Ui::FlatLabel>>(
-			card,
-			object_ptr<Ui::FlatLabel>(
-				card,
-				result.text->value(),
-				st::exdThreatAbout),
-			QMargins(left, 0, left, 4)));
-	details->entity()->setSelectable(true);
-	details->toggle(false, anim::type::instant);
-	result.chip = chip;
-	result.details = details;
-	return result;
-}
-
-void UpdatePortStep(
-		const PortStepView &view,
-		const QString &status,
-		QColor color,
-		const QStringList &lines) {
-	view.chip->setContent(status, color);
-	const auto text = lines.join(u"\n"_q);
-	if (view.text->current() != text) {
-		*view.text = text;
-	}
-	view.details->toggle(!text.isEmpty(), anim::type::instant);
-}
-
-void UpdatePortSteps(
-		const PortStepsView &views,
-		const Exd::PluginPorter::Progress &progress,
-		int waiting) {
-	using Stage = Exd::PluginPorter::Progress::Stage;
-	const auto good = st::boxTextFgGood->c;
-	const auto active = st::windowActiveTextFg->c;
-	const auto muted = st::windowSubTextFg->c;
-	UpdatePortStep(
-		views.prepare,
-		tr::lng_exd_port_step_done(tr::now),
-		good,
-		{ tr::lng_exd_port_step_prepare_info(
-			tr::now,
-			lt_hints,
-			QString::number(progress.hints.size()),
-			lt_sections,
-			progress.sections.isEmpty()
-				? u"0"_q
-				: progress.sections.join(u", "_q)) });
-	const auto requesting = (progress.stage == Stage::Requesting)
-		|| (progress.stage == Stage::Fixing);
-	auto model = QStringList();
-	if (progress.attempt > 0) {
-		model.push_back(tr::lng_exd_port_step_attempt(
-			tr::now,
-			lt_attempt,
-			QString::number(progress.attempt),
-			lt_total,
-			QString::number(progress.attempts)));
-	}
-	if (requesting) {
-		model.push_back(tr::lng_exd_port_step_waiting_for(
-			tr::now,
-			lt_time,
-			PortSeconds(waiting)));
-	} else if (progress.elapsed > 0) {
-		model.push_back(tr::lng_exd_port_step_answered(
-			tr::now,
-			lt_time,
-			PortSeconds(progress.elapsed)));
-	}
-	if (!progress.requested.isEmpty()) {
-		model.push_back(tr::lng_exd_port_docs_requested(
-			tr::now,
-			lt_list,
-			progress.requested.join(u", "_q)));
-	}
-	UpdatePortStep(
-		views.model,
-		requesting
-			? tr::lng_exd_port_step_active(tr::now)
-			: tr::lng_exd_port_step_done(tr::now),
-		requesting ? active : good,
-		model);
-	auto check = QStringList();
-	if (progress.fixed > 0) {
-		check.push_back(tr::lng_exd_port_fixed(
-			tr::now,
-			lt_value,
-			QString::number(progress.fixed)));
-	}
-	for (const auto &error : progress.errors.mid(0, 3)) {
-		check.push_back(QString::fromUtf8("\xE2\x80\xA2 ") + error);
-	}
-	const auto checking = (progress.stage == Stage::Checking);
-	const auto fixing = (progress.stage == Stage::Fixing);
-	UpdatePortStep(
-		views.check,
-		checking
-			? tr::lng_exd_port_step_active(tr::now)
-			: fixing
-			? tr::lng_exd_port_step_fixing(tr::now)
-			: tr::lng_exd_port_step_pending(tr::now),
-		(checking || fixing) ? active : muted,
-		check);
-}
-
-void ShowPortResult(
-		not_null<Window::SessionController*> controller,
-		const QString &path,
-		const QJsonObject &meta,
-		const Exd::PluginPorter::Progress &progress,
-		const Exd::PluginPorter::Info &info) {
-	using Stage = Exd::PluginPorter::Progress::Stage;
-	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
-		AddPortHeader(box, controller, meta);
-		const auto good = st::boxTextFgGood->c;
-		const auto attention = st::historyPeer3UserpicBg->c;
-		const auto bad = st::historyPeer1UserpicBg->c;
-		const auto stats = tr::lng_exd_port_stats(
-			tr::now,
-			lt_attempts,
-			QString::number(std::max(progress.attempt, 1)),
-			lt_time,
-			PortSeconds(progress.total),
-			lt_model,
-			PortServiceName(info.provider)
-				+ (info.model.isEmpty() ? QString() : (u" / "_q + info.model)));
-		const auto list = [&](const QString &key) {
-			auto result = QStringList();
-			for (const auto &value : progress.report.value(key).toArray()) {
-				result.push_back(QString::fromUtf8("\xE2\x80\xA2 ") + value.toString());
-			}
-			return result;
-		};
-		if (progress.stage == Stage::Done) {
-			AddColorPill(
-				box,
-				tr::lng_exd_plugin_ported_os(tr::now, lt_os, DesktopOsName(QString())),
-				st::exdInstallTranslate,
-				[] { return st::boxTextFgGood->c; });
-			AddGuardCard(
-				box,
-				tr::lng_exd_port_done(tr::now),
-				QString(),
-				good,
-				QStringList{
-					tr::lng_exd_port_done_about(tr::now),
-					stats,
-				} + (progress.library
-					? QStringList{ tr::lng_exd_port_library(tr::now) }
-					: QStringList()));
-			const auto kept = list(u"kept"_q);
-			const auto changed = list(u"changed"_q);
-			const auto dropped = list(u"dropped"_q);
-			if (!kept.isEmpty()) {
-				AddGuardCard(
-					box,
-					tr::lng_exd_port_kept(tr::now),
-					QString::number(kept.size()),
-					good,
-					kept);
-			}
-			if (!changed.isEmpty()) {
-				AddGuardCard(
-					box,
-					tr::lng_exd_port_changed(tr::now),
-					QString::number(changed.size()),
-					st::windowActiveTextFg->c,
-					changed);
-			}
-			if (!dropped.isEmpty()) {
-				AddGuardCard(
-					box,
-					tr::lng_exd_port_dropped(tr::now),
-					QString::number(dropped.size()),
-					attention,
-					dropped);
-			}
-			const auto install = AddPortButton(
-				box,
-				tr::lng_exd_plugins_install(),
-				true,
-				false);
-			const auto saved = progress.path;
-			const auto sourceTrusted = Call(u"is_trusted"_q, QJsonObject{
-				{ u"path"_q, path },
-			}).toBool();
-			install->setClickedCallback([=] {
-				const auto target = saved;
-				const auto weakController = base::make_weak(controller);
-				if (sourceTrusted) {
-					Call(u"trust"_q, QJsonObject{ { u"path"_q, target } });
-				}
-				crl::on_main([=] {
-					if (const auto strong = weakController.get()) {
-						ShowInstallBox(strong, target, false);
-					}
-				});
-				box->closeBox();
-			});
-			AddPortButton(box, tr::lng_close(), false, true)->setClickedCallback([=] {
-				box->closeBox();
-			});
-			return;
-		}
-		const auto nothing = (progress.stage == Stage::Nothing);
-		AddColorPill(
-			box,
-			nothing
-				? tr::lng_exd_port_nothing_title(tr::now)
-				: tr::lng_exd_port_failed(tr::now),
-			st::exdInstallShield,
-			[=] { return nothing ? st::historyPeer3UserpicBg->c : st::historyPeer1UserpicBg->c; });
-		if (nothing) {
-			auto lines = QStringList{ tr::lng_exd_port_nothing(tr::now) };
-			AddGuardCard(
-				box,
-				tr::lng_exd_port_nothing_title(tr::now),
-				QString(),
-				attention,
-				lines);
-			const auto dropped = list(u"dropped"_q);
-			if (!dropped.isEmpty()) {
-				AddGuardCard(
-					box,
-					tr::lng_exd_port_dropped(tr::now),
-					QString::number(dropped.size()),
-					attention,
-					dropped);
-			}
-		} else {
-			auto lines = QStringList();
-			if (progress.limit) {
-				lines.push_back(tr::lng_exd_port_error_limit(tr::now));
-			}
-			if (!progress.error.isEmpty()) {
-				lines.push_back(progress.error.left(600));
-			}
-			if (!progress.errors.isEmpty()) {
-				lines.push_back(tr::lng_exd_port_failed_checks(tr::now));
-				for (const auto &error : progress.errors.mid(0, 8)) {
-					lines.push_back(QString::fromUtf8("\xE2\x80\xA2 ") + error);
-				}
-			}
-			AddGuardCard(
-				box,
-				tr::lng_exd_port_failed(tr::now),
-				QString(),
-				bad,
-				lines);
-			if (info.local || progress.limit) {
-				AddGuardCard(
-					box,
-					tr::lng_exd_port_advice(tr::now),
-					QString(),
-					st::windowActiveTextFg->c,
-					{ tr::lng_exd_port_advice_text(tr::now) });
-			}
-		}
-		AddGuardCard(box, tr::lng_exd_port_service(tr::now), QString(), st::windowSubTextFg->c, { stats });
-		AddPortButton(box, tr::lng_exd_port_open_settings(), false, false)->setClickedCallback([=] {
-			box->closeBox();
-			UrlClickHandler::Open(u"tg://settings/exd/plugins/engine"_q);
-		});
-		AddPortButton(box, tr::lng_close(), false, true)->setClickedCallback([=] {
-			box->closeBox();
-		});
-	}));
-}
-
 [[nodiscard]] QString PartialArea(const QString &hook) {
 	const auto cls = hook.section('.', 0, 0);
 	const auto has = [&](std::initializer_list<const char*> names) {
@@ -5477,7 +5458,16 @@ void ShowPartialStyled(
 		const QJsonObject &info,
 		const QStringList &items) {
 	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
-		AddPortHeader(box, controller, info);
+		const auto wide = WideBox::Setup(box, PwOuter(controller));
+		Exd::Widgets::Protect(box);
+		box->setProperty(
+			"exdCardTarget",
+			QVariant::fromValue(static_cast<QObject*>(wide.body)));
+		box->setProperty(
+			"exdPillTarget",
+			QVariant::fromValue(static_cast<QObject*>(wide.side)));
+		box->setProperty("exdPillCenter", true);
+		AddSideHeader(wide.side, controller, info);
 		const auto attention = st::historyPeer3UserpicBg->c;
 		AddColorPill(
 			box,
@@ -5521,7 +5511,11 @@ void ShowPartialStyled(
 			works);
 		const auto path = info.value(u"path"_q).toString();
 		if (Exd::PluginPorter::Suggested(info)) {
-			AddPortButton(box, tr::lng_exd_port_action(), true, false)->setClickedCallback([=] {
+			WideBox::AddButton(
+				wide.foot,
+				tr::lng_exd_port_action(),
+				true
+			)->setClickedCallback([=] {
 				const auto target = path;
 				const auto weakController = base::make_weak(controller);
 				crl::on_main([=] {
@@ -5532,24 +5526,301 @@ void ShowPartialStyled(
 				box->closeBox();
 			});
 		}
-		AddPortButton(box, tr::lng_close(), false, true)->setClickedCallback([=] {
+		WideBox::AddButton(
+			wide.foot,
+			tr::lng_close(),
+			false
+		)->setClickedCallback([=] {
 			box->closeBox();
 		});
+		WideBox::FinishFoot(wide.foot);
 	}));
 }
+
+// Port feed
+class PortRow final : public Ui::RpWidget {
+public:
+	using State = Exd::PluginPorter::Event::State;
+
+	struct Data {
+		State state = State::Plain;
+		QString title;
+		QString about;
+		QString value;
+		QString body;
+		const style::icon *icon = nullptr;
+		bool first = true;
+		bool last = true;
+		bool link = false;
+		bool open = false;
+		bool indent = false;
+	};
+
+	PortRow(QWidget *parent, Data data)
+	: RpWidget(parent)
+	, _data(std::move(data))
+	, _open(_data.open)
+	, _spin([=] { update(); }) {
+		if (clickable()) {
+			setCursor(style::cur_pointer);
+		}
+		if (_data.state == State::Run && !anim::Disabled()) {
+			_spin.start();
+		}
+	}
+
+	[[nodiscard]] rpl::producer<> clicks() const {
+		return _clicks.events();
+	}
+	void setLast(bool last) {
+		if (_data.last != last) {
+			_data.last = last;
+			resizeToWidth(width());
+			update();
+		}
+	}
+
+protected:
+	int resizeGetHeight(int newWidth) override {
+		const auto inner = textWidth(newWidth);
+		auto result = height(_data.title, st::boxTextFont->f, inner);
+		if (!_data.about.isEmpty()) {
+			result += px(3) + height(_data.about, st::normalFont->f, inner);
+		}
+		_head = std::max(result + px(20), px(44));
+		result = _head;
+		if (_open && !_data.body.isEmpty()) {
+			result += height(
+				_data.body,
+				st::normalFont->f,
+				bodyWidth(newWidth)) + px(12);
+		}
+		return result + (_data.last ? 0 : Md3::RowGap());
+	}
+	void enterEventHook(QEnterEvent *e) override {
+		_over = clickable();
+		update();
+	}
+	void leaveEventHook(QEvent *e) override {
+		_over = false;
+		update();
+	}
+	void mousePressEvent(QMouseEvent *e) override {
+		_pressed = (e->button() == Qt::LeftButton) && clickable();
+	}
+	void mouseReleaseEvent(QMouseEvent *e) override {
+		if (!std::exchange(_pressed, false) || !rect().contains(e->pos())) {
+			return;
+		}
+		if (_data.body.isEmpty()) {
+			_clicks.fire({});
+			return;
+		}
+		_open = !_open;
+		resizeToWidth(width());
+		update();
+	}
+	void paintEvent(QPaintEvent *e) override {
+		auto p = QPainter(this);
+		p.setRenderHint(QPainter::Antialiasing);
+		const auto card = QRectF(
+			px(10),
+			0,
+			width() - 2 * px(10),
+			QWidget::height() - (_data.last ? 0 : Md3::RowGap()));
+		p.fillPath(
+			Md3::RowShape(card, _data.first, _data.last),
+			anim::color(
+				st::windowBg->c,
+				st::windowFg->c,
+				_over ? .09 : .055));
+		const auto hasIcon = (_data.state != State::Plain) || _data.icon;
+		if (hasIcon) {
+			paintState(p, QRectF(px(24), (_head - px(20)) / 2., px(20), px(20)));
+		}
+		const auto inner = textWidth(width());
+		const auto title = height(_data.title, st::boxTextFont->f, inner);
+		const auto about = _data.about.isEmpty()
+			? 0
+			: height(_data.about, st::normalFont->f, inner);
+		auto top = (_head - title - (about ? (about + px(3)) : 0)) / 2;
+		p.setFont(st::boxTextFont->f);
+		p.setPen(st::windowFg);
+		p.drawText(QRect(textLeft(), top, inner, title), Flags(), _data.title);
+		if (about) {
+			top += title + px(3);
+			p.setFont(st::normalFont->f);
+			p.setPen(st::windowSubTextFg);
+			p.drawText(
+				QRect(textLeft(), top, inner, about),
+				Flags(),
+				_data.about);
+		}
+		auto right = width() - px(24);
+		if (!_data.body.isEmpty()) {
+			const auto x = right - px(7);
+			const auto y = _head / 2.;
+			const auto up = _open ? -1. : 1.;
+			auto pen = QPen(
+				st::windowSubTextFg->c,
+				style::ConvertScaleExact(1.6),
+				Qt::SolidLine,
+				Qt::RoundCap,
+				Qt::RoundJoin);
+			p.setPen(pen);
+			p.setBrush(Qt::NoBrush);
+			p.drawPolyline(QPolygonF{
+				QPointF(x - px(4), y - up * px(2)),
+				QPointF(x, y + up * px(2)),
+				QPointF(x + px(4), y - up * px(2)) });
+			right -= px(20);
+		}
+		if (!_data.value.isEmpty()) {
+			p.setFont(st::normalFont->f);
+			p.setPen((_data.state == State::Bad)
+				? st::attentionButtonFg->c
+				: st::windowSubTextFg->c);
+			p.drawText(
+				QRect(right - valueWidth(), 0, valueWidth(), _head),
+				Qt::AlignRight | Qt::AlignVCenter | Qt::TextSingleLine,
+				_data.value);
+		}
+		if (_open && !_data.body.isEmpty()) {
+			p.setFont(st::normalFont->f);
+			p.setPen(st::windowSubTextFg);
+			p.drawText(
+				QRect(
+					px(24),
+					_head,
+					bodyWidth(width()),
+					QWidget::height() - _head),
+				Flags(),
+				_data.body);
+		}
+	}
+
+private:
+	[[nodiscard]] static int px(int value) {
+		return style::ConvertScale(value);
+	}
+	[[nodiscard]] static int Flags() {
+		return Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap;
+	}
+	[[nodiscard]] static int height(
+			const QString &text,
+			const QFont &font,
+			int width) {
+		return QFontMetrics(font).boundingRect(
+			QRect(0, 0, std::max(width, 1), 1 << 20),
+			Flags(),
+			text).height();
+	}
+	[[nodiscard]] bool clickable() const {
+		return _data.link || !_data.body.isEmpty();
+	}
+	[[nodiscard]] int textLeft() const {
+		return ((_data.state != State::Plain) || _data.icon || _data.indent)
+			? px(56)
+			: px(24);
+	}
+	[[nodiscard]] int valueWidth() const {
+		return _data.value.isEmpty()
+			? 0
+			: (st::normalFont->width(_data.value) + px(2));
+	}
+	[[nodiscard]] int textWidth(int width) const {
+		return std::max(
+			width
+				- textLeft()
+				- px(24)
+				- (_data.value.isEmpty() ? 0 : (valueWidth() + px(12)))
+				- (_data.body.isEmpty() ? 0 : px(20)),
+			px(60));
+	}
+	[[nodiscard]] int bodyWidth(int width) const {
+		return width - 2 * px(24);
+	}
+	void paintState(QPainter &p, QRectF area) {
+		if (_data.icon) {
+			_data.icon->paint(
+				p,
+				int(area.center().x() - _data.icon->width() / 2.),
+				int(area.center().y() - _data.icon->height() / 2.),
+				width(),
+				st::menuIconFg->c);
+			return;
+		}
+		const auto color = (_data.state == State::Good)
+			? st::boxTextFgGood->c
+			: (_data.state == State::Warning)
+			? st::historyPeer3UserpicBg->c
+			: (_data.state == State::Bad)
+			? st::attentionButtonFg->c
+			: st::windowActiveTextFg->c;
+		const auto circle = area.marginsRemoved(
+			{ px(2) * 1., px(2) * 1., px(2) * 1., px(2) * 1. });
+		auto pen = QPen(
+			color,
+			style::ConvertScaleExact(1.8),
+			Qt::SolidLine,
+			Qt::RoundCap,
+			Qt::RoundJoin);
+		const auto center = circle.center();
+		const auto unit = circle.width() / 16.;
+		if (_data.state == State::Run) {
+			p.setPen(pen);
+			p.setBrush(Qt::NoBrush);
+			const auto angle = int((crl::now() % 1000) * 360 * 16 / 1000);
+			p.drawArc(circle, -angle, 270 * 16);
+			return;
+		}
+		p.setPen(Qt::NoPen);
+		p.setBrush(anim::with_alpha(color, .18));
+		p.drawEllipse(circle.marginsAdded(
+			{ px(2) * 1., px(2) * 1., px(2) * 1., px(2) * 1. }));
+		p.setPen(pen);
+		p.setBrush(Qt::NoBrush);
+		if (_data.state == State::Good) {
+			p.drawPolyline(QPolygonF{
+				center + QPointF(-3.6, .2) * unit,
+				center + QPointF(-1., 2.8) * unit,
+				center + QPointF(3.8, -2.6) * unit });
+		} else if (_data.state == State::Bad) {
+			p.drawLine(
+				center + QPointF(-2.8, -2.8) * unit,
+				center + QPointF(2.8, 2.8) * unit);
+			p.drawLine(
+				center + QPointF(2.8, -2.8) * unit,
+				center + QPointF(-2.8, 2.8) * unit);
+		} else {
+			p.drawLine(
+				center + QPointF(0., -4.) * unit,
+				center + QPointF(0., .8) * unit);
+			p.drawPoint(center + QPointF(0., 4.) * unit);
+		}
+	}
+
+	Data _data;
+	bool _open = false;
+	bool _over = false;
+	bool _pressed = false;
+	int _head = 0;
+	Ui::Animations::Basic _spin;
+	rpl::event_stream<> _clicks;
+
+};
 
 struct PortTask {
 	QString path;
 	QJsonObject meta;
-	Exd::PluginPorter::Info info;
 	std::shared_ptr<Exd::PluginPorter::Job> job;
-	Exd::PluginPorter::Progress progress;
 	base::weak_ptr<Window::SessionController> controller;
-	base::Timer timer;
-	crl::time requested = 0;
-	bool finished = false;
 	bool boxOpen = false;
-	rpl::event_stream<> updates;
+	bool running = false;
+	bool hidden = false;
+	bool installed = false;
+	int visit = 0;
+	rpl::lifetime lifetime;
 };
 
 [[nodiscard]] std::shared_ptr<PortTask> &CurrentPort() {
@@ -5562,67 +5833,31 @@ struct PortTask {
 	return result;
 }
 
-[[nodiscard]] int PortWaiting(const std::shared_ptr<PortTask> &task) {
-	return task->requested ? int(crl::now() - task->requested) : 0;
-}
-
 [[nodiscard]] QString PortTaskName(const std::shared_ptr<PortTask> &task) {
 	const auto name = task->meta.value(u"name"_q).toString();
 	return name.isEmpty() ? QFileInfo(task->path).completeBaseName() : name;
 }
 
-[[nodiscard]] float64 PortFraction(
-		const Exd::PluginPorter::Progress &progress) {
-	using Stage = Exd::PluginPorter::Progress::Stage;
-	const auto total = std::max(progress.attempts, 1);
-	const auto done = std::clamp(progress.attempt - 1, 0, total);
-	const auto part = (progress.stage == Stage::Checking) ? 0.8 : 0.3;
-	return std::clamp((done + part) / total, 0.05, 0.95);
-}
-
 void RefreshPortBar() {
-	using Stage = Exd::PluginPorter::Progress::Stage;
 	const auto task = CurrentPort();
-	if (!task) {
+	if (!task || Exd::PluginPorter::Feed(task->job).empty()) {
 		PortBarVariable() = PortBarState();
 		return;
 	}
-	const auto &progress = task->progress;
-	auto state = PortBarState{
+	const auto &progress = Exd::PluginPorter::State(task->job);
+	PortBarVariable() = PortBarState{
 		.name = PortTaskName(task),
-		.active = true,
-		.finished = task->finished,
+		.status = progress.status,
+		.progress = progress.running
+			? std::clamp(
+				(progress.attempt - .5) / std::max(progress.attempts, 1),
+				.05,
+				.95)
+			: 1.,
+		.active = !task->hidden && (progress.running || !task->boxOpen),
+		.finished = !progress.running,
+		.failed = !progress.running && progress.failed,
 	};
-	if (task->finished) {
-		state.failed = (progress.stage == Stage::Failed);
-		state.progress = 1.;
-		state.status = (progress.stage == Stage::Done)
-			? tr::lng_exd_port_bar_done(tr::now)
-			: (progress.stage == Stage::Nothing)
-			? tr::lng_exd_port_bar_nothing(tr::now)
-			: tr::lng_exd_port_bar_failed(tr::now);
-	} else {
-		state.progress = PortFraction(progress);
-		auto parts = QStringList();
-		if (progress.stage == Stage::Checking) {
-			parts.push_back(tr::lng_exd_port_step_check(tr::now));
-		} else {
-			if (progress.attempt > 0) {
-				parts.push_back(tr::lng_exd_port_step_attempt(
-					tr::now,
-					lt_attempt,
-					QString::number(progress.attempt),
-					lt_total,
-					QString::number(progress.attempts)));
-			}
-			if (progress.stage == Stage::Fixing) {
-				parts.push_back(tr::lng_exd_port_step_fixing(tr::now));
-			}
-			parts.push_back(PortSeconds(PortWaiting(task)));
-		}
-		state.status = parts.join(QString::fromUtf8(" \xE2\x80\xA2 "));
-	}
-	PortBarVariable() = std::move(state);
 }
 
 void ClearPort() {
@@ -5630,319 +5865,537 @@ void ClearPort() {
 	RefreshPortBar();
 }
 
-void ShowTaskResult(
-		not_null<Window::SessionController*> controller,
-		std::shared_ptr<PortTask> task) {
-	const auto path = task->path;
-	const auto meta = task->meta;
-	const auto progress = task->progress;
-	const auto info = task->info;
-	if (CurrentPort() == task) {
-		ClearPort();
-	}
-	ShowPortResult(controller, path, meta, progress, info);
-}
-
-void FinishPort(const std::shared_ptr<PortTask> &task) {
-	task->finished = true;
-	task->timer.cancel();
-	RefreshPortBar();
-	task->updates.fire({});
-	if (!task->boxOpen) {
-		if (const auto strong = task->controller.get()) {
-			strong->showToast(tr::lng_exd_port_finished_toast(
-				tr::now,
-				lt_name,
-				PortTaskName(task)));
-		}
-	}
-}
-
-void OpenPortBox(
-		not_null<Window::SessionController*> controller,
-		std::shared_ptr<PortTask> task) {
-	if (task->finished) {
-		ShowTaskResult(controller, task);
+void SchedulePortHide() {
+	const auto task = CurrentPort();
+	if (!task || !task->installed || task->boxOpen) {
 		return;
 	}
-	const auto meta = task->meta;
-	const auto info = task->info;
-	const auto weakTask = std::weak_ptr<PortTask>(task);
-	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
-		AddPortHeader(box, controller, meta);
-		AddColorPill(
-			box,
-			PortServiceName(info.provider)
-				+ (info.model.isEmpty() ? QString() : (u" / "_q + info.model)),
-			st::exdInstallPuzzle,
-			[] { return st::windowActiveTextFg->c; });
-		box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_exd_port_title(),
-				st::exdThreatSectionTitle),
-			st::exdThreatSectionPadding);
-		const auto card = AddCard(box);
-		Ui::AddSkip(card, 6);
-		const auto views = std::make_shared<PortStepsView>();
-		views->prepare = AddPortStepView(
-			card,
-			tr::lng_exd_port_step_prepare(tr::now));
-		views->model = AddPortStepView(
-			card,
-			tr::lng_exd_port_step_model(tr::now));
-		views->check = AddPortStepView(
-			card,
-			tr::lng_exd_port_step_check(tr::now));
-		Ui::AddSkip(card, 8);
-		const auto hints = box->addRow(
-			object_ptr<Ui::VerticalLayout>(box),
-			style::margins());
-		if (info.local) {
-			AddGuardCard(
-				box,
-				tr::lng_exd_port_local_title(tr::now),
-				QString(),
-				st::historyPeer3UserpicBg->c,
-				{ tr::lng_exd_port_warning(tr::now) });
-		}
-		AddPortButton(
-			box,
-			tr::lng_exd_port_minimize(),
-			true,
-			false
-		)->setClickedCallback([=] {
-			box->closeBox();
-		});
-		AddPortButton(
-			box,
-			tr::lng_exd_port_cancel(),
-			false,
-			true
-		)->setClickedCallback([=] {
-			if (const auto strong = weakTask.lock()) {
-				if (CurrentPort() == strong) {
-					Exd::PluginPorter::Cancel(strong->job);
-					strong->finished = true;
-					ClearPort();
-				}
-			}
-			box->closeBox();
-		});
-		const auto hintsShown = std::make_shared<bool>(false);
-		const auto refresh = [=] {
-			const auto strong = weakTask.lock();
-			if (!strong) {
-				return;
-			}
-			UpdatePortSteps(*views, strong->progress, PortWaiting(strong));
-			if (!*hintsShown && !strong->progress.hints.isEmpty()) {
-				*hintsShown = true;
-				auto lines = QStringList();
-				for (const auto &hint : strong->progress.hints) {
-					lines.push_back(QString::fromUtf8("\xE2\x80\xA2 ") + hint);
-				}
-				const auto inner = hints->add(
-					object_ptr<Ui::VerticalLayout>(hints),
-					st::exdInstallCardMargin);
-				PaintCardBackground(inner);
-				AddPortStep(
-					inner,
-					tr::lng_exd_port_hints(tr::now),
-					QString::number(lines.size()),
-					st::windowActiveTextFg->c,
-					lines);
-				Ui::AddSkip(inner, 8);
-				inner->show();
-				hints->resizeToWidth(box->width());
-			}
-		};
-		task->boxOpen = true;
-		task->updates.events(
-		) | rpl::on_next([=] {
-			const auto strong = weakTask.lock();
-			if (!strong) {
-				return;
-			}
-			if (strong->finished) {
-				const auto weak = base::make_weak(controller);
-				crl::on_main([=] {
-					if (const auto window = weak.get()) {
-						if (CurrentPort() == strong) {
-							ShowTaskResult(window, strong);
-						}
-					}
-				});
-				box->closeBox();
-				return;
-			}
-			refresh();
-		}, box->lifetime());
-		box->boxClosing() | rpl::on_next([=] {
-			const auto strong = weakTask.lock();
-			if (!strong || !strong->boxOpen) {
-				return;
-			}
-			strong->boxOpen = false;
-			if (!strong->finished && CurrentPort() == strong) {
-				controller->showToast(tr::lng_exd_port_background(tr::now));
-			}
-		}, box->lifetime());
-		refresh();
-	}));
-}
-
-} // namespace
-
-void ShowPortBox(
-		not_null<Window::SessionController*> controller,
-		const QString &path) {
-	using Stage = Exd::PluginPorter::Progress::Stage;
-	if (const auto task = CurrentPort(); task && !task->finished) {
-		if (task->path != path) {
-			controller->showToast(tr::lng_exd_port_busy(tr::now));
-		}
-		OpenPortBox(controller, task);
-		return;
-	}
-	auto task = std::make_shared<PortTask>();
-	task->path = path;
-	task->meta = Call(u"metadata"_q, QJsonObject{
-		{ u"path"_q, path },
-	}).toObject();
-	task->info = Exd::PluginPorter::CurrentInfo();
-	task->controller = base::make_weak(controller);
+	const auto visit = ++task->visit;
 	const auto weak = std::weak_ptr<PortTask>(task);
-	auto error = QString();
-	task->job = Exd::PluginPorter::Run(path, [=](
-			const Exd::PluginPorter::Progress &progress) {
+	base::call_delayed(15 * crl::time(1000), [=] {
 		const auto strong = weak.lock();
-		if (!strong || strong->finished) {
-			return;
-		}
-		const auto restart = (progress.stage == Stage::Requesting
-			|| progress.stage == Stage::Fixing)
-			&& (progress.attempt != strong->progress.attempt
-				|| strong->progress.stage == Stage::Checking
-				|| !strong->requested);
-		strong->progress = progress;
-		if (restart) {
-			strong->requested = crl::now();
-		}
-		if (progress.stage == Stage::Done
-			|| progress.stage == Stage::Nothing
-			|| progress.stage == Stage::Failed) {
-			FinishPort(strong);
-			return;
-		}
-		RefreshPortBar();
-		strong->updates.fire({});
-	}, &error);
-	if (!task->job) {
-		controller->showToast((error == u"format"_q)
-			? tr::lng_exd_port_error_format(tr::now)
-			: (error == u"size"_q)
-			? tr::lng_exd_port_error_size(tr::now)
-			: tr::lng_exd_plugins_bad_file(tr::now));
-		return;
-	}
-	task->timer.setCallback([=] {
-		if (const auto strong = weak.lock()) {
-			RefreshPortBar();
-			strong->updates.fire({});
+		if (strong
+			&& CurrentPort() == strong
+			&& strong->visit == visit
+			&& !strong->boxOpen
+			&& !Exd::PluginPorter::State(strong->job).running) {
+			ClearPort();
 		}
 	});
-	task->timer.callEach(1000);
-	CurrentPort() = task;
-	RefreshPortBar();
-	OpenPortBox(controller, task);
 }
 
-rpl::producer<PortBarState> PortBarValue() {
-	return PortBarVariable().value();
-}
-
-void OpenPortTask(not_null<Window::SessionController*> controller) {
-	if (const auto task = CurrentPort()) {
-		OpenPortBox(controller, task);
+void NotePortInstalled(const QString &path) {
+	const auto task = CurrentPort();
+	if (task && Exd::PluginPorter::State(task->job).path == path) {
+		task->installed = true;
+		SchedulePortHide();
 	}
 }
 
-void ShowPortSetupBox(
+void PortGap(not_null<Ui::VerticalLayout*> to, int height) {
+	to->add(object_ptr<Ui::FixedHeightWidget>(
+		to,
+		style::ConvertScale(height)));
+}
+
+PortRow *AddPortRow(not_null<Ui::VerticalLayout*> to, PortRow::Data data) {
+	return to->add(object_ptr<PortRow>(to, std::move(data)));
+}
+
+void AddPortText(
+		not_null<Ui::VerticalLayout*> to,
+		const QString &text,
+		const style::FlatLabel &st,
+		style::margins margins) {
+	const auto label = to->add(
+		object_ptr<Ui::FlatLabel>(to, text, st),
+		style::margins(
+			style::ConvertScale(margins.left()),
+			style::ConvertScale(margins.top()),
+			style::ConvertScale(margins.right()),
+			style::ConvertScale(margins.bottom())));
+	label->setSelectable(true);
+}
+
+void AddPortMine(not_null<Ui::VerticalLayout*> to, const QString &text) {
+	const auto wrap = to->add(object_ptr<Ui::RpWidget>(to));
+	const auto label = Ui::CreateChild<Ui::FlatLabel>(
+		wrap,
+		text,
+		st::boxLabel);
+	label->setSelectable(true);
+	label->show();
+	const auto px = [](int value) { return style::ConvertScale(value); };
+	wrap->widthValue() | rpl::on_next([=](int width) {
+		if (width <= 0) {
+			return;
+		}
+		const auto limit = (width - px(20)) * 3 / 4 - px(28);
+		label->resizeToWidth(std::min(label->textMaxWidth(), limit));
+		label->moveToLeft(
+			width - px(24) - label->width(),
+			px(14),
+			width);
+		wrap->resize(width, label->height() + px(28));
+	}, wrap->lifetime());
+	wrap->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(wrap);
+		p.setRenderHint(QPainter::Antialiasing);
+		p.setPen(Qt::NoPen);
+		p.setBrush(anim::color(
+			st::windowBg->c,
+			st::windowBgActive->c,
+			.18));
+		p.drawRoundedRect(
+			label->geometry().marginsAdded(
+				{ px(14), px(9), px(14), px(9) }),
+			px(18),
+			px(18));
+	}, wrap->lifetime());
+}
+
+void AddPortShots(
 		not_null<Window::SessionController*> controller,
-		const QString &path) {
-	if (const auto task = CurrentPort(); task && !task->finished) {
-		OpenPortBox(controller, task);
-		return;
+		not_null<Ui::VerticalLayout*> to,
+		const std::vector<std::pair<QString, QImage>> &shots) {
+	const auto px = [](int value) { return style::ConvertScale(value); };
+	const auto wrap = to->add(object_ptr<Ui::RpWidget>(to));
+	const auto side = px(150);
+	auto left = px(10);
+	for (const auto &[title, image] : shots) {
+		const auto button = Ui::CreateChild<Ui::AbstractButton>(wrap);
+		const auto name = title;
+		const auto full = image;
+		const auto ratio = style::DevicePixelRatio();
+		const auto scaled = image.scaledToWidth(
+			side * ratio,
+			Qt::SmoothTransformation);
+		button->setGeometry(left, px(6), side, px(150));
+		button->setAccessibleName(name);
+		button->show();
+		left += side + px(8);
+		button->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(button);
+			p.setRenderHint(QPainter::Antialiasing);
+			const auto rect = QRectF(0, 0, side, px(124));
+			auto path = QPainterPath();
+			path.addRoundedRect(rect, px(12), px(12));
+			p.setClipPath(path);
+			p.fillRect(rect, st::windowBgOver);
+			auto copy = scaled;
+			copy.setDevicePixelRatio(ratio);
+			p.drawImage(0, 0, copy);
+			p.setClipping(false);
+			p.setPen(QPen(
+				anim::color(st::windowBg->c, st::windowFg->c, .16),
+				1.));
+			p.setBrush(Qt::NoBrush);
+			p.drawPath(path);
+			p.setFont(st::normalFont->f);
+			p.setPen(st::windowSubTextFg);
+			p.drawText(
+				QRect(px(4), px(128), side - px(8), px(20)),
+				Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine,
+				st::normalFont->elided(name, side - px(8)));
+		}, button->lifetime());
+		button->setClickedCallback([=] {
+			PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
+				box->setTitle(rpl::single(name));
+				const auto size = full.size() / ratio;
+				box->setWidth(size.width() + 2 * px(22));
+				const auto view = box->addRow(
+					object_ptr<Ui::FixedHeightWidget>(box, size.height()),
+					QMargins(px(22), 0, px(22), 0));
+				view->paintRequest() | rpl::on_next([=] {
+					auto p = QPainter(view);
+					p.drawImage(0, 0, full);
+				}, view->lifetime());
+				box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+			}));
+		});
 	}
+	wrap->resize(wrap->width(), px(160));
+}
+
+void ShowPortServiceBox(
+	not_null<Window::SessionController*> controller,
+	Fn<void()> done);
+
+// Port result
+[[nodiscard]] not_null<Ui::RoundButton*> AddPortPlugin(
+		not_null<Window::SessionController*> controller,
+		not_null<Ui::VerticalLayout*> to,
+		const QString &path) {
+	const auto px = [](int value) { return style::ConvertScale(value); };
 	const auto meta = Call(u"metadata"_q, QJsonObject{
 		{ u"path"_q, path },
 	}).toObject();
-	const auto prepared = Call(u"port_prepare"_q, QJsonObject{
-		{ u"path"_q, path },
-	}).toObject();
-	if (const auto error = prepared.value(u"error"_q).toString();
-		!error.isEmpty()) {
-		controller->showToast((error == u"format"_q)
-			? tr::lng_exd_port_error_format(tr::now)
-			: (error == u"size"_q)
-			? tr::lng_exd_port_error_size(tr::now)
-			: tr::lng_exd_plugins_bad_file(tr::now));
-		return;
-	}
-	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
-		AddPortHeader(box, controller, meta);
-		box->setProperty("exdGroupRows", true);
-		if (style::Md3Grouped()) {
-			box->setWidth(style::ConvertScale(600));
+	const auto card = to->add(
+		object_ptr<Ui::RpWidget>(to),
+		style::margins(px(10), px(4), px(10), px(4)));
+	const auto icon = Ui::CreateChild<Ui::AbstractButton>(card);
+	icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+	SetupPluginIcon(
+		icon,
+		controller,
+		meta.value(u"icon"_q).toString(),
+		px(72),
+		0,
+		[] { return Ui::Md3PlaqueBg(st::windowBg->c); });
+	const auto name = Ui::CreateChild<Ui::FlatLabel>(
+		card,
+		meta.value(u"name"_q).toString(),
+		st::exdThreatSectionTitle);
+	const auto line = Ui::CreateChild<Ui::FlatLabel>(card, st::exdSubtitle);
+	line->setMarkedText(MetaWithLinks(
+		meta.value(u"version"_q).toString(),
+		meta.value(u"author"_q).toString()));
+	SetupPluginLinks(line, controller);
+	const auto description = Ui::CreateChild<Ui::FlatLabel>(
+		card,
+		st::exdPortDescription);
+	description->setMarkedText(
+		WithLinks(meta.value(u"description"_q).toString()));
+	SetupPluginLinks(description, controller);
+	const auto small = [=](
+			const style::icon &icon,
+			const QString &title,
+			Fn<void()> callback) {
+		const auto button = Ui::CreateChild<Ui::AbstractButton>(card);
+		button->resize(px(36), px(36));
+		button->setAccessibleName(title);
+		button->paintRequest() | rpl::on_next([=, &icon] {
+			auto p = QPainter(button);
+			p.setRenderHint(QPainter::Antialiasing);
+			p.setPen(Qt::NoPen);
+			p.setBrush(anim::color(
+				st::windowBg->c,
+				st::windowFg->c,
+				button->isOver() ? .16 : .11));
+			p.drawRoundedRect(button->rect(), px(12), px(12));
+			icon.paintInCenter(p, button->rect(), st::windowFg->c);
+		}, button->lifetime());
+		button->setClickedCallback(std::move(callback));
+		return button;
+	};
+	const auto code = small(
+		st::menuIconExdCode,
+		tr::lng_exd_plugin_view_code(tr::now),
+		[=] { ShowSourceBox(controller, path); });
+	const auto folder = small(
+		st::menuIconShowInFolder,
+		tr::lng_context_show_in_folder(tr::now),
+		[=] { File::ShowInFolder(path); });
+	const auto install = Ui::CreateChild<Ui::RoundButton>(
+		card,
+		tr::lng_exd_port_open_plugin(),
+		st::defaultActiveButton);
+	install->setFullRadius(true);
+	install->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
+	rpl::combine(
+		card->widthValue(),
+		install->widthValue()
+	) | rpl::on_next([=](int width, int) {
+		if (width <= 0) {
+			return;
 		}
-		AddColorPill(
-			box,
-			tr::lng_exd_plugin_ported_os(tr::now, lt_os, DesktopOsName(QString())),
-			st::exdInstallTranslate,
-			[] { return st::windowActiveTextFg->c; });
+		const auto pad = px(16);
+		const auto left = pad + px(72) + px(16);
+		const auto actions = 2 * px(36) + px(8);
+		icon->moveToLeft(pad, pad, width);
+		folder->moveToRight(pad, pad, width);
+		code->moveToRight(pad + px(44), pad, width);
+		const auto textWidth = std::max(
+			width - left - pad - actions - px(12),
+			px(40));
+		name->resizeToWidth(textWidth);
+		name->moveToLeft(left, pad, width);
+		line->resizeToWidth(textWidth);
+		line->moveToLeft(left, name->y() + name->height() + px(2), width);
+		const auto top = line->y() + line->height() + px(8);
+		const auto narrow = (width < px(440));
+		description->resizeToWidth(std::max(
+			width - left - pad - (narrow ? 0 : (install->width() + px(16))),
+			px(40)));
+		description->moveToLeft(left, top, width);
+		const auto text = top + description->height();
+		const auto button = narrow
+			? (text + px(12))
+			: std::max(
+				text - install->height(),
+				pad + px(36) + px(12));
+		install->moveToRight(pad, button, width);
+		const auto height = std::max({
+			pad + px(72),
+			text,
+			button + install->height() }) + pad;
+		if (card->height() != height) {
+			card->resize(width, height);
+		}
+	}, card->lifetime());
+	card->paintRequest() | rpl::on_next([=] {
+		auto p = QPainter(card);
+		p.setRenderHint(QPainter::Antialiasing);
+		p.setPen(Qt::NoPen);
+		p.setBrush(Ui::Md3PlaqueBg(st::windowBg->c));
+		p.drawRoundedRect(card->rect(), px(18), px(18));
+	}, card->lifetime());
+	return install;
+}
 
-		box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_exd_port_setup_plan(),
-				st::exdThreatSectionTitle),
-			st::exdThreatSectionPadding);
-		const auto hints = prepared.value(u"hints"_q).toArray();
-		const auto sections = prepared.value(u"sections"_q).toArray();
-		auto names = QStringList();
-		for (const auto &value : sections) {
-			names.push_back(value.toString());
+void FillPortEvent(
+		not_null<Window::SessionController*> controller,
+		not_null<Ui::VerticalLayout*> to,
+		const std::shared_ptr<PortTask> &task,
+		const Exd::PluginPorter::Event &event,
+		Fn<void()> close,
+		Fn<void()> refresh) {
+	using Type = Exd::PluginPorter::Event::Type;
+	using State = Exd::PluginPorter::Event::State;
+	switch (event.type) {
+	case Type::User:
+		AddPortMine(to, event.body);
+		break;
+	case Type::Say:
+		AddPortText(to, event.body, st::boxLabel, { 24, 8, 24, 8 });
+		break;
+	case Type::Note:
+		if (!event.body.isEmpty()) {
+			AddPortText(to, event.body, st::exdSubtitle, { 24, 6, 24, 8 });
 		}
-		const auto size = prepared.value(u"system"_q).toString().size()
-			+ prepared.value(u"user"_q).toString().size();
-		auto lines = QStringList{
-			tr::lng_exd_port_step_prepare_info(
-				tr::now,
-				lt_hints,
-				QString::number(hints.size()),
-				lt_sections,
-				names.isEmpty() ? u"0"_q : names.join(u", "_q)),
-			tr::lng_exd_port_setup_size(
-				tr::now,
-				lt_value,
-				QString::number(std::max(1, int(size / 4000)))),
+		break;
+	case Type::Thoughts:
+	case Type::Row:
+		PortGap(to, 4);
+		AddPortRow(to, {
+			.state = event.state,
+			.title = event.title,
+			.about = event.about,
+			.value = event.value,
+			.body = event.body,
+			.icon = (event.type == Type::Thoughts
+				&& event.state == State::Plain)
+				? &st::menuIconInfo
+				: nullptr,
+			.open = (event.type == Type::Thoughts)
+				&& !event.body.isEmpty(),
+		});
+		PortGap(to, 4);
+		break;
+	case Type::Check: {
+		PortGap(to, 4);
+		const auto opened = !event.rows.isEmpty()
+			&& (event.state != State::Good);
+		const auto head = AddPortRow(to, {
+			.state = event.state,
+			.title = event.title,
+			.about = event.about,
+			.value = event.value,
+			.last = !opened,
+			.link = !event.rows.isEmpty(),
+		});
+		const auto wrap = to->add(
+			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
+				to,
+				object_ptr<Ui::VerticalLayout>(to)));
+		wrap->toggle(opened, anim::type::instant);
+		head->clicks() | rpl::on_next([=] {
+			wrap->toggle(!wrap->toggled(), anim::type::normal);
+			head->setLast(!wrap->toggled());
+		}, head->lifetime());
+		for (auto i = 0; i != event.rows.size(); ++i) {
+			const auto row = event.rows[i].toObject();
+			AddPortRow(wrap->entity(), {
+				.state = State(row.value(u"state"_q).toInt()),
+				.title = row.value(u"title"_q).toString(),
+				.about = row.value(u"about"_q).toString(),
+				.value = row.value(u"value"_q).toString(),
+				.first = false,
+				.last = (i + 1 == event.rows.size()),
+			});
+		}
+		if (!event.shots.empty()) {
+			AddPortShots(controller, to, event.shots);
+		}
+		PortGap(to, 4);
+	} break;
+	case Type::Report: {
+		const auto report = event.rows.at(0).toObject();
+		struct Part {
+			QString key;
+			QString title;
+			State state;
+			const style::icon *icon = nullptr;
 		};
-		if (prepared.value(u"library"_q).toBool()) {
-			lines.push_back(tr::lng_exd_port_setup_library(tr::now));
+		auto rows = std::vector<PortRow::Data>();
+		for (const auto &part : {
+				Part{ u"kept"_q, tr::lng_exd_port_kept(tr::now), State::Good },
+				Part{ u"changed"_q, tr::lng_exd_port_changed(tr::now), State::Plain, &st::menuIconEdit },
+				Part{ u"dropped"_q, tr::lng_exd_port_dropped(tr::now), State::Warning } }) {
+			const auto list = report.value(part.key).toArray();
+			if (list.isEmpty()) {
+				continue;
+			}
+			auto lines = QStringList();
+			for (const auto &line : list) {
+				lines.push_back(line.toString());
+			}
+			rows.push_back({
+				.state = part.state,
+				.title = part.title,
+				.value = QString::number(lines.size()),
+				.body = lines.join('\n'),
+				.icon = part.icon,
+			});
 		}
-		for (const auto &hint : hints) {
-			lines.push_back(QString::fromUtf8("\xE2\x80\xA2 ") + hint.toString());
+		PortGap(to, 4);
+		for (auto i = 0; i != int(rows.size()); ++i) {
+			rows[i].first = !i;
+			rows[i].last = (i + 1 == int(rows.size()));
+			AddPortRow(to, rows[i]);
 		}
-		AddGuardCard(box, tr::lng_exd_port_setup_request(tr::now),
-			QString(), st::windowActiveTextFg->c, lines, &st::menuIconTranslate);
+		PortGap(to, 4);
+	} break;
+	case Type::Actions: {
+		const auto install = AddPortPlugin(
+			controller,
+			to,
+			Exd::PluginPorter::State(task->job).path);
+		const auto trusted = Call(u"is_trusted"_q, QJsonObject{
+			{ u"path"_q, task->path },
+		}).toBool();
+		install->setClickedCallback([=] {
+			const auto target = Exd::PluginPorter::State(task->job).path;
+			if (target.isEmpty()) {
+				return;
+			}
+			if (trusted) {
+				Call(u"trust"_q, QJsonObject{ { u"path"_q, target } });
+			}
+			const auto weak = base::make_weak(controller);
+			close();
+			crl::on_main([=] {
+				if (const auto strong = weak.get()) {
+					ShowInstallBox(strong, target, false);
+				}
+			});
+		});
+	} break;
+	}
+}
 
-		box->addRow(
-			object_ptr<Ui::FlatLabel>(
-				box,
-				tr::lng_exd_port_setup_service(),
-				st::exdThreatSectionTitle),
-			st::exdThreatSectionPadding);
+// Port modes
+[[nodiscard]] QString PortModeName(Exd::PluginPorter::Mode mode) {
+	using Mode = Exd::PluginPorter::Mode;
+	return (mode == Mode::Deep)
+		? tr::lng_exd_port_mode_deep(tr::now)
+		: (mode == Mode::Code)
+		? tr::lng_exd_port_mode_code(tr::now)
+		: tr::lng_exd_port_mode_none(tr::now);
+}
+
+void ShowPortModeConfirm(
+		not_null<Window::SessionController*> controller,
+		Exd::PluginPorter::Mode mode,
+		Fn<void()> done) {
+	const auto code = (mode == Exd::PluginPorter::Mode::Code);
+	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
+		struct State {
+			rpl::variable<int> left;
+			base::Timer timer;
+		};
+		const auto state = box->lifetime().make_state<State>();
+		state->left = code ? 30 : 60;
+		box->setTitle(code
+			? tr::lng_exd_port_mode_code_warning()
+			: tr::lng_exd_port_mode_none_warning());
+		box->addRow(object_ptr<Ui::FlatLabel>(
+			box,
+			code
+				? tr::lng_exd_port_mode_code_text()
+				: tr::lng_exd_port_mode_none_text(),
+			st::boxLabel));
+		box->addButton(tr::lng_exd_port_mode_keep(), [=] { box->closeBox(); });
+		const auto off = box->addLeftButton(
+			state->left.value() | rpl::map([](int left) {
+				return left
+					? tr::lng_exd_port_mode_wait(
+						tr::now,
+						lt_seconds,
+						QString::number(left))
+					: tr::lng_exd_port_mode_off(tr::now);
+			}),
+			[=] {
+				if (!state->left.current()) {
+					Exd::PluginPorter::SetMode(mode);
+					done();
+					box->closeBox();
+				}
+			},
+			st::attentionBoxButton);
+		state->left.value() | rpl::on_next([=](int left) {
+			off->setDisabled(left > 0);
+			off->setAttribute(Qt::WA_TransparentForMouseEvents, left > 0);
+			off->setTextFgOverride(left
+				? std::make_optional(st::windowSubTextFg->c)
+				: std::nullopt);
+		}, off->lifetime());
+		state->timer.setCallback([=] {
+			const auto left = std::max(state->left.current() - 1, 0);
+			state->left = left;
+			if (!left) {
+				state->timer.cancel();
+			}
+		});
+		state->timer.callEach(1000);
+	}));
+}
+
+void ShowPortModeBox(
+		not_null<Window::SessionController*> controller,
+		Fn<void()> done) {
+	using Mode = Exd::PluginPorter::Mode;
+	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(tr::lng_exd_port_mode_title());
+		const auto current = Exd::PluginPorter::CurrentMode();
+		const auto list = box->verticalLayout();
+		const auto modes = std::array{ Mode::Deep, Mode::Code, Mode::None };
+		for (auto i = 0; i != 3; ++i) {
+			const auto mode = modes[i];
+			const auto row = AddPortRow(list, {
+				.state = (mode == current)
+					? PortRow::State::Good
+					: PortRow::State::Plain,
+				.title = PortModeName(mode),
+				.about = (mode == Mode::Deep)
+					? tr::lng_exd_port_mode_deep_about(tr::now)
+					: (mode == Mode::Code)
+					? tr::lng_exd_port_mode_code_about(tr::now)
+					: tr::lng_exd_port_mode_none_about(tr::now),
+				.first = !i,
+				.last = (i == 2),
+				.link = true,
+				.indent = true,
+			});
+			row->clicks() | rpl::on_next([=] {
+				if (mode == Mode::Deep) {
+					Exd::PluginPorter::SetMode(mode);
+					done();
+				} else if (mode != current) {
+					ShowPortModeConfirm(controller, mode, done);
+				}
+				box->closeBox();
+			}, row->lifetime());
+		}
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
+void ShowPortServiceBox(
+		not_null<Window::SessionController*> controller,
+		Fn<void()> done) {
+	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(tr::lng_exd_port_setup_service());
 		const auto service = style::Md3Grouped()
 			? box->addRow(object_ptr<Ui::VerticalLayout>(box), QMargins(
 				style::ConvertScale(6), 0, style::ConvertScale(6), 0))
@@ -5956,8 +6409,6 @@ void ShowPortSetupBox(
 			String(u"port_llm_model"_q));
 		const auto key = std::make_shared<rpl::variable<QString>>(
 			String(u"port_llm_key"_q));
-		const auto agent = std::make_shared<rpl::variable<bool>>(
-			Int(u"port_llm_mode"_q) == 0);
 		auto options = std::vector<QString>();
 		for (auto i = 1; i < Exd::PluginPorter::ProvidersCount(); ++i) {
 			options.push_back(PortServiceName(i));
@@ -6032,55 +6483,488 @@ void ShowPortSetupBox(
 				false,
 				[=](QString value) { *key = value; });
 		});
-		const auto modeButton = service->add(object_ptr<Ui::SettingsButton>(
-			service,
-			tr::lng_exd_port_setup_agent(),
-			rowStyle));
-		modeButton->toggleOn(rpl::single(agent->current()));
-		modeButton->toggledChanges(
-		) | rpl::on_next([=](bool value) {
-			*agent = value;
-		}, modeButton->lifetime());
-		Ui::AddSkip(service, 8);
 		box->addRow(
 			object_ptr<Ui::FlatLabel>(
 				box,
 				tr::lng_exd_port_setup_about(),
-				st::exdInstallVersion),
-			st::exdInstallVersionPadding,
-			style::al_top);
-
-		AddPortButton(
-			box,
-			tr::lng_exd_port_setup_start(),
-			true,
-			false
-		)->setClickedCallback([=] {
+				st::exdSubtitle),
+			QMargins(
+				style::ConvertScale(24),
+				style::ConvertScale(10),
+				style::ConvertScale(24),
+				style::ConvertScale(4)));
+		box->addButton(tr::lng_exd_port_save(), [=] {
 			auto &config = Config::Instance();
 			config.setInt(u"port_llm_provider"_q, provider->current());
-			config.setString(u"port_llm_model"_q, model->current().trimmed());
+			config.setString(
+				u"port_llm_model"_q,
+				model->current().trimmed());
 			config.setString(u"port_llm_key"_q, key->current().trimmed());
-			config.setInt(u"port_llm_mode"_q, agent->current() ? 0 : 1);
-			if (!Exd::PluginPorter::Configured()) {
-				controller->showToast(tr::lng_exd_port_not_configured(tr::now));
+			done();
+			box->closeBox();
+		});
+		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+	}));
+}
+
+[[nodiscard]] QString PortServiceLabel() {
+	if (!Exd::PluginPorter::Configured()) {
+		return tr::lng_exd_port_service_none(tr::now);
+	}
+	const auto info = Exd::PluginPorter::CurrentInfo();
+	return PortServiceName(info.provider)
+		+ (info.model.isEmpty() ? QString() : (u", "_q + info.model));
+}
+
+void OpenPortBox(
+		not_null<Window::SessionController*> controller,
+		std::shared_ptr<PortTask> task) {
+	if (task->boxOpen) {
+		return;
+	}
+	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
+		namespace Porter = Exd::PluginPorter;
+		struct Slot {
+			Ui::VerticalLayout *widget = nullptr;
+			int revision = 0;
+		};
+		struct State {
+			std::vector<Slot> slots;
+			Ui::VerticalLayout *intro = nullptr;
+			rpl::variable<QString> status;
+			rpl::variable<QString> mode;
+			rpl::variable<QString> service;
+			rpl::variable<QString> action;
+			bool scrollQueued = false;
+		};
+		const auto px = [](int value) { return style::ConvertScale(value); };
+		const auto state = box->lifetime().make_state<State>();
+		const auto job = task->job;
+		task->boxOpen = true;
+		task->hidden = false;
+		++task->visit;
+		box->setStyle(st::exdInstallBox);
+		Exd::Widgets::Protect(box);
+		WideBox::Fix(box, PwOuter(controller), false);
+		box->setNoContentMargin(true);
+
+		// Top
+		const auto top = box->setPinnedToTopContent(
+			object_ptr<Ui::RpWidget>(box));
+		const auto icon = Ui::CreateChild<Ui::AbstractButton>(top.get());
+		SetupPluginIcon(
+			icon,
+			controller,
+			task->meta.value(u"icon"_q).toString(),
+			px(44),
+			px(18));
+		icon->setAttribute(Qt::WA_TransparentForMouseEvents);
+		const auto name = Ui::CreateChild<Ui::FlatLabel>(
+			top.get(),
+			PortTaskName(task),
+			st::exdThreatSectionTitle);
+		const auto status = Ui::CreateChild<Ui::FlatLabel>(
+			top.get(),
+			state->status.value(),
+			st::exdSubtitle);
+		const auto closing = Ui::CreateChild<Ui::IconButton>(
+			top.get(),
+			st::boxTitleClose);
+		closing->setAccessibleName(tr::lng_close(tr::now));
+		closing->setClickedCallback([=] { box->closeBox(); });
+		top->widthValue() | rpl::on_next([=](int width) {
+			if (width <= 0) {
 				return;
 			}
-			const auto window = controller;
-			const auto target = path;
-			box->closeBox();
-			crl::on_main(window, [=] {
-				ShowPortBox(window, target);
+			const auto left = px(20) + px(44) + px(16);
+			const auto inner = width - left - closing->width() - px(16);
+			icon->moveToLeft(px(20), px(14), width);
+			name->resizeToWidth(inner);
+			status->resizeToWidth(inner);
+			name->moveToLeft(left, px(16), width);
+			status->moveToLeft(left, px(38), width);
+			closing->moveToRight(px(8), px(8), width);
+			top->resize(width, px(72));
+		}, top->lifetime());
+
+		// Feed
+		const auto feed = box->verticalLayout();
+		PortGap(feed, 4);
+		const auto scroll = [=] {
+			if (!state->scrollQueued) {
+				state->scrollQueued = true;
+				crl::on_main(box, [=] {
+					state->scrollQueued = false;
+					box->scrollToY(std::max(feed->height() - 1, 0));
+				});
+			}
+		};
+
+		// Bottom
+		const auto bottom = box->setPinnedToBottomContent(
+			object_ptr<Ui::RpWidget>(box));
+		const auto field = Ui::CreateChild<Ui::InputField>(
+			bottom.get(),
+			st::exdPortField,
+			Ui::InputField::Mode::MultiLine,
+			Porter::Feed(job).empty()
+				? tr::lng_exd_port_placeholder_start()
+				: tr::lng_exd_port_placeholder());
+		field->setMaxLength(2000);
+		field->setSubmitSettings(Ui::InputSubmitSettings::Enter);
+		const auto chip = [=](rpl::producer<QString> text) {
+			const auto result = Ui::CreateChild<Ui::RoundButton>(
+				bottom.get(),
+				std::move(text),
+				st::defaultLightButton);
+			result->setFullRadius(true);
+			result->setTextTransform(
+				Ui::RoundButtonTextTransform::NoTransform);
+			return result;
+		};
+		const auto mode = chip(state->mode.value());
+		const auto service = chip(state->service.value());
+		const auto action = Ui::CreateChild<Ui::RoundButton>(
+			bottom.get(),
+			state->action.value(),
+			st::defaultActiveButton);
+		action->setFullRadius(true);
+		action->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
+		const auto place = [=] {
+			const auto width = bottom->width();
+			if (width <= 0) {
+				return;
+			}
+			const auto inset = px(10);
+			field->resizeToWidth(width - 2 * inset - 2 * px(10));
+			field->moveToLeft(inset + px(10), px(14), width);
+			const auto line = field->y() + field->height() + px(6);
+			mode->moveToLeft(inset + px(8), line, width);
+			service->moveToLeft(
+				inset + px(8) + mode->width() + px(6),
+				line,
+				width);
+			action->moveToRight(inset + px(8), line, width);
+			const auto height = line + mode->height() + px(8) + inset;
+			if (bottom->height() != height) {
+				bottom->resize(width, height);
+			}
+			bottom->update();
+		};
+		rpl::merge(
+			bottom->widthValue() | rpl::to_empty,
+			field->heightValue() | rpl::to_empty,
+			mode->widthValue() | rpl::to_empty,
+			service->widthValue() | rpl::to_empty,
+			action->widthValue() | rpl::to_empty
+		) | rpl::on_next(place, bottom->lifetime());
+		bottom->paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(bottom);
+			p.setRenderHint(QPainter::Antialiasing);
+			p.setPen(Qt::NoPen);
+			p.setBrush(Ui::Md3PlaqueBg(st::windowBg->c));
+			p.drawRoundedRect(
+				bottom->rect().marginsRemoved(
+					{ px(10), px(6), px(10), px(10) }),
+				px(22),
+				px(22));
+		}, bottom->lifetime());
+
+		// State
+		const auto labels = [=] {
+			state->mode = PortModeName(Porter::CurrentMode());
+			state->service = PortServiceLabel();
+		};
+		labels();
+		const auto close = crl::guard(box, [=] { box->closeBox(); });
+		const auto refresh = std::make_shared<Fn<void()>>();
+		*refresh = [=] {
+			const auto &events = Porter::Feed(job);
+			const auto &progress = Porter::State(job);
+			state->status = progress.status;
+			state->action = progress.running
+				? tr::lng_exd_port_stop(tr::now)
+				: events.empty()
+				? tr::lng_exd_port_start(tr::now)
+				: tr::lng_exd_port_send(tr::now);
+			field->setEnabled(!progress.running);
+			mode->setDisabled(progress.running);
+			service->setDisabled(progress.running);
+			if (state->intro && !events.empty()) {
+				delete base::take(state->intro);
+				field->setPlaceholder(tr::lng_exd_port_placeholder());
+			}
+			const auto bottomNow = box->scrollTop();
+			auto added = false;
+			for (auto i = 0; i != int(events.size()); ++i) {
+				if (i == int(state->slots.size())) {
+					state->slots.push_back({
+						feed->add(object_ptr<Ui::VerticalLayout>(feed)),
+						0,
+					});
+					added = true;
+				}
+				auto &slot = state->slots[i];
+				if (slot.revision == events[i].revision) {
+					continue;
+				}
+				slot.revision = events[i].revision;
+				slot.widget->clear();
+				FillPortEvent(
+					controller,
+					slot.widget,
+					task,
+					events[i],
+					close,
+					labels);
+				slot.widget->resizeToWidth(feed->width());
+			}
+			if (added || (bottomNow && !progress.running)) {
+				scroll();
+			}
+		};
+
+		// Intro
+		if (Porter::Feed(job).empty()) {
+			const auto intro = feed->add(
+				object_ptr<Ui::VerticalLayout>(feed));
+			state->intro = intro;
+			const auto &prepared = Porter::Prepared(job);
+			const auto hints = prepared.value(u"hints"_q).toArray();
+			auto lines = QStringList();
+			for (const auto &hint : hints) {
+				lines.push_back(hint.toString());
+			}
+			AddPortText(
+				intro,
+				tr::lng_exd_port_before(tr::now),
+				st::exdThreatSectionTitle,
+				{ 24, 8, 24, 8 });
+			AddPortRow(intro, {
+				.title = tr::lng_exd_port_source(tr::now),
+				.value = tr::lng_exd_port_source_lines(
+					tr::now,
+					lt_value,
+					QString::number(prepared.value(u"lines"_q).toInt())),
+				.icon = &st::menuIconExdCode,
+				.last = false,
 			});
+			AddPortRow(intro, {
+				.state = PortRow::State::Good,
+				.title = tr::lng_exd_port_one_file(tr::now),
+				.about = tr::lng_exd_port_one_file_about(tr::now),
+				.first = false,
+				.last = lines.isEmpty(),
+			});
+			if (!lines.isEmpty()) {
+				AddPortRow(intro, {
+					.state = PortRow::State::Warning,
+					.title = tr::lng_exd_port_attention(tr::now),
+					.value = QString::number(lines.size()),
+					.body = lines.join('\n'),
+					.first = false,
+				});
+			}
+			AddPortText(
+				intro,
+				tr::lng_exd_port_request_note(
+					tr::now,
+					lt_value,
+					QString::number(std::max(
+						prepared.value(u"size"_q).toInt() / 3500,
+						1))),
+				st::exdSubtitle,
+				{ 24, 12, 24, 8 });
+		}
+
+		// Actions
+		const auto send = [=] {
+			const auto text = field->getLastText();
+			field->clear();
+			Porter::Send(job, text);
+			scroll();
+		};
+		const auto submit = [=] {
+			if (Porter::State(job).running) {
+				Porter::Stop(job);
+				return;
+			}
+			if (!Porter::Configured()) {
+				ShowPortServiceBox(controller, crl::guard(box, labels));
+				return;
+			}
+			const auto first = Porter::Feed(job).empty();
+			if (!first && field->getLastText().trimmed().isEmpty()) {
+				field->setFocusFast();
+				return;
+			}
+			if (first
+				&& Porter::CurrentMode() == Porter::Mode::Deep
+				&& !Bool(u"port_check_seen"_q)) {
+				PwShowBox(controller, Ui::MakeConfirmBox({
+					.text = tr::lng_exd_port_deep_intro(),
+					.confirmed = crl::guard(box, [=](Fn<void()> hide) {
+						Config::Instance().setBool(
+							u"port_check_seen"_q,
+							true);
+						hide();
+						send();
+					}),
+					.confirmText = tr::lng_exd_port_start(),
+					.title = tr::lng_exd_port_mode_deep(),
+				}));
+				return;
+			}
+			send();
+		};
+		action->setClickedCallback(submit);
+		field->submits() | rpl::on_next(submit, field->lifetime());
+		mode->setClickedCallback([=] {
+			ShowPortModeBox(controller, crl::guard(box, labels));
 		});
-		AddPortButton(
-			box,
-			tr::lng_cancel(),
-			false,
-			true
-		)->setClickedCallback([=] {
-			box->closeBox();
+		service->setClickedCallback([=] {
+			ShowPortServiceBox(controller, crl::guard(box, labels));
 		});
+		Porter::Updates(job) | rpl::on_next([=] {
+			(*refresh)();
+		}, box->lifetime());
+		(*refresh)();
+		RefreshPortBar();
+		box->setFocusCallback([=] { field->setFocusFast(); });
+		box->boxClosing() | rpl::on_next([=] {
+			task->boxOpen = false;
+			if (Porter::Feed(job).empty()) {
+				if (CurrentPort() == task) {
+					ClearPort();
+				}
+			} else {
+				RefreshPortBar();
+				SchedulePortHide();
+				if (Porter::State(job).running) {
+					controller->showToast(tr::lng_exd_port_background(tr::now));
+				}
+			}
+		}, box->lifetime());
 	}));
+}
+
+} // namespace
+
+rpl::producer<PortBarState> PortBarValue() {
+	return PortBarVariable().value();
+}
+
+[[nodiscard]] QFileInfoList PortedFiles() {
+	return QDir(cWorkingDir() + u"tdata/plugins/ai_ports"_q).entryInfoList(
+		{ u"*.plugin"_q },
+		QDir::Files,
+		QDir::Time);
+}
+
+void ShowPortedPlugins(not_null<Window::SessionController*> controller) {
+	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
+		box->setTitle(tr::lng_exd_port_list());
+		WideBox::Fix(box, PwOuter(controller), true);
+		const auto list = box->verticalLayout();
+		const auto files = PortedFiles();
+		if (files.isEmpty()) {
+			AddPortText(
+				list,
+				tr::lng_exd_port_list_empty(tr::now),
+				st::exdSubtitle,
+				{ 24, 8, 24, 8 });
+		}
+		for (const auto &file : files) {
+			const auto path = file.absoluteFilePath();
+			const auto weak = base::make_weak(controller);
+			AddPortPlugin(
+				controller,
+				list,
+				path
+			)->setClickedCallback([=] {
+				if (const auto strong = weak.get()) {
+					ShowInstallBox(strong, path, false);
+				}
+			});
+		}
+		box->addButton(tr::lng_close(), [=] { box->closeBox(); });
+	}));
+}
+
+void HidePortTask() {
+	if (const auto task = CurrentPort()) {
+		if (Exd::PluginPorter::State(task->job).running) {
+			task->hidden = true;
+			RefreshPortBar();
+		} else {
+			ClearPort();
+		}
+	}
+}
+
+void OpenPortTask(not_null<Window::SessionController*> controller) {
+	if (const auto task = CurrentPort()) {
+		OpenPortBox(controller, task);
+	}
+}
+
+void ShowPortSetupBox(
+		not_null<Window::SessionController*> controller,
+		const QString &path) {
+	if (const auto task = CurrentPort()) {
+		if (task->path == path || Exd::PluginPorter::State(task->job).running) {
+			if (task->path != path) {
+				controller->showToast(tr::lng_exd_port_busy(tr::now));
+			}
+			OpenPortBox(controller, task);
+			return;
+		}
+		ClearPort();
+	}
+	const auto prepared = Call(u"port_prepare"_q, QJsonObject{
+		{ u"path"_q, path },
+		{ u"language"_q, Lang::GetInstance().name() },
+	}).toObject();
+	const auto error = prepared.value(u"error"_q).toString();
+	if (prepared.isEmpty() || !error.isEmpty()) {
+		controller->showToast((error == u"format"_q)
+			? tr::lng_exd_port_error_format(tr::now)
+			: (error == u"size"_q)
+			? tr::lng_exd_port_error_size(tr::now)
+			: tr::lng_exd_plugins_bad_file(tr::now));
+		return;
+	}
+	auto task = std::make_shared<PortTask>();
+	task->path = path;
+	task->meta = Call(u"metadata"_q, QJsonObject{
+		{ u"path"_q, path },
+	}).toObject();
+	task->controller = base::make_weak(controller);
+	task->job = Exd::PluginPorter::Create(path, prepared);
+	const auto weak = std::weak_ptr<PortTask>(task);
+	Exd::PluginPorter::Updates(task->job) | rpl::on_next([=] {
+		const auto strong = weak.lock();
+		if (!strong) {
+			return;
+		}
+		const auto running = Exd::PluginPorter::State(strong->job).running;
+		if (std::exchange(strong->running, running)
+			&& !running
+			&& !strong->boxOpen) {
+			strong->hidden = false;
+			if (const auto window = strong->controller.get()) {
+				window->showToast(tr::lng_exd_port_finished_toast(
+					tr::now,
+					lt_name,
+					PortTaskName(strong)));
+			}
+		}
+		if (CurrentPort() == strong) {
+			RefreshPortBar();
+		}
+	}, task->lifetime);
+	CurrentPort() = task;
+	OpenPortBox(controller, task);
 }
 
 void ShowPermissionAlert(
@@ -6130,7 +7014,16 @@ void ShowPermissionAlert(
 		}
 	}
 	PwShowBox(controller, Box([=](not_null<Ui::GenericBox*> box) {
-		AddPortHeader(box, controller, meta);
+		const auto wide = WideBox::Setup(box, PwOuter(controller));
+		Exd::Widgets::Protect(box);
+		box->setProperty(
+			"exdCardTarget",
+			QVariant::fromValue(static_cast<QObject*>(wide.body)));
+		box->setProperty(
+			"exdPillTarget",
+			QVariant::fromValue(static_cast<QObject*>(wide.side)));
+		box->setProperty("exdPillCenter", true);
+		AddSideHeader(wide.side, controller, meta);
 		const auto color = [=] {
 			return perm
 				? st::windowActiveTextFg->c
@@ -6233,76 +7126,29 @@ void ShowPermissionAlert(
 			block->setMarkedText(text);
 			block->setSelectable(true);
 		}
-		box->addRow(
+		wide.side->add(
 			object_ptr<Ui::FlatLabel>(
-				box,
+				wide.side,
 				tr::lng_exd_perm_request_about(),
-				st::exdInstallVersion),
-			st::exdInstallVersionPadding,
+				st::exdInstallSideVersion),
+			style::margins(
+				st::exdInstallVersionPadding.left(),
+				style::ConvertScale(14),
+				st::exdInstallVersionPadding.right(),
+				style::ConvertScale(8)),
 			style::al_top);
-		if (ordered.size() == 3) {
-			const auto primary = box->addRow(
-				object_ptr<Ui::RoundButton>(
-					box,
-					rpl::single(ordered[0].second),
-					st::exdPermPrimary),
-				st::exdInstallButtonMargin);
-			primary->setFullRadius(true);
-			primary->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
-			const auto first = ordered[0].first;
-			primary->setClickedCallback([=] {
-				answer(first);
+		for (auto i = 0; i != int(ordered.size()); ++i) {
+			const auto which = ordered[i].first;
+			WideBox::AddButton(
+				wide.foot,
+				rpl::single(ordered[i].second),
+				(i == 0)
+			)->setClickedCallback([=] {
+				answer(which);
 				box->closeBox();
 			});
-			const auto row = box->addRow(
-				object_ptr<Ui::FixedHeightWidget>(
-					box,
-					st::exdPermSecondary.height),
-				QMargins(
-					st::exdInstallButtonMargin.left(),
-					st::exdPermButtonsGap,
-					st::exdInstallButtonMargin.right(),
-					st::exdInstallCancelMargin.bottom()));
-			auto halves = std::vector<not_null<Ui::RoundButton*>>();
-			for (auto i = 1; i != 3; ++i) {
-				const auto which = ordered[i].first;
-				const auto button = Ui::CreateChild<Ui::RoundButton>(
-					row,
-					rpl::single(ordered[i].second),
-					st::exdPermSecondary);
-				button->setFullRadius(true);
-				button->setTextTransform(
-					Ui::RoundButtonTextTransform::NoTransform);
-				button->setClickedCallback([=] {
-					answer(which);
-					box->closeBox();
-				});
-				halves.push_back(button);
-			}
-			box->widthValue() | rpl::on_next([=](int width) {
-				const auto margin = st::exdInstallButtonMargin;
-				const auto full = width - margin.left() - margin.right();
-				primary->setFullWidth(full);
-				const auto half = (full - st::exdPermButtonsGap) / 2;
-				halves[0]->setFullWidth(half);
-				halves[1]->setFullWidth(full - half - st::exdPermButtonsGap);
-				halves[0]->moveToLeft(0, 0);
-				halves[1]->moveToLeft(half + st::exdPermButtonsGap, 0);
-			}, row->lifetime());
-		} else {
-			for (auto i = 0; i != int(ordered.size()); ++i) {
-				const auto which = ordered[i].first;
-				AddPortButton(
-					box,
-					rpl::single(ordered[i].second),
-					(i == 0),
-					(i + 1 == int(ordered.size()))
-				)->setClickedCallback([=] {
-					answer(which);
-					box->closeBox();
-				});
-			}
 		}
+		WideBox::FinishFoot(wide.foot);
 		box->boxClosing() | rpl::on_next([=] {
 			answer(u"dismiss"_q);
 		}, box->lifetime());
@@ -6904,6 +7750,7 @@ public:
 		Fn<void(QWidget*, QString)> showMenu,
 		Fn<void(QString)> openSettings)
 	: AbstractButton(parent)
+	, _controller(controller)
 	, _id(entry.id)
 	, _grid(grid)
 	, _selected(selected)
@@ -6916,6 +7763,7 @@ public:
 		_metaLabel->setMarkedText(MetaWithLinks(
 			entry.info.value(u"version"_q).toString(),
 			entry.info.value(u"author"_q).toString()));
+		SetupPluginLinks(_metaLabel, controller);
 		_metaLabel->hide();
 		_description.setMarkedText(
 			st::defaultTextStyle,
@@ -6988,6 +7836,35 @@ public:
 	}
 
 protected:
+	void mouseMoveEvent(QMouseEvent *e) override {
+		setLink(findLink(e->pos()));
+		AbstractButton::mouseMoveEvent(e);
+	}
+
+	void leaveEventHook(QEvent *e) override {
+		setLink(nullptr);
+		AbstractButton::leaveEventHook(e);
+	}
+
+	void mousePressEvent(QMouseEvent *e) override {
+		_pressedLink = (e->button() == Qt::LeftButton)
+			? findLink(e->pos())
+			: nullptr;
+		if (!_pressedLink) {
+			AbstractButton::mousePressEvent(e);
+		}
+	}
+
+	void mouseReleaseEvent(QMouseEvent *e) override {
+		if (const auto link = base::take(_pressedLink)) {
+			if (link == findLink(e->pos())) {
+				ActivatePluginLink(_controller, link, e->button());
+			}
+			return;
+		}
+		AbstractButton::mouseReleaseEvent(e);
+	}
+
 	void resizeEvent(QResizeEvent *e) override {
 		layout();
 	}
@@ -7103,6 +7980,32 @@ protected:
 	}
 
 private:
+	[[nodiscard]] ClickHandlerPtr findLink(QPoint point) const {
+		if (!_grid) {
+			return nullptr;
+		}
+		const auto padding = Px(14);
+		const auto lineHeight = st::defaultTextStyle.font->height;
+		const auto shift = _error.isEmpty() ? 0 : 1;
+		auto request = Ui::Text::StateRequestElided();
+		request.lines = (_tags.empty() ? 3 : 2) - shift;
+		return _description.getStateElided(
+			point - QPoint(
+				padding,
+				padding + _iconSize + Px(10) + shift * lineHeight),
+			width() - padding * 2,
+			request).link;
+	}
+	void setLink(ClickHandlerPtr link) {
+		if (_overLink != link) {
+			_overLink = link;
+			update();
+		}
+	}
+
+	const not_null<Window::SessionController*> _controller;
+	ClickHandlerPtr _overLink;
+	ClickHandlerPtr _pressedLink;
 	const QString _id;
 	const bool _grid = true;
 	const bool _selected = false;
@@ -7836,6 +8739,7 @@ void ShowKpmDetails(
 				object_ptr<Ui::FlatLabel>(box, st::boxLabel),
 				st::boxRowPadding);
 			about->setMarkedText(WithLinks(item.description));
+			SetupPluginLinks(about, controller);
 			about->setSelectable(true);
 		}
 		if (!item.changelog.isEmpty()) {
@@ -7922,6 +8826,7 @@ public:
 		Fn<void()> open,
 		Fn<void()> install)
 	: AbstractButton(parent)
+	, _controller(controller)
 	, _name(item.name)
 	, _meta(u"v"_q
 		+ item.version
@@ -7932,6 +8837,7 @@ public:
 		PwSurface(0.08) } }) {
 		_metaLabel = Ui::CreateChild<Ui::FlatLabel>(this, st::exdPwMeta);
 		_metaLabel->setMarkedText(MetaWithLinks(item.version, item.author));
+		SetupPluginLinks(_metaLabel, controller);
 		_metaLabel->hide();
 		if (KpmVerify(item)) {
 			_tags.insert(_tags.begin(), PwTag{
@@ -7976,6 +8882,35 @@ public:
 	}
 
 protected:
+	void mouseMoveEvent(QMouseEvent *e) override {
+		setLink(findLink(e->pos()));
+		AbstractButton::mouseMoveEvent(e);
+	}
+
+	void leaveEventHook(QEvent *e) override {
+		setLink(nullptr);
+		AbstractButton::leaveEventHook(e);
+	}
+
+	void mousePressEvent(QMouseEvent *e) override {
+		_pressedLink = (e->button() == Qt::LeftButton)
+			? findLink(e->pos())
+			: nullptr;
+		if (!_pressedLink) {
+			AbstractButton::mousePressEvent(e);
+		}
+	}
+
+	void mouseReleaseEvent(QMouseEvent *e) override {
+		if (const auto link = base::take(_pressedLink)) {
+			if (link == findLink(e->pos())) {
+				ActivatePluginLink(_controller, link, e->button());
+			}
+			return;
+		}
+		AbstractButton::mouseReleaseEvent(e);
+	}
+
 	void resizeEvent(QResizeEvent *e) override {
 		const auto padding = Px(14);
 		_icon->moveToLeft(padding, padding);
@@ -8032,6 +8967,25 @@ protected:
 	}
 
 private:
+	[[nodiscard]] ClickHandlerPtr findLink(QPoint point) const {
+		const auto padding = Px(14);
+		auto request = Ui::Text::StateRequestElided();
+		request.lines = 2;
+		return _description.getStateElided(
+			point - QPoint(padding, padding + Px(44) + Px(10)),
+			width() - padding * 2,
+			request).link;
+	}
+	void setLink(ClickHandlerPtr link) {
+		if (_overLink != link) {
+			_overLink = link;
+			update();
+		}
+	}
+
+	const not_null<Window::SessionController*> _controller;
+	ClickHandlerPtr _overLink;
+	ClickHandlerPtr _pressedLink;
 	QString _name;
 	QString _meta;
 	Ui::FlatLabel *_metaLabel = nullptr;
@@ -8284,6 +9238,15 @@ void SetupKpmCatalog(
 		for (const auto chip : *chipsOrder) {
 			chip->update();
 		}
+		if (state->loading) {
+			for (auto i = 0; i != 6; ++i) {
+				const auto card = Ui::CreateChild<LoadingSkeleton>(
+					grid,
+					LoadingSkeleton::Shape::Rows);
+				card->setRows(1);
+				grid->add(card);
+			}
+		}
 		if (state->loading || state->failed) {
 			status->setText(state->loading
 				? tr::lng_exd_kpm_loading(tr::now)
@@ -8442,6 +9405,7 @@ void ShowPluginsWindow(
 		const auto width = computeSize().width();
 		const auto height = computeSize().height();
 		box->setStyle(st::exdInstallBox);
+		Exd::Widgets::Protect(box);
 		box->setWidth(width);
 		box->setNoContentMargin(true);
 		box->setMaxHeight(height);
@@ -8494,7 +9458,11 @@ void ShowPluginsWindow(
 			root);
 		layers->setHideByBackgroundClick(true);
 		PwShowOverride = layers->uiShow();
-		box->lifetime().add([] { PwShowOverride.reset(); });
+		PwShowRoot = root;
+		box->lifetime().add([] {
+			PwShowOverride.reset();
+			PwShowRoot = nullptr;
+		});
 
 		const auto detailWidthValue = box->lifetime().make_state<int>(Px(330));
 
@@ -8592,8 +9560,18 @@ void ShowPluginsWindow(
 				tr::lng_exd_kpm_nav(tr::now),
 				-1,
 				[=] { return state->catalogOpen && !state->exdCatalog; }),
+			style::margins(Px(12), 0, Px(12), Px(2)));
+		catalogNav->setGroup(false, false);
+		const auto portsNav = sideInner->add(
+			object_ptr<PwNavButton>(
+				sideInner,
+				st::menuIconExdAi,
+				tr::lng_exd_port_list(tr::now),
+				int(PortedFiles().size()),
+				[] { return false; }),
 			style::margins(Px(12), 0, Px(12), Px(4)));
-		catalogNav->setGroup(false, true);
+		portsNav->setGroup(false, true);
+		portsNav->setClickedCallback([=] { ShowPortedPlugins(controller); });
 		sideInner->add(
 			object_ptr<Ui::FlatLabel>(
 				sideInner,
@@ -9277,7 +10255,7 @@ void ShowPluginsWindow(
 				ShowPluginCode(controller, name, path);
 			}, &st::exdIconOpenCode);
 			raw->addAction(tr::lng_exd_plugin_share(tr::now), [=] {
-				SharePluginFile(controller, path);
+				SharePlugin(controller, id, path);
 			}, &st::menuIconShare);
 			if (Exd::PluginGuard::Mode() != 2) {
 				raw->addAction(tr::lng_exd_guard_run(tr::now), [=] {
@@ -9342,9 +10320,11 @@ void ShowPluginsWindow(
 			const auto content = detailInner->add(
 				object_ptr<Ui::VerticalLayout>(detailInner));
 			const auto refill = [=] {
-				content->clear();
 				if (state->page == 1) {
-					FillSettings(content, controller, id);
+					SetupSettings(content, controller, id, [=] {
+						content->resizeToWidth(*detailWidthValue);
+						showAllChildren(content);
+					});
 				} else {
 					FillPermissions(content, controller, id, [=] {
 						crl::on_main(content, [=] { (*fillDetail)(); });
@@ -9354,14 +10334,6 @@ void ShowPluginsWindow(
 				showAllChildren(content);
 			};
 			refill();
-			if (state->page == 1) {
-				settingsChanges(
-				) | rpl::filter([=](const QString &changed) {
-					return changed == id;
-				}) | rpl::on_next([=] {
-					crl::on_main(content, refill);
-				}, content->lifetime());
-			}
 			Ui::AddSkip(detailInner, Px(20));
 			detailInner->resizeToWidth(*detailWidthValue);
 			showAllChildren(detailInner);
@@ -9410,12 +10382,15 @@ void ShowPluginsWindow(
 					st::exdUpdateCardTitle),
 				padding);
 			nameLabel->setTextColorOverride(st::windowFg->c);
-			detailInner->add(
+			const auto metaLabel = detailInner->add(
 				object_ptr<Ui::FlatLabel>(
 					detailInner,
-					rpl::single(entry->meta),
 					st::exdUpdateCardText),
 				padding);
+			metaLabel->setMarkedText(MetaWithLinks(
+				entry->info.value(u"version"_q).toString(),
+				entry->info.value(u"author"_q).toString()));
+			SetupPluginLinks(metaLabel, controller);
 			const auto tags = PwTags(*entry);
 			if (!tags.empty()) {
 				const auto row = detailInner->add(
@@ -9433,6 +10408,7 @@ void ShowPluginsWindow(
 					object_ptr<Ui::FlatLabel>(detailInner, st::boxLabel),
 					style::margins(Px(20), Px(12), Px(20), 0));
 				about->setMarkedText(WithLinks(entry->description));
+				SetupPluginLinks(about, controller);
 			}
 			if (!entry->error.isEmpty()) {
 				const auto developer = Exd::Bool(
@@ -9557,6 +10533,27 @@ void ShowPluginsWindow(
 					PwSize(entry->size),
 					nullptr);
 			}
+			const auto load = Call(u"plugin_load"_q).toObject().value(
+				id).toObject();
+			if (entry->enabled && !load.isEmpty()) {
+				addRow(
+					info,
+					tr::lng_exd_pw_load(),
+					&st::menuIconStats,
+					tr::lng_exd_pw_load_value(
+						tr::now,
+						lt_value,
+						QString::number(
+							load.value(u"rate"_q).toDouble(),
+							'f',
+							1),
+						lt_peak,
+						QString::number(
+							load.value(u"peak"_q).toDouble(),
+							'f',
+							1)),
+					nullptr);
+			}
 			if (entry->installed.isValid()) {
 				addRow(
 					info,
@@ -9580,7 +10577,7 @@ void ShowPluginsWindow(
 				tr::lng_exd_plugin_share(),
 				&st::menuIconShare,
 				QString(),
-				[=] { SharePluginFile(controller, path); });
+				[=] { SharePlugin(controller, id, path); });
 			if (Exd::PluginGuard::Mode() != 2) {
 				addRow(
 					actions,

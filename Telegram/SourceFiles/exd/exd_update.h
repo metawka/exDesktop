@@ -28,6 +28,7 @@ struct Release {
 	bool prerelease = false;
 	bool newer = false;
 	bool installable = false;
+	qint64 size = 0;
 };
 [[nodiscard]] Release LatestRelease();
 [[nodiscard]] rpl::producer<float64> ProgressValue();

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/create_ai_tone_box.h"
+#include "exd/exd_grouped_row.h"
 
 #include "chat_helpers/compose/compose_show.h"
 #include "chat_helpers/emoji_list_widget.h"
@@ -188,9 +189,13 @@ not_null<Ui::FlatLabel*> AddAiComposeFieldDecor(
 		auto p = QPainter(bg);
 		auto hq = PainterHighQualityEnabler(p);
 		p.setPen(Qt::NoPen);
-		p.setBrush(st::aiToneFieldBg);
-		const auto r = st::aiToneFieldRadius;
-		p.drawRoundedRect(bg->rect(), r, r);
+		if (style::Md3Grouped()) {
+			Exd::Md3::PaintCard(p, bg->rect());
+		} else {
+			p.setBrush(st::aiToneFieldBg);
+			const auto r = st::aiToneFieldRadius;
+			p.drawRoundedRect(bg->rect(), r, r);
+		}
 	}, decor->bg->lifetime());
 	decor->bg->lower();
 	decor->placeholder->raise();

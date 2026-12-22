@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/star_gift_box.h"
 
+#include "exd/exd_plugins.h"
+#include "exd/exd_views.h"
 #include "api/api_credits.h"
 #include "api/api_global_privacy.h"
 #include "api/api_premium.h"
@@ -122,10 +124,35 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 #include "styles/style_widgets.h"
 
+#include <QtCore/QJsonObject>
+
 #include <QtWidgets/QApplication>
 
 namespace Ui {
 namespace {
+
+[[nodiscard]] QJsonObject ExdGiftData(
+		not_null<PeerData*> peer,
+		const Info::PeerGifts::GiftTypeStars &gift) {
+	const auto &info = gift.info;
+	auto result = QJsonObject{
+		{ u"dialog_id"_q, double(Exd::Plugins::DialogId(peer)) },
+		{ u"gift_id"_q, QString::number(
+			info.unique ? info.unique->id : info.id) },
+		{ u"base_id"_q, QString::number(info.id) },
+		{ u"stars"_q, double(info.stars) },
+		{ u"convert_stars"_q, double(info.starsConverted) },
+		{ u"total"_q, info.limitedCount },
+		{ u"left"_q, info.limitedLeft },
+		{ u"sold_out"_q, bool(info.soldOut) },
+	};
+	if (info.unique) {
+		result.insert(u"num"_q, info.unique->number);
+		result.insert(u"slug"_q, info.unique->slug);
+		result.insert(u"title"_q, info.unique->title);
+	}
+	return result;
+}
 
 constexpr auto kPriceTabAll = 0;
 constexpr auto kPriceTabMy = -1;
@@ -4676,6 +4703,11 @@ void DefaultGiftHandler(
 		Info::PeerGifts::GiftDescriptor descriptor) {
 	const auto star = std::get_if<GiftTypeStars>(&descriptor);
 	const auto send = crl::guard(&state->guard, [=] {
+		if (star && Exd::Plugins::SiteCancelled(
+				u"gift_open"_q,
+				ExdGiftData(state->peer, *star))) {
+			return;
+		}
 		window->show(Box(
 			SendGiftBox,
 			window,
@@ -5040,6 +5072,12 @@ void SendGiftBox(
 		box->closeBox();
 	});
 
+	if (stars) {
+		Exd::Views::AddSiteViews(
+			box,
+			u"gift_send"_q,
+			ExdGiftData(peer, *stars));
+	}
 	const auto session = &window->session();
 
 	struct State {

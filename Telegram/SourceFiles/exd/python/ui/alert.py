@@ -205,6 +205,10 @@ class AlertDialogBuilder:
                 _dispatch_dismiss(self._id, "dismiss")
         return None
 
+    @property
+    def _alert_dialog(self):
+        return self.get_dialog()
+
     def get_dialog(self):
         return self
 

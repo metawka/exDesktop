@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "inline_bots/inline_bot_layout_internal.h"
+#include "exd/exd_loading_glare.h"
 
 #include "chat_helpers/gifs_list_widget.h" // ChatHelpers::AddGifAction.
 #include "chat_helpers/stickers_lottie.h"
@@ -230,6 +231,9 @@ void Gif::paint(
 			p.fillRect(r, st::overviewPhotoBg);
 		} else {
 			p.drawImage(r.topLeft(), _thumb);
+		}
+		if (loading || thumbnailLoading()) {
+			Exd::PaintLoading(p, r, 0, context->paused);
 		}
 	}
 
@@ -730,6 +734,9 @@ void Photo::paint(
 	} else {
 		p.drawPixmap(r.topLeft(), _thumb);
 	}
+	if (thumbnailLoading()) {
+		Exd::PaintLoading(p, r, 0, context->paused);
+	}
 }
 
 TextState Photo::getState(
@@ -896,6 +903,13 @@ void Video::paint(
 			p.fillRect(style::rtlrect(0, st::inlineRowMargin, st::inlineThumbSize, st::inlineThumbSize, _width), st::overviewPhotoBg);
 		} else {
 			Ui::DrawPixmapLeft(p, 0, st::inlineRowMargin, _width, _thumb);
+		}
+		if (thumbnailLoading()) {
+			Exd::PaintLoading(
+				p,
+				style::rtlrect(0, st::inlineRowMargin, st::inlineThumbSize, st::inlineThumbSize, _width),
+				0,
+				context->paused);
 		}
 	} else {
 		p.fillRect(style::rtlrect(0, st::inlineRowMargin, st::inlineThumbSize, st::inlineThumbSize, _width), st::overviewVideoBg);
@@ -1278,6 +1292,9 @@ void Contact::paint(
 	prepareThumbnail(st::inlineFileSize, st::inlineFileSize);
 	QRect rthumb(style::rtlrect(0, st::inlineRowMargin, st::inlineFileSize, st::inlineFileSize, _width));
 	Ui::DrawPixmapLeft(p, rthumb.topLeft(), _width, _thumb);
+	if (thumbnailLoading()) {
+		Exd::PaintLoading(p, rthumb, rthumb.width() / 2, context->paused);
+	}
 
 	int titleTop = st::inlineRowMargin + st::inlineRowFileNameTop;
 	int descriptionTop = st::inlineRowMargin + st::inlineRowFileDescriptionTop;
@@ -1474,6 +1491,9 @@ void Thumbnail::paint(
 	} else {
 		p.drawPixmap(r.topLeft(), _thumb);
 	}
+	if (thumbnailLoading()) {
+		Exd::PaintLoading(p, r, 0, context->paused);
+	}
 }
 
 TextState Thumbnail::getState(
@@ -1587,6 +1607,9 @@ void Article::paint(
 			}
 		} else {
 			Ui::DrawPixmapLeft(p, rthumb.topLeft(), _width, _thumb);
+		}
+		if (thumbnailLoading()) {
+			Exd::PaintLoading(p, rthumb, 0, context->paused);
 		}
 	}
 
@@ -1883,6 +1906,9 @@ void Game::paint(
 			p.fillRect(rthumb, st::overviewPhotoBg);
 		} else {
 			p.drawImage(rthumb.topLeft(), _thumb);
+		}
+		if (thumbnailLoading()) {
+			Exd::PaintLoading(p, rthumb, 0, context->paused);
 		}
 	}
 

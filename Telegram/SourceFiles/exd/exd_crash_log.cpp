@@ -322,6 +322,8 @@ void ScrubProfile(const wchar_t *path) {
 	CloseHandle(file);
 }
 
+DWORD FaultThread = 0;
+
 void Flush(EXCEPTION_POINTERS *pointers) {
 	SYSTEMTIME time;
 	GetLocalTime(&time);
@@ -367,7 +369,7 @@ void Flush(EXCEPTION_POINTERS *pointers) {
 		nullptr);
 	if (dump != INVALID_HANDLE_VALUE) {
 		auto info = MINIDUMP_EXCEPTION_INFORMATION();
-		info.ThreadId = GetCurrentThreadId();
+		info.ThreadId = FaultThread ? FaultThread : GetCurrentThreadId();
 		info.ExceptionPointers = pointers;
 		info.ClientPointers = FALSE;
 		MiniDumpWriteDump(
@@ -408,10 +410,7 @@ void InitSymbols() {
 	return "unknown exception";
 }
 
-LONG WINAPI Filter(EXCEPTION_POINTERS *pointers) {
-	if (InterlockedExchange(&Handling, 1)) {
-		return EXCEPTION_CONTINUE_SEARCH;
-	}
+void ReportException(EXCEPTION_POINTERS *pointers) {
 	InitSymbols();
 	const auto code = pointers->ExceptionRecord->ExceptionCode;
 	char reason[160] = { 0 };
@@ -443,6 +442,31 @@ LONG WINAPI Filter(EXCEPTION_POINTERS *pointers) {
 	AppendWalk(*pointers->ContextRecord);
 	AppendSource();
 	Flush(pointers);
+}
+
+DWORD WINAPI ReportThread(LPVOID pointers) {
+	ReportException(static_cast<EXCEPTION_POINTERS*>(pointers));
+	return 0;
+}
+
+LONG WINAPI Filter(EXCEPTION_POINTERS *pointers) {
+	if (InterlockedExchange(&Handling, 1)) {
+		return EXCEPTION_CONTINUE_SEARCH;
+	}
+	FaultThread = GetCurrentThreadId();
+	const auto thread = CreateThread(
+		nullptr,
+		4 * 1024 * 1024,
+		ReportThread,
+		pointers,
+		0,
+		nullptr);
+	if (thread) {
+		WaitForSingleObject(thread, 60 * 1000);
+		CloseHandle(thread);
+	} else {
+		ReportException(pointers);
+	}
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 

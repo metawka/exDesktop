@@ -5,6 +5,8 @@ import tempfile
 import urllib.parse
 import zipfile
 
+import exd_port_edit
+
 _MAX_SOURCE = 8 * 1024 * 1024
 _MAX_DEX = 240 * 1024
 _OS_NAMES = {"windows": "Windows", "linux": "Linux", "macos": "macOS"}
@@ -19,7 +21,7 @@ _MISSING_ON = {
 def _client_version():
     import sys
     host = sys.modules.get("extera_host")
-    return str(getattr(host, "_client_version", "") or "7.5.3.1")
+    return str(getattr(host, "_client_version", "") or "7.5.3.2")
 
 def current_os():
     import sys
@@ -112,6 +114,130 @@ _KIND_TEXT = {
                        "param.setResult(None) stops opening",
 }
 
+_SITE_TEXT = {
+    "bot_verify": "bot verification badge",
+    "profile_color": "profile color",
+    "profile_collectible": "collectible profile background",
+    "admin_rank": "member tag",
+    "phone_format": "phone number in a profile",
+    "dialog_date": "date in the chat list",
+    "last_seen": "last seen time",
+    "app_title": "client window title",
+    "stars_balance": "star balance",
+    "peer_row": "name in people lists",
+    "link_open": "opening a link",
+    "hashtag": "hashtag click",
+    "reply_jump": "jump to a reply in another chat",
+    "bot_callback": "inline button click",
+    "inline_result": "sending an inline bot result",
+    "webapp_show": "mini app opened",
+    "webapp_close": "mini app closed",
+    "webapp_url": "mini app address",
+    "call_state": "call state",
+    "group_call": "joining a group call",
+    "record_start": "voice or round video recording started",
+    "record_stop": "recording stopped",
+    "dialog_action": "chat action: pin, read, archive, delete",
+    "dialogs_back": "going back in the chat list",
+    "filter_open": "folder editor opened",
+    "filter_save": "saving a folder",
+    "filter_delete": "deleting a folder",
+    "filter_pick": "choosing chats for a folder",
+    "filter_picked": "folder chat selection finished",
+    "folder_invite": "folder invitation",
+    "folder_join": "adding a folder by link",
+    "folder_close": "folder invitation closed",
+    "join_alert": "chat invitation",
+    "unread_count": "unread counter",
+    "reactions": "reactions below a message",
+    "service_text": "service message text",
+    "service_visible": "service message visibility",
+    "sticker_favorite": "favorite sticker",
+    "double_tap": "double click reaction",
+    "summarizable": "summary availability",
+    "summarize": "summary request",
+    "feed_ads": "ads in channels",
+    "ai_button": "AI button in the message field",
+    "forum_tabs": "forum topic tabs",
+    "select_limit": "message selection limit",
+    "screen_contacts": "contacts screen",
+    "screen_members": "member list",
+    "screen_admin_log": "recent actions",
+    "screen_admin_log_close": "recent actions closed",
+    "screen_members_close": "member list closed",
+    "screen_exd": "exDesktop settings screen",
+    "devices_count": "device count in settings",
+    "sessions_rows": "session list",
+    "chat_search": "search in a chat: query",
+    "chat_search_toggle": "search in a chat opened and closed",
+    "dialogs_message_search": "message search in all chats",
+    "draft_apply": "applying a draft",
+    "selection_title": "number of selected messages",
+    "chat_preview": "chat preview",
+    "chat_empty": "empty chat",
+    "chat_theme": "chat theme",
+    "send_video": "sending a video",
+    "badge_bulletin": "badge click",
+    "player_mini": "mini player",
+    "attach_buttons": "attachment menu buttons",
+    "attach_click": "attachment menu click",
+    "field_menu": "text field menu",
+    "settings_row_menu": "settings row menu",
+    "base_onFragmentDestroy": "screen closed",
+    "base_onFragmentCreate": "screen created",
+    "screen_settings_close": "settings closed",
+    "screen_plugin_settings": "plugin settings opened",
+    "screen_plugin_settings_close": "plugin settings closed",
+    "screen_storage": "storage usage screen",
+    "shared_media": "shared chat media",
+    "article_open": "instant View opened",
+    "proxy_changed": "proxy changed",
+    "sticker_used": "recent stickers",
+    "send_photo": "sending a photo",
+    "send_document": "sending a file",
+    "emoji_status": "emoji status",
+    "user_premium": "user Premium flag",
+    "forward_allowed": "whether a message can be forwarded",
+    "share_button": "quick share button",
+    "inline_query": "inline bot query",
+    "app_config": "server configuration",
+    "sticker_preview": "sticker preview",
+    "short_name": "short name in lists",
+    "install_opened": "plugin install window opened",
+    "install_closed": "plugin install window closed",
+    "stories_bar": "stories bar",
+    "player_lyrics": "loading lyrics",
+    "player_modes": "repeat and shuffle",
+    "center_event": "screen notifications",
+    "player_layout": "full-screen player layout",
+    "player_track": "track change in the player",
+    "dialogs_items": "chat list update",
+    "messages_stored": "storing messages",
+    "plugin_delete": "plugin removed",
+    "plugin_setting": "plugin setting changed",
+    "plugin_file": "plugin file in a chat",
+}
+
+
+def _site_lines():
+    try:
+        import exd_hook_sites
+    except Exception:
+        return []
+    lines = []
+    for site, hooks in exd_hook_sites.SITES.items():
+        if site in exd_hook_sites.NOTIFY:
+            how = "event only, the action cannot be cancelled"
+        elif site in ("attach_buttons", "field_menu"):
+            how = "change the menu object or the button view, the client applies it"
+        elif any(hook.out is not None for hook in hooks):
+            how = "param.setResult(value) or a changed argument replaces the value shown by the client"
+        else:
+            how = "param.setResult(None) in before_hooked_method cancels the action"
+        lines.append("- %s: %s; %s." % (", ".join("%s.%s" % (h.cls, h.method) for h in hooks),
+                                        _SITE_TEXT.get(site, site.replace("_", " ")), how))
+    return lines
+
 
 def _generated_hooks():
     try:
@@ -121,13 +247,15 @@ def _generated_hooks():
         return ""
     groups = {}
     for (clazz, method), kind in sorted(table.items()):
-        groups.setdefault(kind, []).append("%s.%s" % (clazz, method))
+        if not kind.startswith("site_"):
+            groups.setdefault(kind, []).append("%s.%s" % (clazz, method))
     lines = ["Hooks that fire on desktop, generated from the client tables. "
              "Use self.hook_all_methods(find_class(\"org.telegram.ui.ChatActivity\"), \"onResume\", Handler()) "
              "or self.hook_method(cls.getDeclaredMethod(name, ...), Handler()); Handler has "
              "before_hooked_method(self, param) and after_hooked_method(self, param). Keep these hooks as they are."]
     for kind, targets in sorted(groups.items()):
         lines.append("- %s: %s." % (", ".join(targets), _KIND_TEXT.get(kind, kind.replace("_", " "))))
+    lines.extend(_site_lines())
     lines.append("- Browser.openUrl: param.args[1] is the url of every clicked link, param.setResult(None) "
                  "stops opening it.")
     lines.append("- Every method of an emulated class from section java can be hooked: the hook runs when the "
@@ -279,53 +407,6 @@ def _hints(source):
     return lines, chosen[:5]
 
 
-def _strip_comments(source):
-    import io
-    import tokenize
-    try:
-        tokens = list(tokenize.generate_tokens(io.StringIO(source).readline))
-    except Exception:
-        return source
-    cuts = {}
-    for token in tokens:
-        if token.type == tokenize.COMMENT:
-            cuts[token.start[0]] = token.start[1]
-    result = []
-    for index, line in enumerate(source.splitlines(keepends=True), 1):
-        if index in cuts:
-            kept = line[:cuts[index]].rstrip()
-            if not kept.strip():
-                continue
-            line = kept + "\n"
-        result.append(line)
-    text = re.sub(r"\n{3,}", "\n\n", "".join(result))
-    try:
-        ast.parse(text)
-    except SyntaxError:
-        return source
-    return text
-
-
-def _strip_blobs(source):
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return source
-    spans = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)) and len(node.value) > 1500 \
-                and getattr(node, "end_lineno", None):
-            spans.append((node.lineno, node.col_offset, node.end_lineno, node.end_col_offset))
-    if not spans:
-        return source
-    lines = source.splitlines(keepends=True)
-    for start, col, end, end_col in sorted(spans, reverse=True):
-        head = lines[start - 1][:col]
-        tail = lines[end - 1][end_col:]
-        lines[start - 1:end] = [head + '"<binary blob removed>"' + tail]
-    return "".join(lines)
-
-
 def _is_library(source):
     try:
         tree = ast.parse(source)
@@ -343,23 +424,6 @@ def _dex_source(path):
         return ""
 
 
-def _original_source(path):
-    if zipfile.is_zipfile(path):
-        try:
-            import exd_dex
-            text = exd_dex.code_text(path, include_dex=False)
-        except Exception:
-            return None
-        if len(text) > _MAX_SOURCE:
-            return False
-        return _strip_blobs(text)
-    with open(path, "rb") as f:
-        raw = f.read(_MAX_SOURCE + 1)
-    if len(raw) > _MAX_SOURCE:
-        return False
-    return _strip_blobs(_strip_comments(raw.decode("utf-8", "replace")))
-
-
 def _hosts(source):
     result = set()
     for match in _URL.findall(source or ""):
@@ -372,74 +436,122 @@ def _hosts(source):
     return result
 
 
-def _target_id(original_id):
-    base = re.sub(r"[^A-Za-z0-9_]", "_", str(original_id or "plugin"))
-    return base[:_ID_LIMIT - 4] + "_exd"
+def _files(path):
+    if not zipfile.is_zipfile(path):
+        with open(path, "rb") as f:
+            return {"": f.read().decode("utf-8", "replace").replace("\r\n", "\n")}
+    with zipfile.ZipFile(path) as archive:
+        return {name: archive.read(name).decode("utf-8", "replace").replace("\r\n", "\n")
+                for name in sorted(archive.namelist()) if name.lower().endswith(".py")}
 
 
-def prepare(path, meta, capabilities):
-    source = _original_source(path)
-    if source is None:
+def _blob_spans(source):
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+    spans = {(n.lineno, n.col_offset, n.end_lineno, n.end_col_offset) for n in ast.walk(tree)
+             if isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes)) and len(n.value) > 1500}
+    lines = source.split("\n")
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line) + 1)
+
+    def place(row, column):
+        return starts[row - 1] + len(lines[row - 1].encode("utf-8")[:column].decode("utf-8", "ignore"))
+    return sorted((place(a, b), place(c, d)) for a, b, c, d in spans)
+
+
+def _hide(files):
+    shown, blobs = {}, {}
+    for name, source in files.items():
+        parts, last = [], 0
+        for start, end in _blob_spans(source):
+            if start < last:
+                continue
+            key = '"<data %d>"' % (len(blobs) + 1)
+            blobs[key] = source[start:end]
+            parts.append(source[last:start] + key)
+            last = end
+        shown[name] = "".join(parts) + source[last:]
+    return shown, blobs
+
+
+def _reveal(source, blobs):
+    for key, value in blobs.items():
+        source = source.replace(key, value)
+    return source
+
+
+def prepare(path, meta, capabilities, out_dir, language=""):
+    files = _files(path)
+    if not files or not any(text.strip() for text in files.values()):
         return {"error": "format"}
-    if source is False:
+    shown, blobs = _hide(files)
+    if sum(map(len, shown.values())) > _MAX_SOURCE:
         return {"error": "size"}
-    original_id = str(meta.get("id") or "")
-    version = str(meta.get("version") or "")
+    ident = str(meta.get("id") or "")
+    kept = os.path.join(out_dir, "original", (re.sub(r"[^A-Za-z0-9_.-]", "_", ident).lstrip(".") or "plugin")
+                        + os.path.splitext(path)[1])
+    os.makedirs(os.path.dirname(kept), exist_ok=True)
+    if os.path.abspath(kept) != os.path.abspath(path):
+        with open(path, "rb") as f:
+            data = f.read()
+        with open(kept, "wb") as f:
+            f.write(data)
+    source = "\n".join(shown.values())
     library = _is_library(source)
-    target = original_id if library else _target_id(original_id)
-    hooks = sorted(set((capabilities or {}).get("hooks") or []))[:40]
-    notes = [
-        "Original id: %s" % original_id,
-        "Original version: %s" % version,
-        "Required id of the ported plugin: %s" % target,
-        "Required __ported_from__: \"%s %s\"" % (original_id, version),
-        "Required __desktop_os__: \"%s\"" % current_os(),
-        "Required __desktop_min_version__: \"%s\"" % _client_version(),
-        "The user runs exDesktop on %s. The plugin must work on %s first. Keep it portable to Windows, Linux "
-        "and macOS: use os.path or pathlib, no hard-coded drive letters or separators, no modules that exist "
-        "on one system only." % (_OS_NAMES[current_os()], _OS_NAMES[current_os()]),
-    ]
     hint_lines, chosen = _hints(source)
-    extra = []
+    extra = ["md3"] if re.search(r"BottomSheet|AlertDialog|Dialog\b|LinearLayout|setContentView", source) else []
     if library:
         extra.append("libraries")
-        hint_lines.append("This is a library plugin: keep __id__ and all public names unchanged.")
-    if re.search(r"DexClassLoader|InMemoryDexClassLoader|binary blob removed", source):
+        hint_lines.append("This is a library plugin: other plugins import it.")
+    if re.search(r"DexClassLoader|InMemoryDexClassLoader", source):
         extra.append("dex")
         hint_lines.append("The original loads compiled Android code. Follow the dex section.")
     if re.search(r"\bctypes\b|\.so[\"']", source):
         extra.append("native")
         hint_lines.append("The original loads a native library. Follow the native section.")
-    chosen = (extra + [c for c in chosen if c not in extra])[:6]
+    chosen = (extra + [c for c in chosen if c not in extra])[:7]
+    docs = sections()
+    notes = ["Plugin: %s %s" % (ident, meta.get("version") or ""),
+             "Language of THOUGHTS and REPORT: %s" % (language or "English"),
+             "The user runs exDesktop on %s." % _OS_NAMES[current_os()]]
+    static = [error for text in shown.values() for error in check(text, {"hosts": sorted(_hosts(source))})]
+    if static:
+        notes.append("What the code check says about the original on desktop:\n- " + "\n- ".join(static[:15]))
     if hint_lines:
         notes.append("Hints:\n- " + "\n- ".join(hint_lines))
-    docs = sections()
+    user = "\n".join(notes)
     included = "\n\n".join("## %s\n%s" % (name, docs[name]) for name in chosen if name in docs)
-    user = (
-        "\n".join(notes)
-        + ("\n\nDocumentation:\n\n" + included if included else "")
-        + "\n\nOriginal plugin source (" + os.path.basename(path) + "):\n\n```python\n"
-        + source
-        + "\n```\n"
-    )
+    if included:
+        user += "\n\nDocumentation:\n\n" + included
+    for name, text in shown.items():
+        user += "\n\nCurrent file %s:\n\n```python\n%s\n```\n" % (name or os.path.basename(path), text)
+    if len(shown) > 1:
+        user += "\nThe plugin has several files: write a line `FILE: <name>` before the edits of each file.\n"
+    if blobs:
+        user += "\n\"<data N>\" stands for embedded binary data. Never edit these lines.\n"
     dex = _dex_source(path)
     if dex:
-        if "dex" not in chosen and "dex" in docs:
-            user += "\n\n## dex\n" + docs["dex"]
         user += ("\n\nCompiled Android code of the original: summary of its classes, the hooks it sets, the "
-                 "Telegram API it calls, its strings, then the disassembly of the key methods. Port all of this "
-                 "logic into the Python plugin:\n\n```smali\n" + dex + "\n```\n")
+                 "Telegram API it calls, its strings, then the disassembly of the key methods. It does not run on "
+                 "desktop. Write the same logic in Python for the desktop branch:\n\n```smali\n" + dex + "\n```\n")
     return {
         "system": system_prompt(),
         "user": user,
-        "target_id": target,
+        "original": kept,
+        "current": shown,
+        "id": ident,
+        "file": os.path.basename(path),
         "library": library,
-        "original_id": original_id,
-        "original_version": version,
-        "hosts": sorted(_hosts(source)),
+        "hosts": sorted(_hosts("\n".join(files.values()))),
         "features": _features(source),
         "sections": chosen,
         "hints": hint_lines,
+        "size": len(user) + len(system_prompt()),
+        "lines": source.count("\n") + 1,
+        "language": language,
     }
 
 
@@ -466,14 +578,19 @@ def need_prompt(names):
 # Check
 
 def extract(answer):
-    text = str(answer or "")
-    blocks = re.findall(r"```(?:python|py)?[ \t]*\r?\n(.*?)```", text, re.S)
-    code = max(blocks, key=len) if blocks else ""
-    report = ""
-    marker = text.rfind("REPORT")
-    if marker >= 0:
-        report = text[marker + len("REPORT"):].strip(" :\r\n")
-    return code.strip("\r\n") + "\n" if code else "", report[:4000]
+    text = str(answer or "").replace("\r\n", "\n")
+    head = re.split(r"(?m)^(?:<{5,9} ?FIND|FILE:|```|NOTHING\b|REPORT\b|NEED:|REFUSE:)", text, 1)[0]
+    thoughts = re.sub(r"^\W*THOUGHTS\W*:?\W*", "", head.strip(), flags=re.I).strip()
+    marker = re.search(r"(?m)^\W*REPORT\b", text)
+    report = text[marker.end():].strip(" :*\n`") if marker else ""
+    refuse = re.search(r"(?m)^\s*REFUSE:\s*(.+)$", text)
+    return {
+        "thoughts": thoughts[:1500],
+        "report": parse_report(report[:4000]),
+        "refuse": refuse.group(1).strip()[:400] if refuse else "",
+        "nothing": bool(re.search(r"(?m)^\W*NOTHING\W*$", text)),
+        "edits": exd_port_edit.parse(text),
+    }
 
 
 def _dotted(node):
@@ -484,19 +601,6 @@ def _dotted(node):
     if isinstance(node, ast.Name):
         parts.append(node.id)
     return ".".join(reversed(parts))
-
-
-def _literal_meta(tree):
-    meta = {}
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            name = node.targets[0].id
-            if name.startswith("__") and name.endswith("__"):
-                try:
-                    meta[name] = ast.literal_eval(node.value)
-                except Exception:
-                    meta[name] = ast
-    return meta
 
 
 def _guard_errors(code):
@@ -555,45 +659,24 @@ def _retention_errors(code, prepared):
     errors = []
     lost_keys = [key for key in features.get("keys") or () if key not in code]
     if lost_keys:
-        errors.append("Settings of the original are missing: %s. Keep every setting with the same key." % (
+        errors.append("The desktop variant lost settings: %s. Keep every setting with the same key." % (
             ", ".join(lost_keys[:12])))
     lost_menus = [text for text in features.get("menus") or () if text not in code]
     if lost_menus:
-        errors.append("Menu items of the original are missing: %s. Keep them." % ", ".join(lost_menus[:8]))
-    lost_views = [marker for marker in features.get("views") or () if marker not in code]
-    if lost_views:
-        errors.append("The original uses %s and the port does not. Keep these screens, they work on desktop." % (
-            ", ".join(lost_views)))
+        errors.append("The desktop variant lost menu items: %s. Keep them." % ", ".join(lost_menus[:8]))
     return errors
 
 
 def check(code, prepared):
-    errors = []
-    if not code.strip():
-        return ["The answer has no ```python code block with the plugin source."]
     try:
-        tree = ast.parse(code)
-        compile(code, "ported.plugin", "exec")
+        ast.parse(code)
+        compile(code, "plugin", "exec")
     except SyntaxError as e:
         lines = code.splitlines()
         text = lines[e.lineno - 1].strip() if e.lineno and 0 < e.lineno <= len(lines) else ""
-        return ["SyntaxError at line %s: %s. The line is: %s. Return only Python code inside the block." % (
-            e.lineno, e.msg, text[:200])]
-    meta = _literal_meta(tree)
-    target = prepared.get("target_id")
-    for key in ("__id__", "__name__", "__version__", "__desktop__", "__ported_from__", "__desktop_os__",
-                "__desktop_min_version__"):
-        if key not in meta:
-            errors.append("Metadata %s is missing." % key)
-        elif meta[key] is ast:
-            errors.append("Metadata %s must be a literal value." % key)
-    if meta.get("__id__") not in (None, ast) and meta.get("__id__") != target:
-        errors.append("__id__ must be exactly \"%s\"." % target)
-    if meta.get("__desktop__") not in (None, ast) and meta.get("__desktop__") is not True:
-        errors.append("__desktop__ must be True.")
-    system = meta.get("__desktop_os__")
-    if isinstance(system, str) and system != current_os():
-        errors.append("__desktop_os__ must be \"%s\"." % current_os())
+        return ["SyntaxError at line %s: %s. The line is: %s." % (e.lineno, e.msg, text[:200])]
+    errors = []
+    tree = exd_port_edit.desktop_tree(code)
     guarded = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Try):
@@ -639,48 +722,33 @@ def check(code, prepared):
             errors.append("Line %d: hard-coded drive path %r. Use file_utils.get_plugin_dir() or os.path." % (
                 node.lineno, node.value[:40]))
             break
-    ported = meta.get("__ported_from__")
-    if isinstance(ported, str) and not ported.startswith(prepared.get("original_id") or ""):
-        errors.append("__ported_from__ must start with the original id \"%s\"." % prepared.get("original_id"))
-    classes = [n for n in tree.body if isinstance(n, ast.ClassDef)
-               and any(_dotted(b).endswith("BasePlugin") for b in n.bases)]
-    if len(classes) != 1 and not prepared.get("library"):
-        errors.append("The file must contain exactly one class that inherits BasePlugin, found %d." % len(classes))
     seen = set()
-    supported = _virtual_methods(code)
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 root = alias.name.split(".")[0]
                 if root in _FORBIDDEN_MODULES and root not in seen:
                     seen.add(root)
-                    errors.append("Module %s is forbidden on desktop." % root)
+                    errors.append("Module %s is forbidden on desktop: import it only when not IS_DESKTOP." % root)
         elif isinstance(node, ast.ImportFrom):
             root = (node.module or "").split(".")[0]
             if root in _FORBIDDEN_MODULES and root not in seen:
                 seen.add(root)
-                errors.append("Module %s is forbidden on desktop." % root)
+                errors.append("Module %s is forbidden on desktop: import it only when not IS_DESKTOP." % root)
         elif isinstance(node, ast.Call) and _dotted(node.func).endswith("add_hook") and (
                 len(node.args) > 1 or (node.args and not (
                     isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)
                     and node.args[0].value.startswith("TL_")))):
             errors.append("Line %d: add_hook takes one Telegram request or update name, for example "
-                          "self.add_hook(\"TL_updateNewMessage\"). It cannot hook Android classes or methods; "
-                          "delete this call." % node.lineno)
-        elif isinstance(node, ast.Call) and _dotted(node.func).split(".")[-1] in _HOOK_CALLS:
-            if _bad_hook_call(node, code, supported) and node.lineno not in seen:
-                seen.add(node.lineno)
-                errors.append("Line %d: this hook targets Android drawing, touch or layout, which does not exist on "
-                              "desktop. Delete it and list it as dropped." % node.lineno)
-            continue
+                          "self.add_hook(\"TL_updateNewMessage\"). It cannot hook Android classes or methods." % node.lineno)
         elif isinstance(node, ast.Call):
             name = _dotted(node.func)
             last = name.split(".")[-1]
             if name in ("eval", "exec") or last in _FORBIDDEN_CALLS or name in _FORBIDDEN_CALLS:
                 if name not in seen:
                     seen.add(name)
-                    errors.append("Line %d: %s does not work on desktop. Delete this call and its handler class; "
-                                  "use self.add_hook, the send hook or a menu item instead." % (
+                    errors.append("Line %d: %s does not work on desktop. Keep the line for Android under "
+                                  "`if not IS_DESKTOP:` and add a desktop variant without it." % (
                                       node.lineno, name or last))
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             lowered = node.value.lower()
@@ -691,13 +759,20 @@ def check(code, prepared):
                         node.lineno, prefix))
     errors.extend(_import_errors(tree))
     errors.extend(_undefined_names(tree))
-    errors.extend(_retention_errors(code, prepared))
+    errors.extend(_retention_errors(ast.unparse(tree), prepared))
     allowed = set(prepared.get("hosts") or [])
     for host in sorted(_hosts(code) - allowed):
         errors.append("Network host %s is not used by the original plugin. Remove it." % host)
-    if not errors:
-        errors.extend(_guard_errors(code))
     return errors
+
+
+def _plain(error):
+    return re.sub(r"^Line \d+: ", "", error)
+
+
+def new_errors(code, original, prepared):
+    known = {_plain(error) for error in check(original, prepared)}
+    return [error for error in check(code, prepared) if _plain(error) not in known]
 
 
 _SDK_MODULES = ("base_plugin", "hook_utils", "client_utils", "android_utils", "file_utils",
@@ -740,36 +815,6 @@ def _has(module_name, name):
     if value is None or inspect.ismodule(value) or name.startswith("_"):
         return False
     return getattr(value, "__module__", module_name).split(".")[0] == module_name.split(".")[0]
-
-
-_USEFUL = ("add_hook", "add_on_send_message_hook", "add_menu_item", "create_settings", "on_update_hook",
-           "on_updates_hook", "send_text", "send_message", "send_request", "pre_request_hook",
-           "post_request_hook", "on_send_message_hook", "BulletinHelper", "AlertDialogBuilder", "run_on_queue")
-
-
-_HANDLERS = {"create_settings", "on_update_hook", "on_updates_hook", "pre_request_hook", "post_request_hook",
-             "on_send_message_hook"}
-_ACTIONS = {"add_hook", "add_on_send_message_hook", "add_menu_item", "send_text", "send_message", "send_request",
-            "send_photo", "send_document", "edit_message"}
-
-
-def has_function(code):
-    try:
-        tree = ast.parse(code)
-    except SyntaxError:
-        return True
-    for node in ast.walk(tree):
-        if isinstance(node, ast.FunctionDef) and node.name in _HANDLERS:
-            body = [n for n in node.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
-            if body and not (len(body) == 1 and isinstance(body[0], (ast.Pass, ast.Return))
-                             and (not isinstance(body[0], ast.Return) or body[0].value is None
-                                  or _dotted(getattr(body[0].value, "func", body[0].value)).endswith("HookResult"))):
-                return True
-        if isinstance(node, ast.Call):
-            name = _dotted(node.func).split(".")[-1]
-            if name in _ACTIONS:
-                return True
-    return False
 
 
 def _missing_names(tree):
@@ -815,55 +860,7 @@ def _owner_of(name):
     return None
 
 
-_HOOK_CALLS = ("hook_method", "hook_all_methods", "hook_all_constructors")
-
-
-def _bad_hook_call(node, code, supported):
-    if not isinstance(node, ast.Call):
-        return False
-    last = _dotted(node.func).split(".")[-1]
-    if last == "add_hook":
-        return len(node.args) > 1 or bool(node.args and not (
-            isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str)
-            and node.args[0].value.startswith("TL_")))
-    if last not in _HOOK_CALLS:
-        return False
-    segment = ast.get_source_segment(code, node) or ""
-    names = {a.value for a in ast.walk(node) if isinstance(a, ast.Constant) and isinstance(a.value, str)}
-    return bool(names & _MOBILE_HOOKS) or any(f'"{m}"' in segment or f"'{m}'" in segment for m in _MOBILE_HOOKS)
-
-
-def _strip_hooks(code):
-    try:
-        tree = ast.parse(code)
-    except SyntaxError:
-        return code
-    supported = _virtual_methods(code)
-    simple = (ast.Expr, ast.Assign, ast.AnnAssign, ast.AugAssign)
-    spans = []
-    for node in ast.walk(tree):
-        if isinstance(node, simple) and any(_bad_hook_call(sub, code, supported) for sub in ast.walk(node)):
-            spans.append((node.lineno, getattr(node, "end_lineno", node.lineno), node.col_offset))
-    if not spans:
-        return code
-    lines = code.splitlines(keepends=True)
-    for start, end, column in sorted(spans, reverse=True):
-        if start < 1 or end > len(lines):
-            continue
-        indent = lines[start - 1][:column]
-        if indent.strip():
-            continue
-        lines[start - 1:end] = [indent + "pass\n"]
-    result = "".join(lines)
-    try:
-        ast.parse(result)
-    except SyntaxError:
-        return code
-    return result
-
-
 def autofix(code):
-    code = _strip_hooks(code)
     try:
         tree = ast.parse(code)
     except SyntaxError:
@@ -872,38 +869,14 @@ def autofix(code):
     for name in _missing_names(tree):
         owner = _owner_of(name)
         if owner:
-            additions.append("from %s import %s" % (owner, name))
-    if not additions:
+            additions.append("    from %s import %s\n" % (owner, name))
+    if not additions or not any(isinstance(n, ast.Name) and n.id == exd_port_edit.FLAG for n in ast.walk(tree)):
         return code
     lines = code.splitlines(keepends=True)
-    position = 0
-    for node in tree.body:
-        if isinstance(node, (ast.Import, ast.ImportFrom)):
-            position = getattr(node, "end_lineno", node.lineno)
-        elif position:
-            break
-    insert = "".join(line + "\n" for line in additions)
-    return "".join(lines[:position]) + insert + "".join(lines[position:])
-
-
-def _virtual_methods(code):
-    try:
-        import base_plugin
-        table = getattr(base_plugin, "_VIRTUAL_HOOKS", {})
-    except Exception:
-        return set()
-    result = {method for (clazz, method) in table if clazz in code}
-    if "Browser" in code:
-        result.add("openUrl")
-    try:
-        import exd_java
-        for name, cls in list(exd_java._CLASSES.items()):
-            short = name.rsplit(".", 1)[-1].split("$")[-1]
-            if isinstance(cls, type) and short in code and cls.__dict__.get("_exd_stub") is not True:
-                result.update(m for m, v in vars(cls).items() if callable(v) and not m.startswith("_"))
-    except Exception:
-        pass
-    return result
+    flag = next((n for n in tree.body if exd_port_edit._is_flag(n)), None)
+    if flag is None:
+        return code
+    return "".join(lines[:flag.end_lineno]) + "if IS_DESKTOP:\n" + "".join(additions) + "".join(lines[flag.end_lineno:])
 
 
 def _undefined_names(tree):
@@ -963,20 +936,166 @@ def parse_report(report):
     return result
 
 
-def fix_prompt(errors):
+def fix_prompt(errors, rejected=True):
     return (
-        "The ported plugin fails the exDesktop checks:\n- "
+        ("The edits were not applied:\n- " if rejected else "The edits are applied, but the check found problems:\n- ")
         + "\n- ".join(errors[:20])
-        + "\n\nFix every problem and return the complete corrected plugin in the same answer format."
+        + ("\n\nReturn all edits again, corrected, in the same answer format. The file is the same as before them."
+           if rejected else "\n\nReturn new edits for the current file in the same answer format.")
     )
 
 
-def save(code, prepared, out_dir):
-    os.makedirs(out_dir, exist_ok=True)
-    name = re.sub(r"[^A-Za-z0-9_.-]", "_", str(prepared.get("target_id") or "")).lstrip(".") or "ported"
-    path = os.path.join(out_dir, name + ".plugin")
-    if os.path.dirname(os.path.abspath(path)) != os.path.abspath(out_dir):
-        raise ValueError("invalid plugin id")
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(code)
-    return path
+# Answer
+
+def _diff(old, new):
+    import difflib
+    lines = [line for line in difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm="", n=1)
+             if not line.startswith(("---", "+++"))]
+    return "\n".join(line[:200] for line in lines[:160])
+
+
+def handle(answer, prepared, free=False):
+    parsed = extract(answer)
+    result = {"thoughts": parsed["thoughts"], "report": parsed["report"], "refuse": parsed["refuse"],
+              "errors": [], "fix": "", "nothing": False, "applied": False}
+    need = needed(answer, prepared)
+    if need:
+        return dict(result, need=need, fix=need_prompt(need))
+    if parsed["refuse"] and not parsed["edits"]:
+        return result
+    current = prepared.get("current") or {}
+    if not parsed["edits"]:
+        if parsed["nothing"]:
+            return dict(result, nothing=True)
+        errors = ["The requested sections are already given above."] if re.search(r"(?m)^\s*NEED:", str(answer)) else [
+            "The answer has no FIND and REPLACE edits. If nothing has to change, write the line NOTHING."]
+        return dict(result, errors=errors, fix=fix_prompt(errors))
+    files, errors = exd_port_edit.apply(current, parsed["edits"])
+    if errors:
+        return dict(result, errors=errors, fix=fix_prompt(errors))
+    originals, blobs = _hide(_files(prepared["original"]))
+    changed, diff = 0, []
+    for name in list(files):
+        if files[name] == current.get(name):
+            continue
+        code = exd_port_edit.complete(files[name], _client_version(), "__id__" in files[name])
+        code = autofix(code)
+        found = exd_port_edit.android_errors(originals[name], code) or (
+            [] if free else new_errors(code, originals[name], prepared))
+        if name and found:
+            found = ["%s: %s" % (name, text) for text in found]
+        errors.extend(found)
+        files[name] = code
+        diff.append(_diff(originals[name], code))
+        old = set(originals[name].splitlines())
+        changed += sum(line not in old for line in code.splitlines())
+    if errors:
+        return dict(result, errors=errors, fix=fix_prompt(errors))
+    if not free and not zipfile.is_zipfile(prepared["original"]):
+        known = set(_guard_errors(_reveal(originals[""], blobs)))
+        errors = [error for error in _guard_errors(_reveal(files[""], blobs)) if error not in known]
+        if errors:
+            return dict(result, errors=errors, fix=fix_prompt(errors))
+    return dict(result, applied=True, current=files, added=changed, diff="\n".join(diff))
+
+
+# Detailed check
+
+_STEP_NAMES = {"load": "start", "hooks": "hooks", "menu": "menu items", "settings": "settings",
+               "windows": "windows", "unload": "unload"}
+
+
+def describe_run(result, crash="", hang="", first=False):
+    if not result:
+        text = "The plugin hung and was stopped. Where it was:\n" + hang[-1200:] if hang.strip() else \
+            "The check process failed:\n" + crash[-900:]
+        return text, 1
+    lines, count = [], 0
+    for step in result.get("steps") or []:
+        errors = step.get("errors") or []
+        for error in errors:
+            count += 1
+            place = " (line %d, %s)" % (error["line"], error["function"]) if error.get("line") else ""
+            lines.append("- %s: %s%s\n%s" % (_STEP_NAMES.get(step["key"], step["key"]), error["text"], place,
+                                           error.get("trace") or ""))
+        if step["key"] == "hooks":
+            if step.get("missing"):
+                lines.append("- hooks without a desktop counterpart: %s" % ", ".join(step["missing"][:20]))
+            if step.get("silent"):
+                lines.append("- hooks that are connected but were not called by test events: %s" % (
+                    ", ".join(step["silent"][:20])))
+    if result.get("warnings"):
+        lines.append("- messages in the log: " + " | ".join(result["warnings"][:8]))
+    speed = result.get("speed") or {}
+    if speed.get("worst", 0) > 100:
+        count += 1
+        lines.append("- one call took %d ms on the main thread, move the work to run_on_queue" % speed["worst"])
+    for scene in (result.get("scenes") or [])[:6]:
+        lines.append("- window %r:\n%s" % (scene["title"], scene["outline"][:1500]))
+    head = "The plugin was started on test data without network and sending" + (
+        ", before any changes" if first else "") + ". Errors: %d." % count
+    return head + "\n" + "\n".join(lines), count
+
+
+def write(prepared, target):
+    os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    original = prepared["original"]
+    _, blobs = _hide(_files(original))
+    current = {name: _reveal(text, blobs) for name, text in (prepared.get("current") or {}).items()}
+    if not zipfile.is_zipfile(original):
+        with open(target, "w", encoding="utf-8", newline="\n") as f:
+            f.write(current[""])
+        return target
+    with zipfile.ZipFile(original) as source, zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as out:
+        for item in source.infolist():
+            data = current[item.filename].encode("utf-8") if item.filename in current else source.read(item.filename)
+            out.writestr(item, data)
+    return target
+
+
+def save(prepared, out_dir):
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", str(prepared.get("id") or "")).lstrip(".") or "plugin"
+    return write(prepared, os.path.join(out_dir, name + os.path.splitext(prepared["original"])[1]))
+
+
+# Check folder
+
+def stage(prepared, out_dir, extra):
+    import json
+    import shutil
+    folder = os.path.join(out_dir, "check")
+    shutil.rmtree(folder, ignore_errors=True)
+    os.makedirs(os.path.join(folder, "settings"))
+    write(prepared, os.path.join(folder, "plugins", os.path.basename(prepared["original"])))
+    with open(os.path.join(folder, "job.json"), "w", encoding="utf-8") as f:
+        json.dump(extra, f)
+    return folder
+
+
+def collect(folder, first):
+    import json
+    import shutil
+
+    def text(name):
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as f:
+                return f.read()
+        except OSError:
+            return ""
+    try:
+        result = json.loads(text("result.json") or "null")
+    except ValueError:
+        result = None
+    import exd_port_run
+    message, errors = describe_run(result, exd_port_run.private(text("crash.txt")),
+                                   exd_port_run.private(text("hang.txt")), first)
+    shutil.rmtree(folder, ignore_errors=True)
+    return {"result": result, "message": message, "errors": errors}
+
+
+def next_prompt(message, errors, first=False):
+    if first:
+        return "\n\nResult of the detailed check:\n" + message
+    return ("Result of the detailed check:\n" + message + (
+        "\n\nFix the problems with new edits for the current file in the same answer format. If a problem cannot be "
+        "fixed on desktop, write NOTHING and explain it in REPORT." if errors else ""))

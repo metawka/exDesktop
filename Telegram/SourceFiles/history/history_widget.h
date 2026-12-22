@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "ui/controls/send_button.h"
 #include "chat_helpers/field_characters_count_manager.h"
 #include "chat_helpers/rich_paste_toast.h"
 #include "data/data_report.h"
@@ -34,6 +35,7 @@ class SendFilesBox;
 
 namespace Exd {
 class Glass;
+class CharsCounter;
 class HomeScreen;
 struct GlassLayout;
 } // namespace Exd
@@ -531,7 +533,7 @@ private:
 	void supportInsertText(const QString &text);
 	void supportShareContact(Support::Contact contact);
 
-	[[nodiscard]] auto computeSendButtonType() const;
+	[[nodiscard]] Ui::SendButton::Type computeSendButtonType() const;
 
 	void showFinished();
 	void updateOverStates(QPoint pos);
@@ -759,6 +761,8 @@ private:
 	[[nodiscard]] int exdTopSkip() const;
 	[[nodiscard]] int exdBottomSkip() const;
 	void exdUpdateHome();
+	[[nodiscard]] bool exdTopOverlaySupported() const override;
+	[[nodiscard]] bool exdTopOverlayGlass() const override;
 	[[nodiscard]] bool exdFieldBackShown() const;
 	[[nodiscard]] QRect exdFieldPill() const;
 	[[nodiscard]] Exd::GlassLayout exdGlassLayout() const;
@@ -1028,8 +1032,7 @@ private:
 	std::unique_ptr<Ui::RpWidget> _sendRestriction;
 	using CharactersLimitLabel = HistoryView::Controls::CharactersLimitLabel;
 	base::unique_qptr<CharactersLimitLabel> _charsLimitation;
-	base::unique_qptr<Ui::FlatLabel> _exdCharsCounter;
-	int _exdCharsCountShown = -1;
+	base::unique_qptr<Exd::CharsCounter> _exdCharsCounter;
 	QString _sendRestrictionKey;
 	Ui::Animations::Simple _inMediaEditOver;
 	bool _inDetails = false;

@@ -61,6 +61,12 @@ public:
 	void updateDropdownsGeometry();
 	void raiseDropdowns();
 
+	[[nodiscard]] std::vector<QRect> exdBubbles() const;
+	[[nodiscard]] rpl::producer<> exdBubblesChanged() const {
+		return _exdBubblesChanged.events();
+	}
+	void exdSetOverlay(bool overlay, bool plain, Fn<bool()> glass);
+
 	[[nodiscard]] rpl::producer<bool> togglePlaylistRequests() const {
 		return _togglePlaylistRequests.events();
 	}
@@ -161,6 +167,11 @@ private:
 	std::unique_ptr<View::PlaybackProgress> _playbackProgress;
 	std::unique_ptr<OrderController> _orderController;
 	std::unique_ptr<SpeedController> _speedController;
+
+	rpl::event_stream<> _exdBubblesChanged;
+	Fn<bool()> _exdGlass;
+	bool _exdOverlay = false;
+	bool _exdPlain = false;
 
 	rpl::lifetime _playlistChangesLifetime;
 

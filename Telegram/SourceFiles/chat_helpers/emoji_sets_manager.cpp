@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/emoji_sets_manager.h"
+#include "exd/exd_grouped_row.h"
 
 #include "core/application.h"
 #include "lang/lang_keys.h"
@@ -237,9 +238,10 @@ void Row::paintEvent(QPaintEvent *e) {
 
 	const auto over = showOver();
 	const auto bg = over ? st::windowBgOver : st::windowBg;
-	p.fillRect(rect(), bg);
-
-	paintRipple(p, 0, 0);
+	if (!Exd::Md3::PaintRow(p, this, over, [&] { paintRipple(p, 0, 0); })) {
+		p.fillRect(rect(), bg);
+		paintRipple(p, 0, 0);
+	}
 	paintPreview(p);
 	paintRadio(p);
 }

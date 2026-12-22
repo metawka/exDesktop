@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_gif.h"
+#include "exd/exd_loading_glare.h"
 
 #include "exd/exd_config.h"
 #include "data/data_peer.h"
@@ -796,6 +797,14 @@ void Gif::draw(QPainter &p, const PaintContext &context) const {
 		ensureDataMediaCreated();
 		validateThumbCache({ usew, painth }, isRound, rounding);
 		p.drawImage(rthumb, _thumbCache);
+		if (!mediaEditor && !loaded && !_spoiler
+				&& (_data->thumbnailLoading() || _data->loading())) {
+			if (isRound) {
+				Exd::PaintLoading(p, rthumb, rthumb.width() / 2, context.paused);
+			} else {
+				Exd::PaintLoadingMedia(p, rthumb, rounding, context.paused);
+			}
+		}
 	}
 	if (isRound && !mediaEditor) {
 		paintRoundPlaybackProgress(p, context, rthumb, inTTLViewer);
@@ -1910,6 +1919,10 @@ void Gif::drawGrouped(
 	} else if (!fullHiddenBySpoiler) {
 		validateGroupedCache(geometry, rounding, cacheKey, cache);
 		p.drawPixmap(geometry, *cache);
+		if (!loaded && !_spoiler
+				&& (_data->thumbnailLoading() || _data->loading())) {
+			Exd::PaintLoadingMedia(p, geometry, rounding, context.paused);
+		}
 	}
 
 	if (revealed < 1.) {

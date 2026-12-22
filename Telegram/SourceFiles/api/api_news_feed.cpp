@@ -15,6 +15,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_histories.h"
 #include "data/data_peer_values.h"
 #include "data/data_session.h"
+#include "data/data_user.h"
 #include "dialogs/dialogs_news_section.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -240,6 +241,15 @@ bool NewsAvailable(not_null<Main::Session*> session) {
 		u"enabled"_q);
 	return (value == u"premium"_q)
 		? session->premium()
+		: (value != u"disabled"_q);
+}
+
+bool ExdNewsAccess(not_null<Main::Session*> session) {
+	const auto value = session->appConfig().get<QString>(
+		u"news_feed"_q,
+		u"enabled"_q);
+	return (value == u"premium"_q)
+		? session->user()->isPremiumReal()
 		: (value != u"disabled"_q);
 }
 

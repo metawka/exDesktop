@@ -1,4 +1,5 @@
 #include "exd/exd_full_player.h"
+#include "exd/exd_loading_skeleton.h"
 
 #include "data/data_document.h"
 #include "data/data_document_media.h"
@@ -174,11 +175,17 @@ struct ExdColors {
 		int(color.blue() * amount));
 }
 
+[[nodiscard]] QNetworkAccessManager *SharedNetwork() {
+	static const auto result = new QNetworkAccessManager(qApp);
+	return result;
+}
+
 class View final : public Ui::RpWidget {
 public:
 	View(
 		QWidget *parent,
 		not_null<Window::SessionController*> controller);
+	~View();
 
 protected:
 	int resizeGetHeight(int newWidth) override;
@@ -261,8 +268,10 @@ private:
 	Button _over = Button::None;
 
 	QNetworkAccessManager *_network = nullptr;
+	std::vector<QPointer<QNetworkReply>> _replies;
 	int _requestId = 0;
-	Lyrics _lyrics = Lyrics::Loading;
+	Lyrics _lyrics = Lyrics::None;
+	LoadingSkeleton *_pendingLyrics = nullptr;
 	std::vector<Line> _lines;
 	int _linesWidth = 0;
 	int _linesHeight = 0;
@@ -294,8 +303,13 @@ View::View(
 , _bottom(QColor(18, 18, 22))
 , _wasTop(_top)
 , _wasBottom(_bottom)
-, _network(new QNetworkAccessManager(this)) {
+, _network(SharedNetwork()) {
 	setMouseTracking(true);
+	_pendingLyrics = new LoadingSkeleton(this, LoadingSkeleton::Shape::Lyrics);
+	_pendingLyrics->hide();
+	sizeValue() | rpl::on_next([=] {
+		_pendingLyrics->setGeometry(lyricsRect());
+	}, lifetime());
 
 	const auto instance = Media::Player::instance();
 	instance->updatedNotifier(
@@ -330,6 +344,16 @@ View::View(
 
 	_state = instance->getState(Type::Song);
 	loadTrack();
+}
+
+View::~View() {
+	for (const auto &reply : _replies) {
+		if (reply) {
+			QObject::disconnect(reply, nullptr, this, nullptr);
+			reply->abort();
+			reply->deleteLater();
+		}
+	}
 }
 
 int View::resizeGetHeight(int newWidth) {
@@ -530,15 +554,23 @@ void View::applyCover(QImage image) {
 
 void View::requestLyrics() {
 	const auto requestId = ++_requestId;
-	_lyrics = Lyrics::Loading;
+	_pendingLyrics->hide();
 	_lines.clear();
 	_linesWidth = 0;
 	_current = -1;
 	_scroll = _scrollFrom = _scrollTo = 0.;
-	if (_title.isEmpty() || !Exd::Bool(u"player_lyrics"_q)) {
+	if (_title.isEmpty()
+		|| !Exd::Bool(u"player_lyrics"_q)
+		|| Exd::Plugins::SiteCancelled(u"player_lyrics"_q, {
+			{ u"title"_q, _title },
+			{ u"artist"_q, _performer },
+		})) {
 		_lyrics = Lyrics::None;
 		return;
 	}
+	_lyrics = Lyrics::Loading;
+	_pendingLyrics->setGeometry(lyricsRect());
+	_pendingLyrics->begin();
 	const auto title = CleanTitle(_title);
 	const auto artist = CleanTitle(_performer);
 	const auto firstArtist = FirstArtist(artist);
@@ -588,6 +620,7 @@ void View::tryLyrics(
 	request.setHeader(QNetworkRequest::UserAgentHeader, u"exDesktop"_q);
 	const auto single = urls[index].second;
 	const auto reply = _network->get(request);
+	_replies.push_back(reply);
 	connect(reply, &QNetworkReply::finished, this, [=] {
 		reply->deleteLater();
 		if (requestId != _requestId) {
@@ -657,6 +690,7 @@ void View::tryNetEase(int requestId) {
 	auto request = QNetworkRequest(url);
 	request.setHeader(QNetworkRequest::UserAgentHeader, u"Mozilla/5.0"_q);
 	const auto reply = _network->get(request);
+	_replies.push_back(reply);
 	connect(reply, &QNetworkReply::finished, this, [=] {
 		reply->deleteLater();
 		if (requestId != _requestId) {
@@ -685,6 +719,7 @@ void View::tryNetEase(int requestId) {
 			loadNetEaseLyric(requestId, best);
 		} else {
 			_lyrics = Lyrics::None;
+			_pendingLyrics->hide();
 			update();
 		}
 	});
@@ -699,6 +734,7 @@ void View::loadNetEaseLyric(int requestId, qint64 id) {
 	auto request = QNetworkRequest(url);
 	request.setHeader(QNetworkRequest::UserAgentHeader, u"Mozilla/5.0"_q);
 	const auto reply = _network->get(request);
+	_replies.push_back(reply);
 	connect(reply, &QNetworkReply::finished, this, [=] {
 		reply->deleteLater();
 		if (requestId != _requestId) {
@@ -710,6 +746,7 @@ void View::loadNetEaseLyric(int requestId, qint64 id) {
 		object.insert(u"syncedLyrics"_q, lyric);
 		if (lyric.isEmpty() || !applyLyrics(object)) {
 			_lyrics = Lyrics::None;
+			_pendingLyrics->hide();
 			update();
 		}
 	});
@@ -735,6 +772,7 @@ bool View::applyLyrics(const QJsonObject &object) {
 	}
 	_linesWidth = 0;
 	_current = -1;
+	_pendingLyrics->finish();
 	updateCurrentLine();
 	update();
 	return true;
@@ -952,6 +990,7 @@ void View::mouseReleaseEvent(QMouseEvent *e) {
 			(settings.playerOrderMode() == Media::OrderMode::Shuffle)
 				? Media::OrderMode::Default
 				: Media::OrderMode::Shuffle);
+		Exd::Plugins::NotifySite(u"player_modes"_q);
 		Core::App().saveSettingsDelayed();
 		update();
 	} break;
@@ -963,6 +1002,7 @@ void View::mouseReleaseEvent(QMouseEvent *e) {
 			: (mode == Media::RepeatMode::All)
 			? Media::RepeatMode::One
 			: Media::RepeatMode::None);
+		Exd::Plugins::NotifySite(u"player_modes"_q);
 		Core::App().saveSettingsDelayed();
 		update();
 	} break;
@@ -1077,6 +1117,8 @@ void View::paintEvent(QPaintEvent *e) {
 				scaled.height()),
 			_cover);
 		p.restore();
+	} else if (_pluginCoverVisible && _document && _document->thumbnailLoading()) {
+		Exd::PaintLoading(p, cover, coverRadius);
 	} else {
 		p.fillPath(path, colors.md3 ? colors.raised : QColor(255, 255, 255, 28));
 		p.setPen(colors.md3 ? colors.sub : QColor(255, 255, 255, 150));
@@ -1410,15 +1452,16 @@ void View::paintControls(QPainter &p) {
 void View::paintLyrics(QPainter &p) {
 	const auto rect = lyricsRect();
 	const auto colors = ExdPalette();
-	if (_lyrics == Lyrics::Loading || _lyrics == Lyrics::None) {
+	if (_lyrics == Lyrics::Loading) {
+		return;
+	}
+	if (_lyrics == Lyrics::None) {
 		p.setPen(colors.md3 ? colors.sub : QColor(255, 255, 255, 140));
 		p.setFont(_subtitleFont->f);
 		p.drawText(
 			rect,
 			Qt::AlignCenter | Qt::TextWordWrap,
-			(_lyrics == Lyrics::Loading)
-				? tr::lng_exd_player_lyrics_loading(tr::now)
-				: tr::lng_exd_player_lyrics_none(tr::now));
+			tr::lng_exd_player_lyrics_none(tr::now));
 		return;
 	}
 	layoutLines();

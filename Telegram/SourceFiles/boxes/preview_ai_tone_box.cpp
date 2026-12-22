@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/preview_ai_tone_box.h"
+#include "exd/exd_grouped_row.h"
 
 #include "api/api_compose_with_ai.h"
 #include "boxes/create_ai_tone_box.h"
@@ -243,6 +244,9 @@ PreviewAiToneExampleCard::PreviewAiToneExampleCard(
 		st::aiTonePreviewExampleCardPadding.right(),
 		0)))
 , _shadowColor([] {
+	if (style::Md3Grouped()) {
+		return QColor(Qt::transparent);
+	}
 	auto color = st::windowSubTextFg->c;
 	color.setAlphaF(st::aiComposeShadowOpacity);
 	return color;
@@ -357,11 +361,15 @@ void PreviewAiToneExampleCard::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	p.setPen(Qt::NoPen);
-	p.setBrush(st::aiTonePreviewExampleCardBg);
-	p.drawRoundedRect(
-		rect(),
-		st::aiTonePreviewExampleCardRadius,
-		st::aiTonePreviewExampleCardRadius);
+	if (style::Md3Grouped()) {
+		Exd::Md3::PaintCard(p, rect(), _shadow->y());
+	} else {
+		p.setBrush(st::aiTonePreviewExampleCardBg);
+		p.drawRoundedRect(
+			rect(),
+			st::aiTonePreviewExampleCardRadius,
+			st::aiTonePreviewExampleCardRadius);
+	}
 }
 
 void ShowToneAddedToast(

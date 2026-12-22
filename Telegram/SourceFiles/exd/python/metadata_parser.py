@@ -26,6 +26,14 @@ KNOWN_PERMISSIONS = (
     "intents",
     "settings",
     "hooks",
+    "hooks.look",
+    "hooks.menu",
+    "hooks.read",
+    "hooks.write",
+    "hooks.profile",
+    "hooks.player",
+    "hooks.notify",
+    "hooks.system",
     "native",
 )
 

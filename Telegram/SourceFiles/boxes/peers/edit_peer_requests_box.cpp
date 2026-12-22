@@ -351,7 +351,7 @@ void RequestsBoxController::prepare() {
 	delegate()->peerListSetTitle(_peer->isBroadcast()
 		? tr::lng_manage_peer_requests_channel()
 		: tr::lng_manage_peer_requests());
-	setDescriptionText(tr::lng_contacts_loading(tr::now));
+	setLoadingDescription();
 	setSearchNoResultsText(tr::lng_blocked_list_not_found(tr::now));
 	loadMoreRows();
 }

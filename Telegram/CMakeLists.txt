@@ -2252,6 +2252,10 @@ PRIVATE
     exd/exd_update_box.h
     exd/exd_changelog.cpp
     exd/exd_changelog.h
+    exd/exd_compose_timing.h
+    exd/exd_loading_glare.cpp
+    exd/exd_loading_glare.h
+    exd/exd_loading_skeleton.h
     exd/exd_cross_send.cpp
     exd/exd_cross_send.h
     exd/exd_update.h
@@ -2265,6 +2269,14 @@ PRIVATE
     exd/exd_plugins_ui.h
     exd/exd_views.cpp
     exd/exd_views.h
+    exd/exd_functions.cpp
+    exd/exd_media.cpp
+    exd/exd_media.h
+    exd/exd_functions.h
+    exd/exd_styles.cpp
+    exd/exd_styles.h
+    exd/exd_widgets.cpp
+    exd/exd_widgets.h
     exd/exd_welcome.cpp
     exd/exd_welcome.h
     settings/sections/settings_exd.cpp
@@ -3320,6 +3332,36 @@ set(entitlement_sources
 )
 target_sources(Telegram PRIVATE ${entitlement_sources})
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR}/Telegram PREFIX Resources FILES ${entitlement_sources})
+
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+if (WIN32)
+    file(GLOB exd_widgets_private ${Qt6Widgets_DIR}/../../../include/QtWidgets/6.*)
+    set_source_files_properties(${src_loc}/exd/exd_functions.cpp PROPERTIES
+        INCLUDE_DIRECTORIES "${exd_widgets_private};${exd_widgets_private}/QtWidgets"
+    )
+endif()
+
+set(exd_styles_script ${CMAKE_CURRENT_SOURCE_DIR}/build/exd_styles.py)
+set(exd_styles_output ${CMAKE_CURRENT_BINARY_DIR}/gen/exd_style_registry.cpp)
+file(GLOB exd_styles_sources CONFIGURE_DEPENDS
+    ${src_loc}/*/*.style
+    ${src_loc}/*/*/*.style
+    ${src_loc}/*/*/*/*.style
+    ${submodules_loc}/lib_ui/ui/*.style
+    ${submodules_loc}/lib_ui/ui/*/*.style
+)
+add_custom_command(
+    OUTPUT ${exd_styles_output}
+    COMMAND ${Python3_EXECUTABLE} ${exd_styles_script}
+        ${exd_styles_output}
+        ${CMAKE_CURRENT_BINARY_DIR}/gen
+        ${CMAKE_CURRENT_BINARY_DIR}/lib_ui/gen
+    DEPENDS ${exd_styles_script} ${exd_styles_sources}
+    COMMENT "Collecting styles (Telegram)"
+    VERBATIM
+)
+set_source_files_properties(${exd_styles_output} PROPERTIES GENERATED TRUE SKIP_PRECOMPILE_HEADERS OFF)
+target_sources(Telegram PRIVATE ${exd_styles_output})
 
 target_include_directories(Telegram PRIVATE ${src_loc})
 

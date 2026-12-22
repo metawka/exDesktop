@@ -1,5 +1,6 @@
 #pragma once
 
+class QMenu;
 class PeerData;
 class HistoryItem;
 
@@ -35,6 +36,9 @@ void ShowBoxInPluginsWindow(
 void ShowUnknownSourcesWarning(
 	not_null<Window::SessionController*> controller,
 	Fn<void(bool)> done);
+void SharePluginFile(
+	not_null<Window::SessionController*> controller,
+	const QString &path);
 void ShowInstallBox(
 	not_null<Window::SessionController*> controller,
 	const QString &path,
@@ -58,6 +62,12 @@ struct PortBarState {
 };
 
 [[nodiscard]] rpl::producer<PortBarState> PortBarValue();
+void HidePortTask();
+void RunGuard(
+	not_null<Window::SessionController*> controller,
+	const QString &path,
+	const QString &id);
+void ShowPortedPlugins(not_null<Window::SessionController*> controller);
 void OpenPortTask(not_null<Window::SessionController*> controller);
 void ShowPortSetupBox(
 	not_null<Window::SessionController*> controller,
@@ -75,6 +85,13 @@ void AddProfileMenuItems(
 	const Fn<void(QString, Fn<void()>, const style::icon*)> &add,
 	not_null<PeerData*> peer);
 [[nodiscard]] const style::icon *PluginMenuIcon(const QString &name);
+void AddSettingsMenuItems(
+	const QString &type,
+	const Fn<void(QString, Fn<void()>, const style::icon*)> &add);
+void FillFieldMenu(not_null<QMenu*> menu, int64 dialogId);
+[[nodiscard]] bool SettingsRowMenuCancelled(
+	const QString &title,
+	const QString &link);
 void AddDrawerMenuItems(const Fn<void(QString, Fn<void()>, const style::icon*)> &add);
 void AddMessageMenuItems(
 	not_null<Ui::PopupMenu*> menu,

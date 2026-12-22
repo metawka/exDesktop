@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "inline_bots/inline_results_widget.h"
+#include "exd/exd_plugins.h"
 
 #include "data/data_session.h"
 #include "data/data_user.h"
@@ -463,6 +464,14 @@ void Widget::onInlineRequest() {
 		if (nextOffset.isEmpty()) {
 			return;
 		}
+	}
+	if (Exd::Plugins::SiteCancelled(u"inline_query"_q, {
+		{ u"bot_id"_q, double(peerToUser(_inlineBot->id).bare) },
+		{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_inlineQueryPeer)) },
+		{ u"query"_q, _inlineQuery },
+		{ u"offset"_q, nextOffset },
+	})) {
+		return;
 	}
 	_requesting.fire(true);
 	_inlineRequestId = _api.request(MTPmessages_GetInlineBotResults(

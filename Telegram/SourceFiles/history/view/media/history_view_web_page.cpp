@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_web_page.h"
+#include "exd/exd_loading_glare.h"
 
 #include "base/unixtime.h"
 #include "core/application.h"
@@ -1144,6 +1145,13 @@ void WebPage::draw(QPainter &p, const PaintContext &context) const {
 			tshift,
 			width(),
 			pix);
+		if (_data->photo && _data->photo->loading(PhotoSize::Thumbnail)) {
+			Exd::PaintLoading(
+				p,
+				style::rtlrect(inner.left() + paintw - pw, tshift, pw, ph, width()),
+				st::roundRadiusSmall,
+				context.paused);
+		}
 		if (context.selected()) {
 			const auto st = context.st;
 			Ui::FillRoundRect(

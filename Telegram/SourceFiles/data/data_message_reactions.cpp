@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_message_reactions.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_global_privacy.h"
 #include "apiwrap.h"
@@ -495,6 +496,15 @@ const QString &Reactions::myTagTitle(const ReactionId &id) const {
 }
 
 ReactionId Reactions::favoriteId() const {
+	if (!_favoriteId.emoji().isEmpty()
+		&& Exd::Plugins::HasUiHook(u"double_tap"_q)) {
+		const auto emoji = Exd::Plugins::SiteValue(
+			u"double_tap"_q,
+			_favoriteId.emoji()).toString();
+		if (emoji != _favoriteId.emoji()) {
+			return ReactionId{ emoji };
+		}
+	}
 	return _favoriteId;
 }
 

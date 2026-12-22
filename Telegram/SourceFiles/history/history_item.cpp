@@ -3478,9 +3478,16 @@ bool HistoryItem::allowsReschedule() const {
 }
 
 bool HistoryItem::allowsForward() const {
-	return !isService()
+	const auto result = !isService()
 		&& (isRegular() || isEphemeral())
 		&& (!_media || _media->allowsForward());
+	return result
+		&& (!Exd::Plugins::HasUiHook(u"forward_allowed"_q)
+			|| Exd::Plugins::SiteValue(
+				u"forward_allowed"_q,
+				true,
+				{},
+				const_cast<HistoryItem*>(this)).toBool(true));
 }
 
 bool HistoryItem::exdForbidsForwardRaw() const {
@@ -4285,6 +4292,12 @@ QString HistoryItem::originalPostAuthor() const {
 
 QString HistoryItem::fromRank() const {
 	if (const auto component = Get<HistoryMessageFromRank>()) {
+		if (Exd::Plugins::HasUiHook(u"admin_rank"_q)) {
+			return Exd::Plugins::SiteValue(u"admin_rank"_q, component->rank, {
+				{ u"dialog_id"_q, double(Exd::Plugins::DialogId(history()->peer)) },
+				{ u"user_id"_q, double(peerToUser(from()->id).bare) },
+			}).toString();
+		}
 		return component->rank;
 	}
 	return QString();

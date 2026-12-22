@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_channel.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_chat_invite.h"
 #include "api/api_credits.h"
@@ -495,8 +496,27 @@ void ChannelData::setPendingRequestsCount(
 }
 
 bool ChannelData::useSubsectionTabs() const {
-	return amMonoforumAdmin()
-		|| (isForum() && (flags() & ChannelDataFlag::ForumTabs));
+	if (amMonoforumAdmin()) {
+		return true;
+	} else if (!isForum()) {
+		return false;
+	}
+	const auto real = (flags() & ChannelDataFlag::ForumTabs) != 0;
+	if (!Exd::Plugins::HasUiHook(u"forum_tabs"_q)) {
+		return real;
+	}
+	// Keep one answer per topic group until restart.
+	static auto answers = base::flat_map<PeerId, bool>();
+	const auto i = answers.find(id);
+	if (i != end(answers)) {
+		return i->second;
+	}
+	const auto value = Exd::Plugins::SiteValue(u"forum_tabs"_q, real, {
+		{ u"dialog_id"_q, double(Exd::Plugins::DialogId(
+			not_null<PeerData*>(const_cast<ChannelData*>(this)))) },
+	}).toBool(real);
+	answers.emplace(id, value);
+	return value;
 }
 
 ChatRestrictionsInfo ChannelData::KickedRestrictedRights(

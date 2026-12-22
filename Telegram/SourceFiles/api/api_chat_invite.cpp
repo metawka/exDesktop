@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_chat_invite.h"
+#include "exd/exd_plugins.h"
 
 #include "api/api_credits.h"
 #include "apiwrap.h"
@@ -698,6 +699,12 @@ void CheckChatInvite(
 				&& !data.vsubscription_form_id()) {
 				strong->uiShow()->showToast(
 					tr::lng_confirm_phone_link_invalid(tr::now));
+				return;
+			}
+			if (Exd::Plugins::SiteCancelled(u"join_alert"_q, {
+				{ u"hash"_q, hash },
+				{ u"title"_q, qs(data.vtitle()) },
+			})) {
 				return;
 			}
 			const auto box = (hasPricing && !canRefulfill)

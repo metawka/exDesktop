@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/style/style_core.h"
+
+#include "exd/exd_plugins.h"
+#include "exd/exd_widgets.h"
 #include "dialogs/dialogs_inner_widget.h"
 
 #include "exd/exd_streamer.h"
@@ -1445,7 +1448,17 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 		context.topicJumpSelected = selected
 			&& _selectedTopicJump
 			&& (!_pressed || _pressedTopicJump);
-		if (cacheAllowed) {
+		const auto exdPeer = row->history()
+			? row->history()->peer.get()
+			: nullptr;
+		if (exdPeer && Exd::Widgets::RowsActive("dialog")) {
+			Exd::Widgets::PaintPeerRow(
+				"dialog",
+				Exd::Plugins::DialogId(exdPeer),
+				p,
+				QRect(0, 0, fullWidth, row->height()),
+				[&] { Ui::RowPainter::Paint(p, row, videoUserpic, context); });
+		} else if (cacheAllowed) {
 			const auto thread = row->thread();
 			const auto view = thread
 				? &thread->lastItemDialogsView()
@@ -1465,6 +1478,7 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					auto cached = CachedRow();
 					cached.badge = badge.emojiStatusRect();
 					cached.exd = badge.exdStatusRect();
+					cached.exd2 = badge.exdStatusRect(true);
 					cached.preview = (view && view->hasAnimatedContent())
 						? view->lastPaintGeometry()
 						: QRect();
@@ -1481,6 +1495,9 @@ void InnerWidget::paintEvent(QPaintEvent *e) {
 					}
 					if (!cached.exd.isEmpty()) {
 						q.fillRect(cached.exd, cachedBg);
+					}
+					if (!cached.exd2.isEmpty()) {
+						q.fillRect(cached.exd2, cachedBg);
 					}
 					_cachedRows[cacheKey] = std::move(cached);
 				});
@@ -4144,6 +4161,14 @@ void InnerWidget::paintCachedRowOverlays(
 			context.now,
 			context.paused,
 			i->second.exd.topLeft());
+	}
+	if (!i->second.exd2.isEmpty() && !streamerHidden) {
+		row->entry()->chatListPeerBadge().paintExdStatusFrame(
+			p,
+			context.now,
+			context.paused,
+			i->second.exd2.topLeft(),
+			true);
 	}
 	if (!i->second.badge.isEmpty() && !streamerHidden) {
 		row->entry()->chatListPeerBadge().paintEmojiStatusFrame(

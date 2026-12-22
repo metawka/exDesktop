@@ -344,7 +344,7 @@ Main::Session &BlockedBoxController::session() const {
 
 void BlockedBoxController::prepare() {
 	delegate()->peerListSetTitle(tr::lng_blocked_list_title());
-	setDescriptionText(tr::lng_contacts_loading(tr::now));
+	setLoadingDescription();
 	delegate()->peerListRefreshRows();
 
 	session().changes().peerUpdates(

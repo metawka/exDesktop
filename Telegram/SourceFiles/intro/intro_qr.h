@@ -13,6 +13,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/countryinput.h"
 
 namespace Ui {
+class RoundButton;
+class FlatLabel;
+class VerticalLayout;
 class LinkButton;
 } // namespace Ui
 
@@ -38,6 +41,10 @@ public:
 	bool hasBack() const override {
 		return true;
 	}
+	int exdContentHeight() const override;
+	int exdShape() const override {
+		return 4;
+	}
 
 private:
 	int errorTop() const override;
@@ -56,8 +63,12 @@ private:
 
 	rpl::event_stream<QByteArray> _qrCodes;
 	rpl::event_stream<bool> _qrActive;
-	Ui::LinkButton *_skip = nullptr;
-	Ui::LinkButton *_passkey = nullptr;
+	Ui::RoundButton *_skip = nullptr;
+	Ui::RoundButton *_passkey = nullptr;
+	Ui::FlatLabel *_exdTitle = nullptr;
+	Ui::VerticalLayout *_exdSteps = nullptr;
+	Ui::RpWidget *_exdCode = nullptr;
+	void exdLayout();
 	base::Timer _refreshTimer;
 	mtpRequestId _requestId = 0;
 	bool _forceRefresh = false;

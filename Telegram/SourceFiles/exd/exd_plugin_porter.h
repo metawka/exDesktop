@@ -2,6 +2,7 @@
 
 #include <QtCore/QJsonObject>
 #include <QtCore/QJsonArray>
+#include <QtGui/QImage>
 
 namespace Window {
 class SessionController;
@@ -9,30 +10,50 @@ class SessionController;
 
 namespace Exd::PluginPorter {
 
-struct Progress {
-	enum class Stage {
-		Requesting,
-		Checking,
-		Fixing,
-		Done,
-		Nothing,
-		Failed,
+enum class Mode {
+	Deep,
+	Code,
+	None,
+};
+
+struct Event {
+	enum class Type {
+		User,
+		Say,
+		Thoughts,
+		Row,
+		Check,
+		Report,
+		Actions,
+		Note,
 	};
-	Stage stage = Stage::Requesting;
+	enum class State {
+		Run,
+		Good,
+		Warning,
+		Bad,
+		Plain,
+	};
+	Type type = Type::Row;
+	State state = State::Plain;
+	QString title;
+	QString about;
+	QString value;
+	QString body;
+	QJsonArray rows;
+	std::vector<std::pair<QString, QImage>> shots;
+	crl::time started = 0;
+	int revision = 0;
+};
+
+struct Progress {
+	bool running = false;
+	bool failed = false;
+	bool settings = false;
 	int attempt = 0;
 	int attempts = 1;
-	int elapsed = 0;
-	int total = 0;
-	int fixed = 0;
-	bool limit = false;
-	bool library = false;
-	QStringList errors;
-	QStringList sections;
-	QStringList requested;
-	QStringList hints;
-	QString error;
+	QString status;
 	QString path;
-	QJsonObject report;
 };
 
 struct Info {
@@ -40,7 +61,6 @@ struct Info {
 	QString model;
 	QString endpoint;
 	bool local = false;
-	bool agent = true;
 };
 
 struct Job;
@@ -56,11 +76,22 @@ void Complete(
 [[nodiscard]] bool Suggested(const QJsonObject &info);
 [[nodiscard]] Info CurrentInfo();
 
-[[nodiscard]] std::shared_ptr<Job> Run(
+[[nodiscard]] Mode CurrentMode();
+void SetMode(Mode mode);
+
+[[nodiscard]] std::shared_ptr<Job> Create(
 	const QString &path,
-	Fn<void(const Progress&)> update,
-	QString *error);
-void Cancel(const std::shared_ptr<Job> &job);
+	const QJsonObject &prepared);
+void Send(const std::shared_ptr<Job> &job, const QString &text);
+void Stop(const std::shared_ptr<Job> &job);
+[[nodiscard]] const std::vector<Event> &Feed(
+	const std::shared_ptr<Job> &job);
+[[nodiscard]] const Progress &State(const std::shared_ptr<Job> &job);
+[[nodiscard]] const QJsonObject &Prepared(const std::shared_ptr<Job> &job);
+[[nodiscard]] rpl::producer<> Updates(const std::shared_ptr<Job> &job);
+
+[[nodiscard]] bool CheckRequested(int argc, char *argv[]);
+[[nodiscard]] int RunCheckProcess(int argc, char *argv[]);
 
 [[nodiscard]] int ProvidersCount();
 [[nodiscard]] QString DefaultModel(int provider);

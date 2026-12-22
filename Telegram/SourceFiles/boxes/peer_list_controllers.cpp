@@ -545,7 +545,11 @@ void ChatsListBoxController::checkForEmptyRows() {
 	} else {
 		const auto loaded = session().data().contactsLoaded().current()
 			&& session().data().chatsListLoaded();
-		setDescriptionText(loaded ? emptyBoxText() : tr::lng_contacts_loading(tr::now));
+		if (loaded) {
+			setDescriptionText(emptyBoxText());
+		} else {
+			setLoadingDescription();
+		}
 	}
 }
 
@@ -739,11 +743,13 @@ void ContactsBoxController::rebuildRows() {
 }
 
 void ContactsBoxController::checkForEmptyRows() {
-	setDescriptionText(delegate()->peerListFullRowsCount()
-		? QString()
-		: session().data().contactsLoaded().current()
-		? tr::lng_contacts_not_found(tr::now)
-		: tr::lng_contacts_loading(tr::now));
+	if (delegate()->peerListFullRowsCount()) {
+		setDescription(nullptr);
+	} else if (session().data().contactsLoaded().current()) {
+		setDescriptionText(tr::lng_contacts_not_found(tr::now));
+	} else {
+		setLoadingDescription();
+	}
 }
 
 std::unique_ptr<PeerListRow> ContactsBoxController::createSearchRow(

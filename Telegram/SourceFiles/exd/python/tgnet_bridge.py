@@ -1,4 +1,5 @@
 import json
+import threading
 import time
 
 import _compat
@@ -220,18 +221,24 @@ def current_topic():
         return 0
 
 
-class _Instance(metaclass=_compat.LenientMeta):
+class _Instance(metaclass=_compat.ClassMeta):
     def __init__(self, account=0):
         self.currentAccount = account
 
     def __getattr__(self, item):
         if item.startswith("__"):
             raise AttributeError(item)
-        return _compat.Stub(type(self).__name__ + "." + item)
+        import exd_java
+        raise _compat.absent(exd_java._java_name_of(self), item)
 
 
 class ConnectionsManager(_Instance):
     _java_name = "org.telegram.tgnet.ConnectionsManager"
+    ConnectionStateConnecting = 1
+    ConnectionStateWaitingForNetwork = 2
+    ConnectionStateConnected = 3
+    ConnectionStateConnectingToProxy = 4
+    ConnectionStateUpdating = 5
     RequestFlagFailOnServerErrors = 2
     RequestFlagCanCompress = 4
     RequestFlagWithoutLogin = 8
@@ -267,13 +274,16 @@ class ConnectionsManager(_Instance):
         return None
 
     def getCurrentTime(self):
-        return int(time.time())
+        return self.getCurrentTimeMillis() // 1000
 
     def getCurrentTimeMillis(self):
-        return int(time.time() * 1000)
+        return int(_extera.server_time_ms())
+
+    def getTimeDifference(self):
+        return round((self.getCurrentTimeMillis() - time.time_ns() // 1_000_000) / 1000)
 
     def getConnectionState(self):
-        return 3
+        return int(_extera.connection_state())
 
 
 class MessagesController(_Instance):
@@ -556,9 +566,16 @@ def dialog_scope(controller):
         _dialog_scope.reset(token)
 
 
+_dialogs_seen = {}
+
+
 def _dialogs():
     try:
-        data = json.loads(_extera.dialogs_list() or "[]")
+        raw = _extera.dialogs_list() or "[]"
+        seen = _dialogs_seen.get(current_account())
+        if seen is not None and seen[0] == raw and time.monotonic() - seen[1] < 1.0:
+            return list(seen[2])
+        data = json.loads(raw)
     except Exception:
         return []
     result = []
@@ -576,6 +593,7 @@ def _dialogs():
         dialog.notify_settings = TLRPC.TL_peerNotifySettings(mute_until=2147483647 if dialog.muted else 0)
         dialog.unread_mentions_count = int(entry.get("mentions") or 0)
         result.append(dialog)
+    _dialogs_seen[current_account()] = (raw, time.monotonic(), tuple(result))
     return result
 
 
@@ -661,13 +679,19 @@ class UserConfig(_Instance):
     _java_name = "org.telegram.messenger.UserConfig"
     selectedAccount = 0
     _instances = {}
+    _id_lock = threading.Lock()
+
+    def __init__(self, account=0):
+        super().__init__(account)
+        self.lastSendMessageId = -210000
 
     @classmethod
     def getInstance(cls, account=0):
         account = int(account or 0)
-        if account not in cls._instances:
-            cls._instances[account] = cls(account)
-        return cls._instances[account]
+        with cls._id_lock:
+            if account not in cls._instances:
+                cls._instances[account] = cls(account)
+            return cls._instances[account]
 
     @property
     def clientUserId(self):
@@ -692,7 +716,10 @@ class UserConfig(_Instance):
         return self.isPremium()
 
     def getNewMessageId(self):
-        return 0
+        with self._id_lock:
+            value = self.lastSendMessageId
+            self.lastSendMessageId -= 1
+            return value
 
 
 class _ClassGetter:
@@ -700,7 +727,7 @@ class _ClassGetter:
         self.name = name
 
     def __get__(self, obj, owner):
-        name = self.name
+        name = owner.__dict__.get("_java_name") or self.name
 
         def getter(*args):
             import exd_java
@@ -737,6 +764,8 @@ class ChatActivity(_Instance):
         self._arguments = None
         self._paused = True
         self._destroyed = False
+        self.fullyVisible = False
+        self.transitionFinished = False
 
     @property
     def avatarContainer(self):
@@ -777,8 +806,20 @@ class ChatActivity(_Instance):
     def onResume(self):
         self._paused = False
 
+    def onTransitionAnimationEnd(self, isOpen, backward):
+        self.transitionFinished = True
+        self.fullyVisible = bool(isOpen)
+
+    def onBecomeFullyVisible(self):
+        self.fullyVisible = True
+
+    def onBecomeFullyHidden(self):
+        self.fullyVisible = False
+
     def onPause(self):
         self._paused = True
+        self.transitionFinished = False
+        self.fullyVisible = False
 
     def isPaused(self):
         return self._paused
@@ -907,13 +948,6 @@ class DialogsActivity(ChatActivity):
 
     def updateDialogsHint(self):
         self.dialogsEmpty = not self.__dict__.get("dialogs")
-
-    def onTransitionAnimationEnd(self, isOpen, backward):
-        self.transitionFinished = True
-        self.fullyVisible = bool(isOpen)
-
-    def onBecomeFullyVisible(self):
-        self.fullyVisible = True
 
     def getSearchAdapter(self):
         adapter = self.__dict__.get("dialogsSearchAdapter")

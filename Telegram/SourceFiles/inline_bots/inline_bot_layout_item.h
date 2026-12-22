@@ -127,6 +127,7 @@ protected:
 	DocumentData *getResultDocument() const;
 	PhotoData *getResultPhoto() const;
 	bool hasResultThumb() const;
+	[[nodiscard]] bool thumbnailLoading() const;
 	QImage *getResultThumb(Data::FileOrigin origin) const;
 	QPixmap getResultContactAvatar(int width, int height) const;
 	int getResultDuration() const;

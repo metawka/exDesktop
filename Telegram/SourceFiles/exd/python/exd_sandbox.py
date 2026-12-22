@@ -81,6 +81,7 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
     _bjoin = bytes.join
     _dget = dict.get
     _dpop = dict.pop
+    _loads, _dumps = json.loads, json.dumps
     _dset = dict.__setitem__
     _ditems = dict.items
     _sadd = set.add
@@ -396,7 +397,11 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
     for key, rules in (stored.get("net") or {}).items():
         if _type(key) is _str and _type(rules) is _dict:
             net_rules[key] = {d: r for d, r in rules.items() if _type(d) is _str and r in ("allow", "deny")}
-    perm_keys = ("messages.read", "messages.send", "network", "files", "intents", "settings", "hooks", "native")
+    hook_keys = ("hooks.look", "hooks.menu", "hooks.read", "hooks.write", "hooks.profile", "hooks.player", "hooks.notify",
+                 "hooks.system")
+    hook_linked = {"hooks.read": "messages.read", "hooks.write": "messages.send"}
+    hook_needed = {}
+    perm_keys = ("messages.read", "messages.send", "network", "files", "intents", "settings", "hooks", "native") + hook_keys
     extra_keys = ("clipboard", "links", "notify", "files_read", "files_write", "msg_send", "msg_edit",
                   "msg_delete", "process", "native", "declared") + _tuple("p:" + k for k in perm_keys)
     try:
@@ -422,6 +427,7 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
     reg_handles = set()
     reg_pending = {}
     disable_queue = []
+    grant_queue = []
     journal = {}
     pending = {}
     pending_keys = {}
@@ -500,6 +506,8 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
                           "Plugin \"{name}\" requests to change account and app settings."),
         "perm_hooks": ("Плагин «{name}» запрашивает перехват функций клиента.",
                        "Plugin \"{name}\" requests to intercept client functions."),
+        "perm_hooks_to": ("Плагин «{name}» запрашивает перехват функций клиента: {target}.",
+                          "Plugin \"{name}\" requests to intercept client functions: {target}."),
         "perm_native": ("Плагин «{name}» запрашивает загрузку нативных библиотек.",
                         "Plugin \"{name}\" requests to load native libraries."),
         "perm_name_messages_read": ("чтение сообщений", "read messages"),
@@ -509,6 +517,14 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
         "perm_name_intents": ("ссылки", "links"),
         "perm_name_settings": ("настройки", "settings"),
         "perm_name_hooks": ("перехват функций", "function hooks"),
+        "perm_name_hooks_look": ("внешний вид", "appearance"),
+        "perm_name_hooks_menu": ("меню и навигация", "menus and navigation"),
+        "perm_name_hooks_read": ("чтение сообщений", "reading messages"),
+        "perm_name_hooks_write": ("отправка и изменение сообщений", "sending and changing messages"),
+        "perm_name_hooks_profile": ("профили и контакты", "profiles and contacts"),
+        "perm_name_hooks_player": ("плеер и медиа", "player and media"),
+        "perm_name_hooks_notify": ("уведомления", "notifications"),
+        "perm_name_hooks_system": ("системные функции", "system functions"),
         "perm_name_native": ("нативные библиотеки", "native libraries"),
         "internet_off": ("Плагину «{name}» запрещён доступ в интернет.",
                          "Plugin \"{name}\" is not allowed to access the Internet."),
@@ -582,6 +598,20 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
             pass
 
     # Owner
+    file_ids = {}
+
+    def bind_owner(name, ident):
+        stem = name[:_rfind(name, ".")] if _rfind(name, ".") > 0 else name
+        if stem == ident or not ident:
+            return
+        _dset(file_ids, _lower(name), ident)
+        frame_kinds.clear()
+        if stem in host._records:
+            return
+        for table in (extra_rules, net_rules, paths_allowed, plugin_levels):
+            if stem in table and ident not in table:
+                _dset(table, ident, table[stem])
+
     def plugin_of(original, normalized):
         rest = normalized[_len(plugins_root):]
         tail = original[_len(original) - _len(rest):] if _len(original) >= _len(rest) else rest
@@ -592,8 +622,30 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
         if head in (".data", ".cache", "elyxplugins") and _len(pieces) > 1:
             return pieces[1]
         name = pieces[0]
+        bound = _dget(file_ids, _lower(name))
+        if bound is not None:
+            return bound
         cut = _rfind(name, ".")
         return name[:cut] if cut > 0 else name
+
+    frame_kinds = {}
+
+    def frame_kind(name):
+        if _sw(name, ("<frozen importlib", "<frozen zipimport")):
+            kind = (1, None, None)
+        elif _sw(name, "<"):
+            kind = (0, None, None) if _sw(name, "<frozen") else (2, None, None)
+        else:
+            path = norm(name)
+            if inside(path, plugins_root):
+                found = plugin_of(name, path)
+                kind = (3, found, norm(found))
+            else:
+                kind = (0, None, None)
+        if _len(frame_kinds) > 4096:
+            frame_kinds.clear()
+        _dset(frame_kinds, name, kind)
+        return kind
 
     def scan(frame):
         plugin = None
@@ -604,18 +656,16 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
             name = frame.f_code.co_filename
             if _type(name) is not _str:
                 anon = True
-            elif _sw(name, ("<frozen importlib", "<frozen zipimport")):
-                importing = True
-            elif _sw(name, "<"):
-                if not _sw(name, "<frozen"):
-                    anon = True
             else:
-                path = norm(name)
-                if inside(path, plugins_root):
-                    found = plugin_of(name, path)
+                kind, found, key = _dget(frame_kinds, name) or frame_kind(name)
+                if kind == 3:
                     if plugin is None:
                         plugin = found
-                    _append(chain, norm(found))
+                    _append(chain, key)
+                elif kind == 1:
+                    importing = True
+                elif kind == 2:
+                    anon = True
             frame = frame.f_back
         return plugin, anon, importing, chain
 
@@ -652,7 +702,8 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
 
     def own_source(plugin_id, path):
         key = plugins_root + sep + norm(plugin_id)
-        return path == key + ".plugin" or path == key + ".elyx" or path == key + ".eaf"
+        return (path == key + ".plugin" or path == key + ".elyx" or path == key + ".eaf"
+                or _dget(file_ids, _lower(base_name(path))) == plugin_id and path == plugins_root + sep + _lower(base_name(path)))
 
     def classify(plugin_id, path, write, importing, listing=False, chain=()):
         if plugin_id == UNKNOWN:
@@ -859,6 +910,19 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
                     changed = True
                 elif value == "disable":
                     _append(disable_queue, plugin_id)
+            elif entry["kind"] == "perm" and target == "hooks":
+                needed = _dpop(hook_needed, plugin_id, ())
+                for key in needed:
+                    if value in ("always", "deny"):
+                        _dset(extra_rules.setdefault(plugin_id, {}), "p:" + key, "allow" if value == "always" else "deny")
+                        changed = True
+                    elif value == "once":
+                        _sadd(perm_once, plugin_id + "\x00" + key)
+                if value not in ("always", "deny", "once"):
+                    _dset(hook_needed, plugin_id, _list(needed))
+                    _dset(perm_snooze, plugin_id + "\x00hooks", _monotonic())
+                elif value != "deny":
+                    _append(grant_queue, plugin_id)
             elif entry["kind"] == "perm":
                 if value == "always":
                     _dset(extra_rules.setdefault(plugin_id, {}), "p:" + target, "allow")
@@ -895,6 +959,11 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
                     pass
         while disable_queue:
             disable_plugin(_lpop(disable_queue))
+        while grant_queue:
+            try:
+                host._hooks_granted(_lpop(grant_queue))
+            except _Err:
+                pass
         return None
 
     def disable_plugin(plugin_id):
@@ -1137,16 +1206,54 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
         rule = extra_rule(owner, "p:" + key)
         if rule in ("allow", "deny"):
             return rule
+        if key in hook_keys and level != 2:
+            whole = extra_rule(owner, "p:hooks")
+            if whole == "deny":
+                return "deny"
+            linked = _dget(hook_linked, key)
+            if linked is not None:
+                found = perm_state(owner, linked)
+                if found is not None and (found == "deny" or key == "hooks.read" or whole != "allow"):
+                    return found
+            if key == "hooks.look" or whole == "allow" and key != "hooks.read":
+                return "allow"
+            if (owner + "\x00hooks") in perm_once:
+                return "allow"
+            if "hooks" in declared_perms(owner) and extra_rule(owner, "declared") == "allow":
+                return "allow"
         if level == 2 or (key in declared_perms(owner) and extra_rule(owner, "declared") == "allow"):
             return "allow"
         if (owner + "\x00" + key) in perm_once:
             return "allow"
         return None
 
+    def ask_hooks(owner, key, code):
+        with mutex:
+            needed = hook_needed.setdefault(owner, [])
+            if key not in needed:
+                _append(needed, key)
+        if _get_ident() not in getattr(host, "_loading_threads", ()):
+            flush_hooks(owner)
+            return perm_state(owner, key) == "allow"
+        return False
+
+    def flush_hooks(owner):
+        needed = [k for k in _dget(hook_needed, owner, ()) if perm_state(owner, k) is None]
+        if not needed or _monotonic() - _dget(perm_snooze, owner + "\x00hooks", -1000.0) < 300.0:
+            return
+        names = _join(", ", [text("perm_name_" + _replace(k, ".", "_")) for k in needed])
+        ask("perm", owner, "hooks", (
+            (text("net_always"), "always", -1),
+            (text("net_once"), "once", -3),
+            (text("deny"), "deny", -2),
+        ), text("perm_hooks_to", names), False, None)
+
     def perm_check(owner, key, prompt=True, wait=True, detail=None, code=None):
         state = perm_state(owner, key)
         if state == "allow":
             return True
+        if state is None and prompt and key in hook_keys:
+            return ask_hooks(owner, key, code)
         snoozed = _monotonic() - _dget(perm_snooze, owner + "\x00" + key, -1000.0) < 300.0
         if state is None and prompt and snoozed:
             return False
@@ -1581,6 +1688,15 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
                     _append(items, "{\"key\":%s,\"rule\":%s,\"state\":%s,\"declared\":%s}" % (
                         escape(key), escape(rule), escape(state), "true" if key in declared else "false"))
                 return ("{\"level\":%d,\"perms\":[" % plugin_level(first)) + _join(",", items) + "]}"
+            if method == "hook_groups":
+                used = host._hook_groups(first)
+                items = []
+                for key in hook_keys:
+                    names = [v for v in (_dget(used, key) or ()) if _type(v) is _str]
+                    if names or extra_rule(first, "p:" + key):
+                        _append(items, "{\"key\":%s,\"state\":%s,\"hooks\":[%s]}" % (
+                            escape(key), escape(perm_state(first, key) or "ask"), _join(",", [escape(v) for v in names])))
+                return "[" + _join(",", items) + "]"
             if method == "seed_declared":
                 marker = _dget(extra_rules, "", {})
                 if _dget(marker, "declared") == "allow":
@@ -2140,6 +2256,36 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
         except _Err:
             pass
 
+    def wrap_ui():
+        original = getattr(native, "ui_command", None) if native is not None else None
+        if original is None:
+            return
+        import exd_groups
+        key_of = exd_groups.command_key
+
+        def wrapper(raw):
+            owner = owner_now()
+            if owner == "":
+                return original(raw)
+            data = _loads(raw)
+            if _type(data) is not _dict or data.get("owner") != owner:
+                journal_block(owner, "hooks.look")
+                return "{\"error\":\"permission\",\"key\":\"owner\"}"
+            key = key_of(data)
+            if data.get("op") == "change" and (data.get("props") or {}).get("text") is not None:
+                known = _loads(original(_dumps({"op": "describe", "id": data.get("id"), "owner": owner})) or "{}")
+                if known.get("private"):
+                    key = "messages.send"
+            if not perm_check(owner, key, True, False, None, "exd_ui." + str(data.get("op"))):
+                return "{\"error\":\"permission\",\"key\":%s}" % escape(key)
+            data["read"] = perm_state(owner, "messages.read") == "allow"
+            return original(_dumps(data))
+
+        try:
+            native.ui_command = wrapper
+        except _Err:
+            pass
+
     def wrap_extra(name, key, perm=None):
         original = getattr(native, name, None) if native is not None else None
         if original is None:
@@ -2240,12 +2386,13 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
     for native_name, index, out in (("media_info", 0, 1), ("install_file", 0, None), ("video_frame", 0, 2),
                                     ("audio_play", 1, None)):
         wrap_native(native_name, tg_target, index, out)
-    for native_name in ("dialogs_list", "compose_get", "compose_info", "compose_cursor", "peer_info", "get_history",
+    for native_name in ("dialogs_list", "compose_get", "compose_info", "compose_cursor", "selected_messages", "peer_info", "get_history",
                         "dialog_filters", "message_info", "compose_reply", "download_document", "document_progress", "document_state", "player_playlist", "player_state"):
         wrap_extra(native_name, "messages.read", "messages.read")
-    wrap_extra("select_dialog_filter", "hooks", "hooks")
-    wrap_extra("media_view_action", "hooks", "hooks")
-    wrap_extra("mention_results", "hooks", "hooks")
+    wrap_extra("select_dialog_filter", "hooks", "hooks.menu")
+    wrap_extra("media_view_action", "hooks", "hooks.player")
+    wrap_extra("mention_results", "hooks", "hooks.read")
+    wrap_ui()
     wrap_extra("compose_set", "msg_send", "messages.send")
     wrap_extra("compose_edit", "msg_send", "messages.send")
     try:
@@ -2253,6 +2400,8 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
             plugin_id, key, prompt, False, None, code)
         host._exd_perm_state = perm_state
         host._exd_query = query
+        host._exd_flush_hooks = flush_hooks
+        host._exd_bind_owner = bind_owner
     except _Err:
         pass
 

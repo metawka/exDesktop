@@ -23,6 +23,7 @@
 #include "boxes/translate_box.h"
 #include "boxes/download_path_box.h"
 #include "exd/exd_config.h"
+#include "exd/exd_grouped_row.h"
 #include "exd/exd_plugin_trust.h"
 #include "exd/exd_badges.h"
 #include "data/data_channel.h"
@@ -571,6 +572,7 @@ void AddSlider(
 					}
 					static const auto restart = QStringList{
 						u"bubble_radius"_q,
+						u"download_boost"_q,
 					};
 					if (value != *applied
 						&& controller
@@ -1612,14 +1614,18 @@ void ShowAppIconBox(not_null<Window::SessionController*> controller) {
 
 		box->addButton(tr::lng_exd_app_icon_apply(), [=] {
 			const auto index = state->selected;
+			const auto square = state->square;
 			const auto changed = (index != current)
-				|| (state->square != currentSquare);
+				|| (square != currentSquare);
+			const auto id = (index >= 0 && index < int(variants.size()))
+				? variants[index].id
+				: QString();
 			box->closeBox();
-			if (!changed) {
+			if (!changed || id.isEmpty()) {
 				return;
 			}
-			Config().setString(u"app_icon"_q, variants[index].id);
-			Config().setBool(u"app_icon_square"_q, state->square);
+			Config().setString(u"app_icon"_q, id);
+			Config().setBool(u"app_icon_square"_q, square);
 			Exd::AppIcon::Apply();
 		});
 		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
@@ -3261,17 +3267,6 @@ void PartPluginsPort(SectionBuilder &builder) {
 				}
 			},
 		});
-		AddChoice(
-			builder,
-			u"port_llm_mode"_q,
-			tr::lng_exd_port_mode,
-			{
-				&tr::lng_exd_port_mode_agent,
-				&tr::lng_exd_port_mode_single,
-			},
-			{ u"ai"_q, u"port"_q },
-			nullptr,
-			&st::menuIconSelect);
 	});
 	AddAbout(builder, tr::lng_exd_port_about());
 }
@@ -5100,6 +5095,7 @@ void PartOtherSync(SectionBuilder &builder) {
 	if (!controller) {
 		return;
 	}
+	const auto weakController = base::make_weak(controller);
 	const auto session = &controller->session();
 	const auto local = std::make_shared<rpl::variable<QString>>(
 		ExdSyncDateText(Exd::SettingsSync::LocalDate()));
@@ -5142,7 +5138,10 @@ void PartOtherSync(SectionBuilder &builder) {
 			.icon = { &st::exdIconExport },
 			.onClick = [=] {
 				Exd::SettingsSync::Upload(session, [=](QString error) {
-					controller->showToast(error.isEmpty()
+					if (!weakController) {
+						return;
+					}
+					weakController->showToast(error.isEmpty()
 						? tr::lng_exd_sync_uploaded(tr::now)
 						: ExdSyncError(error));
 					refresh();
@@ -5161,7 +5160,10 @@ void PartOtherSync(SectionBuilder &builder) {
 						close();
 						Exd::SettingsSync::Restore(session, [=](
 								QString error) {
-							controller->showToast(error.isEmpty()
+							if (!weakController) {
+								return;
+							}
+							weakController->showToast(error.isEmpty()
 								? tr::lng_exd_sync_restored(tr::now)
 								: ExdSyncError(error));
 							refresh();
@@ -5183,7 +5185,10 @@ void PartOtherSync(SectionBuilder &builder) {
 						close();
 						Exd::SettingsSync::Clear(session, [=](
 								QString error) {
-							controller->showToast(error.isEmpty()
+							if (!weakController) {
+								return;
+							}
+							weakController->showToast(error.isEmpty()
 								? tr::lng_exd_sync_cleared(tr::now)
 								: ExdSyncError(error));
 							refresh();
@@ -5253,6 +5258,18 @@ void BuildMain(SectionBuilder &builder) {
 				.targetSection = ExdOtherId(),
 				.icon = { &st::exdIconOther },
 			});
+			if (builder.controller()) {
+				Exd::Plugins::AddSettingsMenuItems(u"prefs_main"_q, [&](
+						QString text,
+						Fn<void()> click,
+						const style::icon *icon) {
+					builder.addButton({
+						.title = rpl::single(text),
+						.icon = { icon },
+						.onClick = std::move(click),
+					});
+				});
+			}
 		});
 	});
 }
@@ -5267,6 +5284,11 @@ public:
 	[[nodiscard]] rpl::producer<QString> title() override;
 
 };
+
+template <int Index>
+void NotifyExdScreen() {
+	Exd::Plugins::NotifySite(u"screen_exd"_q, { { u"index"_q, Index } });
+}
 
 using ExdMain = ExdSection<0>;
 using ExdGeneral = ExdSection<1>;
@@ -5416,6 +5438,7 @@ ExdSection<Index>::ExdSection(
 	QWidget *parent,
 	not_null<Window::SessionController*> controller)
 : Section<ExdSection<Index>>(parent, controller) {
+	NotifyExdScreen<Index>();
 	const auto content = Ui::CreateChild<Ui::VerticalLayout>(this);
 	this->build(content, Meta(Index).build);
 	Ui::ResizeFitChild(this, content);
@@ -5735,17 +5758,24 @@ void ShowExdBadgeBox(
 				auto hq = PainterHighQualityEnabler(p);
 				const auto r = QRectF(table->rect()).marginsRemoved(
 					{ 0.5, 0.5, 0.5, 0.5 });
-				const auto radius = style::ConvertScale(14.);
-				p.setPen(st::shadowFg);
-				p.setBrush(st::windowBgOver);
-				p.drawRoundedRect(r, radius, radius);
 				const auto split = int(table->width() * 0.36);
-				p.setPen(st::shadowFg);
-				p.drawLine(QPointF(split, r.top()), QPointF(split, r.bottom()));
+				const auto grouped = style::Md3Grouped();
+				if (!grouped) {
+					const auto radius = style::ConvertScale(14.);
+					p.setPen(st::shadowFg);
+					p.setBrush(st::windowBgOver);
+					p.drawRoundedRect(r, radius, radius);
+					p.drawLine(QPointF(split, r.top()), QPointF(split, r.bottom()));
+				}
 				const auto pad = style::ConvertScale(14);
 				for (auto i = 0; i != int(rows.size()); ++i) {
 					const auto y = i * rowHeight;
-					if (i) {
+					if (grouped) {
+						const auto gap = i ? Exd::Md3::RowGap() : 0;
+						const auto area = QRect(0, y + gap, table->width(), rowHeight - gap);
+						p.fillPath(Exd::Md3::RowShape(area, i == 0, i + 1 == int(rows.size())),
+							Ui::Md3PlaqueBg(st::windowBg->c));
+					} else if (i) {
 						p.setPen(st::shadowFg);
 						p.drawLine(
 							QPointF(r.left(), y),

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_photo.h"
+#include "exd/exd_loading_glare.h"
 
 #include "exd/exd_config.h"
 
@@ -487,6 +488,12 @@ void Photo::draw(QPainter &p, const PaintContext &context) const {
 		if (revealed > 0.) {
 			validateImageCache(rthumb.size(), rounding);
 			p.drawImage(rthumb, _imageCache);
+			if (!loaded && !mediaEditor && revealed == 1.
+					&& (_data->loading()
+						|| _data->loading(Data::PhotoSize::Thumbnail)
+						|| _data->loading(Data::PhotoSize::Small))) {
+				Exd::PaintLoadingMedia(p, rthumb, rounding, context.paused);
+			}
 		}
 		if (revealed < 1.) {
 			p.setOpacity(1. - revealed);
@@ -974,6 +981,12 @@ void Photo::drawGrouped(
 	if (revealed > 0.) {
 		validateGroupedCache(geometry, rounding, cacheKey, cache);
 		p.drawPixmap(geometry, *cache);
+		if (!loaded && !mediaEditor && revealed == 1.
+				&& (_data->loading()
+					|| _data->loading(Data::PhotoSize::Thumbnail)
+					|| _data->loading(Data::PhotoSize::Small))) {
+			Exd::PaintLoadingMedia(p, geometry, rounding, context.paused);
+		}
 	}
 	if (revealed < 1.) {
 		p.setOpacity(1. - revealed);

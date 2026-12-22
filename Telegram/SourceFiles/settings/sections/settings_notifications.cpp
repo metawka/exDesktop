@@ -1009,6 +1009,9 @@ void BuildGlobalNotificationsSection(SectionBuilder &builder) {
 	});
 
 	builder.add([session](const WidgetContext &ctx) {
+		if (style::Md3Grouped()) {
+			Ui::AddSkip(ctx.container);
+		}
 		Ui::AddRingtonesVolumeSlider(
 			ctx.container,
 			rpl::single(true),

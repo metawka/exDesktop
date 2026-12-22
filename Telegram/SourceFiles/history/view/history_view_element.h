@@ -538,6 +538,7 @@ public:
 	[[nodiscard]] virtual bool isHidden() const;
 	void setExdCollapsed(bool collapsed);
 	[[nodiscard]] bool exdCollapsed() const;
+	void exdRefreshPluginLayout();
 	void setExdFloodBar(
 		PreparedServiceText text,
 		ClickHandlerPtr handler);
@@ -907,6 +908,7 @@ private:
 
 	mutable Flags _flags = Flag(0);
 	bool _exdCollapsed = false;
+	uint8 _exdPluginLayout = 0;
 	QString _exdFloodText;
 	int _exdFloodHead = 0;
 	Context _context = Context();

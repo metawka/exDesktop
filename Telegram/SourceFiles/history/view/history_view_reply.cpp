@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_reply.h"
+#include "exd/exd_plugins.h"
+#include "exd/exd_loading_glare.h"
 
 #include "ayu/features/message_shot/message_shot.h"
 
@@ -614,7 +616,11 @@ QString Reply::senderName(
 		not_null<PeerData*> peer,
 		bool shorten) const {
 	const auto user = shorten ? peer->asUser() : nullptr;
-	return user ? user->firstName : peer->name();
+	return Exd::Plugins::SiteValue(
+		u"reply_name"_q,
+		user ? user->firstName : peer->name(),
+		{ { u"dialog_id"_q, double(Exd::Plugins::DialogId(peer)) } }
+	).toString();
 }
 
 bool Reply::isNameUpdated(
@@ -718,7 +724,8 @@ void Reply::updateName(
 	_maxWidth = std::max(nameMaxWidth, optimalTextSize.width());
 	if (!data->displaying()) {
 		const auto unavailable = data->unavailable();
-		_stateText = ((fields.messageId || fields.storyId) && !unavailable)
+		_loadingReply = (fields.messageId || fields.storyId) && !unavailable;
+		_stateText = _loadingReply
 			? tr::lng_profile_loading(tr::now)
 			: fields.storyId
 			? tr::lng_deleted_story(tr::now)
@@ -728,6 +735,7 @@ void Reply::updateName(
 			? phraseWidth
 			: std::max(_maxWidth, phraseWidth);
 	} else {
+		_loadingReply = false;
 		_stateText = QString();
 	}
 	_maxWidth = st::historyReplyPadding.left()
@@ -1095,6 +1103,13 @@ void Reply::paint(
 					.elisionLines = 1,
 				});
 			}
+		} else if (_loadingReply) {
+			const auto available = x + w - textLeft - st::historyReplyPadding.right();
+			const auto top = y + st::historyReplyPadding.top();
+			Exd::PaintLoadingReply(
+				p,
+				style::rtlrect(textLeft, top, available, 2 * st::msgDateFont->height, w + 2 * x),
+				context.paused);
 		} else {
 			p.setFont(st::msgDateFont);
 			p.setPen(cache->icon);

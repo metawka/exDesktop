@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "api/api_peer_colors.h"
+#include "exd/exd_plugins.h"
 
 #include "apiwrap.h"
 #include "data/data_peer.h"
@@ -247,6 +248,16 @@ void PeerColors::applyProfile(const MTPDhelp_peerColors &data) {
 std::optional<Data::ColorProfileSet> PeerColors::colorProfileFor(
 		not_null<PeerData*> peer) const {
 	if (const auto colorProfileIndex = peer->colorProfileIndex()) {
+		if (Exd::Plugins::HasUiHook(u"profile_color"_q)) {
+			const auto index = Exd::Plugins::SiteValue(
+				u"profile_color"_q,
+				int(*colorProfileIndex),
+				{ { u"dialog_id"_q, double(Exd::Plugins::DialogId(peer)) } }
+			).toInt(-1);
+			return (index >= 0 && index < 256)
+				? colorProfileFor(uint8(index))
+				: std::nullopt;
+		}
 		return colorProfileFor(*colorProfileIndex);
 	}
 	return std::nullopt;

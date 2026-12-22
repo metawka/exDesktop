@@ -30,8 +30,17 @@ public:
 	rpl::producer<> nextButtonFocusRequests() const override;
 	void activate() override;
 	void setInnerFocus() override;
+	int exdNextTop() const override;
+	int exdContentHeight() const override;
+	int exdShape() const override {
+		return 0;
+	}
+
+protected:
+	void resizeEvent(QResizeEvent *e) override;
 
 private:
+	object_ptr<Ui::RoundButton> _qr;
 	rpl::event_stream<> _nextButtonFocusRequests;
 
 };

@@ -38,6 +38,9 @@ struct MenuItem {
 };
 
 void Start();
+[[nodiscard]] int RunPortCheck(
+	const QString &directory,
+	const QString &folder);
 void Shutdown();
 int ExportAll(const QString &folder);
 
@@ -68,13 +71,15 @@ QJsonValue SandboxQuery(
 	const QString &text,
 	MsgId replyTo);
 
-[[nodiscard]] std::vector<MenuItem> MenuItems(const QString &type);
+[[nodiscard]] std::vector<MenuItem> MenuItems(
+	const QString &type,
+	QJsonObject context = {});
 void ClickMenuItem(const QString &id, QJsonObject context);
 
 void NotifyNewMessage(not_null<HistoryItem*> item);
 void NotifyMessageRemoved(not_null<HistoryItem*> item);
 void NotifyAppEvent(const QString &name);
-void NotifyScreen(const QString &screen, int64 dialogId);
+void NotifyScreen(const QString &screen, int64 dialogId, int64 viewId = 0);
 [[nodiscard]] bool InterceptLocalUrl(const QString &url);
 [[nodiscard]] bool InterceptUrl(const QString &url);
 [[nodiscard]] bool InterceptFileOpen(const QString &path, HistoryItem *item);
@@ -115,6 +120,7 @@ void PlayerMenuClick(int id);
 	HistoryItem *item,
 	PeerData *peer,
 	const QString &text);
+[[nodiscard]] QJsonObject MessageLayout(not_null<HistoryItem*> item);
 [[nodiscard]] TextWithEntities VoiceTranscription(
 	not_null<HistoryItem*> item,
 	const QString &text);
@@ -122,9 +128,31 @@ void PlayerMenuClick(int id);
 	const QString &kind,
 	HistoryItem *item,
 	QJsonObject args = QJsonObject());
+[[nodiscard]] QJsonObject RunSite(
+	const QString &site,
+	QJsonObject args = QJsonObject(),
+	HistoryItem *item = nullptr);
+[[nodiscard]] bool SiteCancelled(
+	const QString &site,
+	QJsonObject args = QJsonObject(),
+	HistoryItem *item = nullptr);
+void NotifySite(
+	const QString &site,
+	QJsonObject args = QJsonObject(),
+	HistoryItem *item = nullptr);
+[[nodiscard]] QJsonValue SiteValue(
+	const QString &site,
+	const QJsonValue &value,
+	QJsonObject args = QJsonObject(),
+	HistoryItem *item = nullptr);
+[[nodiscard]] std::vector<not_null<HistoryItem*>> LoadedItems(
+	not_null<History*> history,
+	int limit);
+void SetSelection(int64 dialogId, const std::vector<FullMsgId> &ids);
 void FillSendMenuExtra(not_null<Ui::PopupMenu*> menu);
 
 [[nodiscard]] int64 DialogId(not_null<PeerData*> peer);
+[[nodiscard]] int64 CurrentDialogId();
 [[nodiscard]] bool IsTrustedSource(not_null<PeerData*> peer);
 
 [[nodiscard]] rpl::producer<> listChanges();

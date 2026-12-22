@@ -1,6 +1,11 @@
 #include "exd/exd_plugin_porter.h"
 
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif // Q_OS_WIN
+#include "base/timer.h"
 #include "base/weak_qptr.h"
+#include "exd/exd_views.h"
 #include "exd/exd_config.h"
 #include "exd/exd_plugins.h"
 #include "exd/exd_plugins_ui.h"
@@ -14,6 +19,8 @@
 #include "styles/style_layers.h"
 #include "styles/style_settings.h"
 
+#include <QtCore/QBuffer>
+#include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
@@ -22,6 +29,9 @@
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtCore/QPointer>
+#include <QtCore/QProcess>
+#include <QtCore/QTimer>
+#include <QtWidgets/QLayout>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
 #include <QtNetwork/QNetworkRequest>
@@ -53,7 +63,7 @@ const auto kProviders = std::array{
 	Provider{
 		true,
 		u"https://api.anthropic.com/v1/messages"_q,
-		u"claude-sonnet-5-5"_q,
+		u"claude-sonnet-5-6"_q,
 		false },
 	Provider{
 		false,
@@ -96,7 +106,6 @@ const auto kProviders = std::array{
 struct Settings {
 	Provider provider;
 	QString key;
-	bool agent = true;
 };
 
 [[nodiscard]] QNetworkAccessManager *Network() {
@@ -158,7 +167,6 @@ struct Settings {
 		result.provider.model = model;
 	}
 	result.key = String(prefix + u"_key"_q).trimmed();
-	result.agent = (Int(u"port_llm_mode"_q) == 0);
 	return result;
 }
 
@@ -275,28 +283,42 @@ struct Settings {
 
 } // namespace
 
-struct Job {
+struct Job : std::enable_shared_from_this<Job> {
 	Settings settings;
 	QJsonObject prepared;
+	QString path;
 	QString system;
+	QString context;
 	QJsonArray messages;
 	QPointer<QNetworkReply> reply;
+	QPointer<QProcess> process;
+	QString folder;
+	std::vector<Event> feed;
 	Progress progress;
-	Fn<void(const Progress&)> update;
-	Fn<void()> request;
+	rpl::event_stream<> updates;
+	base::Timer timer;
+	QImage image;
 	crl::time started = 0;
 	crl::time requested = 0;
 	int needRounds = 0;
-	bool canceled = false;
+	int modelTime = 0;
+	int tokens = 0;
+	int generation = 0;
+	bool applied = false;
+	bool images = true;
+	bool original = false;
 	QJsonObject log;
 	QString logPath;
 };
 
-void Log(
-		const std::shared_ptr<Job> &job,
-		const QString &type,
-		QJsonObject data = {}) {
-	if (!job || job->logPath.isEmpty()) {
+namespace {
+
+using JobPtr = std::shared_ptr<Job>;
+using Type = Event::Type;
+using EventState = Event::State;
+
+void Log(const JobPtr &job, const QString &type, QJsonObject data = {}) {
+	if (job->logPath.isEmpty()) {
 		return;
 	}
 	data.insert(u"type"_q, type);
@@ -312,39 +334,836 @@ void Log(
 	}
 }
 
-void StartLog(const std::shared_ptr<Job> &job, const QString &path) {
+void StartLog(const JobPtr &job) {
 	const auto folder = cWorkingDir() + u"tdata/exd_port_logs/"_q;
 	QDir().mkpath(folder);
-	const auto stamp = QDateTime::currentDateTime().toString(
-		u"yyyyMMdd-HHmmss"_q);
-	job->logPath = folder + stamp + u"_"_q
-		+ QFileInfo(path).completeBaseName() + u".json"_q;
-	auto source = QString();
-	auto file = QFile(path);
-	if (file.open(QIODevice::ReadOnly)) {
-		source = QString::fromUtf8(file.readAll());
-	}
+	job->logPath = folder
+		+ QDateTime::currentDateTime().toString(u"yyyyMMdd-HHmmss"_q)
+		+ u"_"_q
+		+ QFileInfo(job->path).completeBaseName()
+		+ u".json"_q;
 	job->log = QJsonObject{
-		{ u"plugin"_q, path },
-		{ u"provider"_q, ProviderIndex() },
 		{ u"model"_q, job->settings.provider.model },
 		{ u"endpoint"_q, job->settings.provider.endpoint },
-		{ u"agent"_q, job->settings.agent },
-		{ u"source"_q, source },
+		{ u"mode"_q, int(CurrentMode()) },
 		{ u"system"_q, job->system },
-		{ u"prepared"_q, job->prepared },
 		{ u"events"_q, QJsonArray() },
 	};
-	Log(job, u"start"_q);
 }
 
-[[nodiscard]] QString StageName(Progress::Stage stage) {
-	switch (stage) {
-	case Progress::Stage::Done: return u"done"_q;
-	case Progress::Stage::Failed: return u"failed"_q;
-	case Progress::Stage::Nothing: return u"nothing"_q;
-	default: return u"other"_q;
+// Feed
+int Add(const JobPtr &job, Event event) {
+	event.started = crl::now();
+	event.revision = 1;
+	job->feed.push_back(std::move(event));
+	job->updates.fire({});
+	return int(job->feed.size()) - 1;
+}
+
+void Change(const JobPtr &job, int index, Fn<void(Event&)> change) {
+	auto &event = job->feed[index];
+	change(event);
+	++event.revision;
+	job->updates.fire({});
+}
+
+void Say(const JobPtr &job, const QString &text) {
+	if (!text.trimmed().isEmpty()) {
+		Add(job, { .type = Type::Say, .body = text.trimmed() });
 	}
+}
+
+void Status(const JobPtr &job, const QString &text) {
+	job->progress.status = text;
+	job->updates.fire({});
+}
+
+[[nodiscard]] QString Seconds(crl::time value) {
+	const auto seconds = int(std::max(value, crl::time(0)) / 1000);
+	return (seconds >= 60)
+		? tr::lng_exd_port_minutes(
+			tr::now,
+			lt_minutes,
+			QString::number(seconds / 60),
+			lt_seconds,
+			QString::number(seconds % 60))
+		: tr::lng_exd_port_sec(
+			tr::now,
+			lt_seconds,
+			QString::number(seconds));
+}
+
+void Finish(const JobPtr &job, bool failed, const QString &status) {
+	job->progress.running = false;
+	job->progress.failed = failed;
+	job->timer.cancel();
+	for (auto i = 0; i != int(job->feed.size()); ++i) {
+		if (job->feed[i].state == EventState::Run) {
+			Change(job, i, [](Event &event) {
+				event.state = EventState::Warning;
+				event.value = tr::lng_exd_port_stopped(tr::now);
+			});
+		}
+	}
+	Log(job, u"finish"_q, {
+		{ u"failed"_q, failed },
+		{ u"status"_q, status },
+		{ u"path"_q, job->progress.path },
+	});
+	Status(job, status);
+}
+
+// Dialogue
+void Push(const JobPtr &job, const QString &role, const QString &text) {
+	auto &list = job->messages;
+	if (!list.isEmpty()) {
+		auto last = list.last().toObject();
+		if (last.value(u"role"_q).toString() == role) {
+			last.insert(
+				u"content"_q,
+				last.value(u"content"_q).toString() + u"\n\n"_q + text);
+			list[list.size() - 1] = last;
+			return;
+		}
+	}
+	list.push_back(QJsonObject{
+		{ u"role"_q, role },
+		{ u"content"_q, text },
+	});
+}
+
+[[nodiscard]] bool SupportsImages(const Settings &settings) {
+	const auto &endpoint = settings.provider.endpoint;
+	return settings.provider.anthropic
+		|| endpoint.contains(u"api.openai.com"_q)
+		|| endpoint.contains(u"generativelanguage.googleapis.com"_q);
+}
+
+[[nodiscard]] QJsonArray WithImage(const JobPtr &job) {
+	auto result = job->messages;
+	if (job->image.isNull()
+		|| !job->images
+		|| result.isEmpty()
+		|| !SupportsImages(job->settings)) {
+		return result;
+	}
+	auto bytes = QByteArray();
+	auto buffer = QBuffer(&bytes);
+	buffer.open(QIODevice::WriteOnly);
+	job->image.save(&buffer, "PNG");
+	const auto data = QString::fromLatin1(bytes.toBase64());
+	auto last = result.last().toObject();
+	const auto text = QJsonObject{
+		{ u"type"_q, u"text"_q },
+		{ u"text"_q, last.value(u"content"_q) },
+	};
+	const auto image = job->settings.provider.anthropic
+		? QJsonObject{
+			{ u"type"_q, u"image"_q },
+			{ u"source"_q, QJsonObject{
+				{ u"type"_q, u"base64"_q },
+				{ u"media_type"_q, u"image/png"_q },
+				{ u"data"_q, data },
+			} },
+		}
+		: QJsonObject{
+			{ u"type"_q, u"image_url"_q },
+			{ u"image_url"_q, QJsonObject{
+				{ u"url"_q, u"data:image/png;base64,"_q + data },
+			} },
+		};
+	last.insert(u"content"_q, QJsonArray{ image, text });
+	result[result.size() - 1] = last;
+	return result;
+}
+
+void Request(const JobPtr &job);
+
+// Report
+void Deliver(const JobPtr &job, const QJsonObject &report) {
+	const auto count = report.value(u"kept"_q).toArray().size()
+		+ report.value(u"changed"_q).toArray().size()
+		+ report.value(u"dropped"_q).toArray().size();
+	if (!job->applied) {
+		Say(job, tr::lng_exd_port_nothing(tr::now));
+		if (count) {
+			Add(job, {
+				.type = Type::Report,
+				.rows = QJsonArray{ report },
+			});
+		}
+		Finish(job, false, tr::lng_exd_port_bar_nothing(tr::now));
+		return;
+	}
+	const auto saved = Call(u"port_save"_q, QJsonObject{
+		{ u"prepared"_q, job->prepared },
+	}).toString();
+	if (saved.isEmpty()) {
+		Say(job, tr::lng_exd_plugins_install_failed(tr::now));
+		Finish(job, true, tr::lng_exd_port_bar_failed(tr::now));
+		return;
+	}
+	job->progress.path = saved;
+	const auto deep = (CurrentMode() == Mode::Deep);
+	Say(job, deep
+		? tr::lng_exd_port_ready_deep(tr::now)
+		: tr::lng_exd_port_ready_code(tr::now));
+	if (count) {
+		Add(job, { .type = Type::Report, .rows = QJsonArray{ report } });
+	}
+	Add(job, { .type = Type::Actions });
+	auto note = tr::lng_exd_port_note(
+		tr::now,
+		lt_attempts,
+		QString::number(std::max(job->progress.attempt, 1)),
+		lt_time,
+		Seconds(crl::now() - job->started));
+	if (job->tokens) {
+		note += ' ' + tr::lng_exd_port_tokens(
+			tr::now,
+			lt_value,
+			QString::number(std::max(job->tokens / 1000, 1)));
+	}
+	Add(job, { .type = Type::Note, .body = note });
+	Finish(job, false, tr::lng_exd_port_bar_done(tr::now));
+}
+
+void GiveUp(const JobPtr &job, const QJsonObject &report) {
+	Say(job, tr::lng_exd_port_attempts_over(tr::now));
+	if (job->applied) {
+		const auto saved = Call(u"port_save"_q, QJsonObject{
+			{ u"prepared"_q, job->prepared },
+		}).toString();
+		if (!saved.isEmpty()) {
+			job->progress.path = saved;
+			Add(job, { .type = Type::Actions });
+		}
+	}
+	Finish(job, true, tr::lng_exd_port_bar_failed(tr::now));
+}
+
+// Snapshot
+[[nodiscard]] QJsonObject Detached(QJsonObject node) {
+	node.insert(
+		u"id"_q,
+		-1000000000. - std::abs(node.value(u"id"_q).toDouble()));
+	node.remove(u"bitmap"_q);
+	if (node.value(u"bg"_q).toObject().value(
+			u"kind"_q).toString() == u"bitmap"_q) {
+		node.remove(u"bg"_q);
+	}
+	auto children = QJsonArray();
+	for (const auto &value : node.value(u"children"_q).toArray()) {
+		auto child = value.toObject();
+		child.insert(
+			u"view"_q,
+			Detached(child.value(u"view"_q).toObject()));
+		children.push_back(child);
+	}
+	node.insert(u"children"_q, children);
+	return node;
+}
+
+[[nodiscard]] QImage Snapshot(const QJsonObject &tree) {
+	if (tree.isEmpty()) {
+		return QImage();
+	}
+	auto holder = QWidget();
+	const auto root = Exd::Views::Build(Detached(tree), &holder);
+	if (!root) {
+		return QImage();
+	}
+	const auto width = style::ConvertScale(420);
+	const auto limit = style::ConvertScale(900);
+	const auto top = style::ConvertScale(12);
+	root->setFixedWidth(width);
+	if (const auto layout = root->layout()) {
+		layout->activate();
+	}
+	const auto height = std::clamp(
+		root->hasHeightForWidth()
+			? root->heightForWidth(width)
+			: root->sizeHint().height(),
+		style::ConvertScale(40),
+		limit);
+	root->resize(width, height);
+	holder.resize(width, height + 2 * top);
+	root->move(0, top);
+	root->show();
+	const auto ratio = style::DevicePixelRatio();
+	auto result = QImage(
+		holder.size() * ratio,
+		QImage::Format_ARGB32_Premultiplied);
+	result.setDevicePixelRatio(ratio);
+	result.fill(st::boxBg->c);
+	root->ensurePolished();
+	root->render(
+		&result,
+		root->pos(),
+		QRegion(),
+		QWidget::DrawChildren);
+	return result;
+}
+
+// Detailed check
+constexpr auto kCheckTimeout = 60000;
+
+void LimitProcess(not_null<QProcess*> process) {
+#ifdef Q_OS_WIN
+	const auto handle = CreateJobObjectW(nullptr, nullptr);
+	if (!handle) {
+		return;
+	}
+	auto limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+	limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+		| JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+		| JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+	limits.BasicLimitInformation.ActiveProcessLimit = 1;
+	limits.ProcessMemoryLimit = SIZE_T(1024) * 1024 * 1024;
+	SetInformationJobObject(
+		handle,
+		JobObjectExtendedLimitInformation,
+		&limits,
+		sizeof(limits));
+	const auto target = OpenProcess(
+		PROCESS_SET_QUOTA | PROCESS_TERMINATE,
+		FALSE,
+		DWORD(process->processId()));
+	if (target) {
+		AssignProcessToJobObject(handle, target);
+		CloseHandle(target);
+	}
+	QObject::connect(process, &QObject::destroyed, [=] {
+		CloseHandle(handle);
+	});
+#endif // Q_OS_WIN
+}
+
+[[nodiscard]] QString StepTitle(const QString &key) {
+	return (key == u"load"_q)
+		? tr::lng_exd_port_check_load(tr::now)
+		: (key == u"hooks"_q)
+		? tr::lng_exd_port_check_hooks(tr::now)
+		: (key == u"menu"_q)
+		? tr::lng_exd_port_check_menu(tr::now)
+		: (key == u"settings"_q)
+		? tr::lng_exd_port_check_settings(tr::now)
+		: (key == u"windows"_q)
+		? tr::lng_exd_port_check_windows(tr::now)
+		: tr::lng_exd_port_check_unload(tr::now);
+}
+
+[[nodiscard]] QJsonArray CheckRows(const QJsonObject &result) {
+	auto rows = QJsonArray();
+	for (const auto &value : result.value(u"steps"_q).toArray()) {
+		const auto step = value.toObject();
+		const auto key = step.value(u"key"_q).toString();
+		const auto errors = step.value(u"errors"_q).toArray();
+		const auto count = step.value(u"count"_q).toInt();
+		const auto missing = step.value(u"missing"_q).toArray();
+		auto about = QStringList();
+		for (const auto &error : errors) {
+			const auto data = error.toObject();
+			const auto line = data.value(u"line"_q).toInt();
+			about.push_back(data.value(u"text"_q).toString()
+				+ (line
+					? (u" ("_q + tr::lng_exd_port_line(
+						tr::now,
+						lt_value,
+						QString::number(line)) + ')')
+					: QString()));
+		}
+		if (errors.isEmpty() && !missing.isEmpty()) {
+			auto names = QStringList();
+			for (const auto &name : missing) {
+				names.push_back(name.toString());
+			}
+			about.push_back(tr::lng_exd_port_check_missing(
+				tr::now,
+				lt_value,
+				names.mid(0, 6).join(u", "_q)
+					+ (names.size() > 6 ? u"..."_q : QString())));
+		}
+		const auto idle = !count
+			&& errors.isEmpty()
+			&& missing.isEmpty()
+			&& (key != u"load"_q)
+			&& (key != u"unload"_q);
+		rows.push_back(QJsonObject{
+			{ u"title"_q, StepTitle(key) },
+			{ u"about"_q, about.join('\n') },
+			{ u"state"_q, int(!errors.isEmpty()
+				? EventState::Bad
+				: !missing.isEmpty()
+				? EventState::Warning
+				: EventState::Good) },
+			{ u"value"_q, !errors.isEmpty()
+				? tr::lng_exd_port_check_errors(
+					tr::now,
+					lt_value,
+					QString::number(errors.size()))
+				: idle
+				? tr::lng_exd_port_check_none(tr::now)
+				: (key == u"hooks"_q)
+				? tr::lng_exd_port_check_part(
+					tr::now,
+					lt_value,
+					QString::number(count),
+					lt_total,
+					QString::number(count + missing.size()))
+				: (key == u"load"_q || key == u"unload"_q)
+				? tr::lng_exd_port_check_fine(tr::now)
+				: QString::number(count) },
+		});
+	}
+	const auto speed = result.value(u"speed"_q).toObject();
+	if (!speed.isEmpty()) {
+		const auto worst = speed.value(u"worst"_q).toDouble();
+		rows.push_back(QJsonObject{
+			{ u"title"_q, tr::lng_exd_port_check_speed(tr::now) },
+			{ u"about"_q, QString() },
+			{ u"state"_q, int((worst > 100.)
+				? EventState::Warning
+				: EventState::Good) },
+			{ u"value"_q, tr::lng_exd_port_ms(
+				tr::now,
+				lt_value,
+				QString::number(worst, 'f', 1)) },
+		});
+	}
+	return rows;
+}
+
+void RunCheck(
+		const JobPtr &job,
+		bool first,
+		Fn<void(QString prompt, int errors)> done) {
+	const auto folder = Call(u"port_stage"_q, QJsonObject{
+		{ u"prepared"_q, job->prepared },
+	}).toString();
+	const auto index = Add(job, {
+		.type = Type::Check,
+		.state = EventState::Run,
+		.title = first
+			? tr::lng_exd_port_check_original(tr::now)
+			: tr::lng_exd_port_check_title(tr::now),
+	});
+	Status(job, tr::lng_exd_port_status_check(tr::now));
+	job->folder = folder;
+	const auto process = new QProcess(qApp);
+	job->process = process;
+	auto environment = QProcessEnvironment();
+	const auto system = QProcessEnvironment::systemEnvironment();
+	for (const auto &name : {
+			u"SystemRoot"_q,
+			u"windir"_q,
+			u"PATH"_q,
+			u"LD_LIBRARY_PATH"_q,
+			u"LANG"_q }) {
+		if (system.contains(name)) {
+			environment.insert(name, system.value(name));
+		}
+	}
+	environment.insert(u"TEMP"_q, QDir::toNativeSeparators(folder));
+	environment.insert(u"TMP"_q, QDir::toNativeSeparators(folder));
+	environment.insert(u"TMPDIR"_q, folder);
+	environment.insert(u"HOME"_q, folder);
+	environment.insert(u"USERPROFILE"_q, QDir::toNativeSeparators(folder));
+	environment.insert(u"QT_QPA_PLATFORM"_q, u"offscreen"_q);
+	process->setProcessEnvironment(environment);
+	process->setWorkingDirectory(folder);
+	process->setStandardOutputFile(QProcess::nullDevice());
+	process->setStandardErrorFile(QProcess::nullDevice());
+	const auto weak = std::weak_ptr<Job>(job);
+	const auto generation = job->generation;
+	const auto finished = std::make_shared<bool>(false);
+	const auto complete = [=] {
+		if (std::exchange(*finished, true)) {
+			return;
+		}
+		process->deleteLater();
+		const auto strong = weak.lock();
+		if (!strong || strong->generation != generation) {
+			return;
+		}
+		const auto collected = Call(u"port_collect"_q, QJsonObject{
+			{ u"folder"_q, folder },
+			{ u"first"_q, first },
+		}).toObject();
+		const auto result = collected.value(u"result"_q).toObject();
+		const auto errors = collected.value(u"errors"_q).toInt();
+		Log(strong, u"check"_q, collected);
+		auto shots = std::vector<std::pair<QString, QImage>>();
+		for (const auto &value : result.value(u"scenes"_q).toArray()) {
+			const auto scene = value.toObject();
+			auto image = Snapshot(scene.value(u"tree"_q).toObject());
+			if (!image.isNull() && shots.size() < 4) {
+				shots.push_back({
+					scene.value(u"title"_q).toString(),
+					std::move(image),
+				});
+			}
+		}
+		strong->image = shots.empty() ? QImage() : shots.front().second;
+		Change(strong, index, [&](Event &event) {
+			event.state = errors ? EventState::Bad : EventState::Good;
+			event.rows = CheckRows(result);
+			event.shots = std::move(shots);
+			event.value = errors
+				? tr::lng_exd_port_check_errors(
+					tr::now,
+					lt_value,
+					QString::number(errors))
+				: tr::lng_exd_port_check_passed(tr::now);
+			if (result.isEmpty()) {
+				event.about = tr::lng_exd_port_check_crashed(tr::now);
+			}
+		});
+		done(collected.value(u"prompt"_q).toString(), errors);
+	};
+	QObject::connect(process, &QProcess::finished, process, complete);
+	QObject::connect(
+		process,
+		&QProcess::errorOccurred,
+		process,
+		[=](QProcess::ProcessError error) {
+			if (error == QProcess::FailedToStart) {
+				complete();
+			}
+		});
+	QObject::connect(process, &QProcess::started, process, [=] {
+		LimitProcess(process);
+	});
+	QTimer::singleShot(kCheckTimeout, process, [=] { process->kill(); });
+	process->start(
+		cExeDir() + cExeName(),
+		{ u"-exdportcheck"_q, folder });
+}
+
+// Model
+void HandleAnswer(const JobPtr &job, const QString &answer, int thoughts) {
+	const auto checked = Call(u"port_check"_q, QJsonObject{
+		{ u"answer"_q, answer },
+		{ u"prepared"_q, job->prepared },
+		{ u"free"_q, CurrentMode() == Mode::None },
+	}).toObject();
+	auto brief = checked;
+	brief.remove(u"current"_q);
+	Log(job, u"answer"_q, brief);
+	const auto text = checked.value(u"thoughts"_q).toString();
+	Change(job, thoughts, [&](Event &event) {
+		event.state = EventState::Plain;
+		event.title = tr::lng_exd_port_thoughts(tr::now);
+		event.value = Seconds(job->modelTime);
+		event.body = text;
+	});
+	Push(job, u"assistant"_q, answer);
+	if (checked.isEmpty()) {
+		Say(job, tr::lng_exd_port_error_empty(tr::now));
+		Finish(job, true, tr::lng_exd_port_bar_failed(tr::now));
+		return;
+	}
+	const auto refuse = checked.value(u"refuse"_q).toString();
+	if (!refuse.isEmpty()
+		&& !checked.value(u"applied"_q).toBool()) {
+		Say(job, refuse);
+		Finish(job, false, job->progress.path.isEmpty()
+			? tr::lng_exd_port_status_idle(tr::now)
+			: tr::lng_exd_port_bar_done(tr::now));
+		return;
+	}
+	const auto report = checked.value(u"report"_q).toObject();
+	const auto need = checked.value(u"need"_q).toArray();
+	if (!need.isEmpty()) {
+		if (job->needRounds >= 3) {
+			GiveUp(job, report);
+			return;
+		}
+		++job->needRounds;
+		--job->progress.attempt;
+		auto sections = job->prepared.value(u"sections"_q).toArray();
+		for (const auto &value : need) {
+			sections.push_back(value);
+		}
+		job->prepared.insert(u"sections"_q, sections);
+		Add(job, {
+			.type = Type::Row,
+			.state = EventState::Good,
+			.title = tr::lng_exd_port_sections(tr::now),
+			.about = Strings(need).join(u", "_q),
+		});
+		Push(job, u"user"_q, checked.value(u"fix"_q).toString());
+		Request(job);
+		return;
+	}
+	const auto errors = Strings(checked.value(u"errors"_q).toArray());
+	if (!errors.isEmpty()) {
+		Add(job, {
+			.type = Type::Row,
+			.state = EventState::Warning,
+			.title = tr::lng_exd_port_rejected(tr::now),
+			.value = tr::lng_exd_port_check_errors(
+				tr::now,
+				lt_value,
+				QString::number(errors.size())),
+			.body = errors.mid(0, 8).join('\n'),
+		});
+		if (job->progress.attempt >= job->progress.attempts) {
+			GiveUp(job, report);
+			return;
+		}
+		Push(job, u"user"_q, checked.value(u"fix"_q).toString());
+		Request(job);
+		return;
+	}
+	if (checked.value(u"nothing"_q).toBool()) {
+		Deliver(job, report);
+		return;
+	}
+	job->applied = true;
+	job->prepared.insert(u"current"_q, checked.value(u"current"_q));
+	Add(job, {
+		.type = Type::Row,
+		.state = EventState::Good,
+		.title = tr::lng_exd_port_changed_code(tr::now),
+		.about = tr::lng_exd_port_android_same(tr::now),
+		.value = tr::lng_exd_port_lines(
+			tr::now,
+			lt_value,
+			QString::number(checked.value(u"added"_q).toInt())),
+		.body = checked.value(u"diff"_q).toString(),
+	});
+	if (CurrentMode() != Mode::Deep) {
+		Deliver(job, report);
+		return;
+	}
+	RunCheck(job, false, [=](QString prompt, int count) {
+		if (!count) {
+			Deliver(job, report);
+			return;
+		}
+		if (job->progress.attempt >= job->progress.attempts) {
+			GiveUp(job, report);
+			return;
+		}
+		Push(job, u"user"_q, prompt);
+		Request(job);
+	});
+}
+
+void Request(const JobPtr &job) {
+	++job->progress.attempt;
+	job->requested = crl::now();
+	const auto fixing = (job->progress.attempt > 1);
+	const auto thoughts = Add(job, {
+		.type = Type::Thoughts,
+		.state = EventState::Run,
+		.title = fixing
+			? tr::lng_exd_port_thinking_fix(
+				tr::now,
+				lt_attempt,
+				QString::number(job->progress.attempt),
+				lt_total,
+				QString::number(job->progress.attempts))
+			: tr::lng_exd_port_thinking(tr::now),
+	});
+	Status(job, tr::lng_exd_port_status_model(tr::now));
+	const auto messages = WithImage(job);
+	const auto reply = Send(job->settings, job->system, messages);
+	job->reply = reply;
+	const auto weak = std::weak_ptr<Job>(job);
+	const auto generation = job->generation;
+	QObject::connect(reply, &QNetworkReply::finished, [=] {
+		reply->deleteLater();
+		const auto job = weak.lock();
+		if (!job || job->generation != generation) {
+			return;
+		}
+		job->modelTime = int(crl::now() - job->requested);
+		const auto data = reply->readAll();
+		const auto status = reply->attribute(
+			QNetworkRequest::HttpStatusCodeAttribute).toInt();
+		auto error = QString();
+		const auto answer = ParseAnswer(
+			data,
+			job->settings.provider.anthropic,
+			&error);
+		const auto usage = QJsonDocument::fromJson(data).object().value(
+			u"usage"_q).toObject();
+		job->tokens += usage.value(u"total_tokens"_q).toInt(
+			usage.value(u"input_tokens"_q).toInt()
+				+ usage.value(u"output_tokens"_q).toInt());
+		Log(job, u"response"_q, {
+			{ u"http"_q, status },
+			{ u"elapsed_ms"_q, job->modelTime },
+			{ u"answer"_q, answer },
+			{ u"error"_q, error },
+		});
+		if (!answer.isEmpty()) {
+			HandleAnswer(job, answer, thoughts);
+			return;
+		}
+		if (status == 400 && job->images && !job->image.isNull()) {
+			job->images = false;
+			--job->progress.attempt;
+			Change(job, thoughts, [](Event &event) {
+				event = { .type = Type::Note, .revision = event.revision };
+			});
+			Request(job);
+			return;
+		}
+		if (error.isEmpty()) {
+			error = (reply->error() != QNetworkReply::NoError)
+				? reply->errorString()
+				: tr::lng_exd_port_error_empty(tr::now);
+		}
+		const auto limit = IsLimitError(error, status);
+		Change(job, thoughts, [&](Event &event) {
+			event.type = Type::Row;
+			event.state = EventState::Bad;
+			event.title = tr::lng_exd_port_error_model(tr::now);
+			event.about = error.left(600);
+			event.value = status
+				? tr::lng_exd_port_error_code(
+					tr::now,
+					lt_value,
+					QString::number(status))
+				: QString();
+		});
+		Say(job, limit
+			? tr::lng_exd_port_error_limit(tr::now)
+			: tr::lng_exd_port_error_retry(tr::now));
+		job->progress.settings = true;
+		Finish(job, true, tr::lng_exd_port_bar_failed(tr::now));
+	});
+}
+
+} // namespace
+
+Mode CurrentMode() {
+	return Mode(std::clamp(Int(u"port_check_mode"_q), 0, 2));
+}
+
+void SetMode(Mode mode) {
+	Config::Instance().setInt(u"port_check_mode"_q, int(mode));
+}
+
+JobPtr Create(const QString &path, const QJsonObject &prepared) {
+	const auto job = std::make_shared<Job>();
+	job->path = path;
+	job->system = prepared.value(u"system"_q).toString();
+	job->context = prepared.value(u"user"_q).toString();
+	job->prepared = prepared;
+	job->prepared.remove(u"system"_q);
+	job->prepared.remove(u"user"_q);
+	job->progress.status = tr::lng_exd_port_status_idle(tr::now);
+	return job;
+}
+
+void Send(const JobPtr &job, const QString &text) {
+	if (!job || job->progress.running) {
+		return;
+	}
+	const auto wish = text.trimmed();
+	const auto first = !job->original;
+	job->settings = CurrentSettings();
+	job->progress.running = true;
+	job->progress.failed = false;
+	job->progress.settings = false;
+	job->progress.attempt = 0;
+	job->progress.attempts = kAgentAttempts;
+	job->needRounds = 0;
+	job->started = crl::now();
+	if (job->logPath.isEmpty()) {
+		StartLog(job);
+	}
+	const auto weak = std::weak_ptr<Job>(job);
+	job->timer.setCallback([=] {
+		if (const auto strong = weak.lock()) {
+			for (auto i = 0; i != int(strong->feed.size()); ++i) {
+				if (strong->feed[i].state == EventState::Run) {
+					Change(strong, i, [](Event &event) {
+						event.value = Seconds(crl::now() - event.started);
+					});
+				}
+			}
+		}
+	});
+	job->timer.callEach(1000);
+	Add(job, {
+		.type = Type::User,
+		.body = !wish.isEmpty()
+			? wish
+			: tr::lng_exd_port_first_message(
+				tr::now,
+				lt_name,
+				job->prepared.value(u"name"_q).toString()),
+	});
+	if (!first) {
+		Push(job, u"user"_q, wish.isEmpty()
+			? u"Continue."_q
+			: (u"Message from the user: "_q + wish));
+		Request(job);
+		return;
+	}
+	const auto begin = [=](const QString &result) {
+		job->original = true;
+		Push(job, u"user"_q, job->context
+			+ result
+			+ (wish.isEmpty()
+				? QString()
+				: (u"\n\nWish of the user: "_q + wish)));
+		Request(job);
+	};
+	if (CurrentMode() == Mode::Deep) {
+		RunCheck(job, true, [=](QString prompt, int) {
+			begin(prompt);
+		});
+	} else {
+		begin(QString());
+	}
+}
+
+void Stop(const JobPtr &job) {
+	if (!job || !job->progress.running) {
+		return;
+	}
+	++job->generation;
+	if (job->reply) {
+		job->reply->abort();
+	}
+	if (job->process) {
+		job->process->kill();
+	}
+	Finish(job, true, tr::lng_exd_port_status_stopped(tr::now));
+}
+
+const std::vector<Event> &Feed(const JobPtr &job) {
+	return job->feed;
+}
+
+const Progress &State(const JobPtr &job) {
+	return job->progress;
+}
+
+const QJsonObject &Prepared(const JobPtr &job) {
+	return job->prepared;
+}
+
+rpl::producer<> Updates(const JobPtr &job) {
+	return job->updates.events();
+}
+
+bool CheckRequested(int argc, char *argv[]) {
+	return (argc == 3) && !strcmp(argv[1], "-exdportcheck");
+}
+
+int RunCheckProcess(int argc, char *argv[]) {
+	const auto app = QCoreApplication(argc, argv);
+	const auto folder = QCoreApplication::arguments().value(2);
+	return Exd::Plugins::RunPortCheck(
+		QCoreApplication::applicationDirPath() + '/',
+		folder);
 }
 
 Info CurrentInfo() {
@@ -355,7 +1174,6 @@ Info CurrentInfo() {
 		.model = settings.provider.model,
 		.endpoint = settings.provider.endpoint,
 		.local = settings.provider.local,
-		.agent = settings.agent,
 	};
 }
 
@@ -425,216 +1243,9 @@ void Complete(
 }
 
 bool Suggested(const QJsonObject &info) {
-	return (info.value(u"format"_q).toString() != u"elyx"_q)
-		|| info.value(u"has_dex"_q).toBool();
-}
-
-std::shared_ptr<Job> Run(
-		const QString &path,
-		Fn<void(const Progress&)> update,
-		QString *error) {
-	const auto prepared = Call(u"port_prepare"_q, QJsonObject{
-		{ u"path"_q, path },
-	}).toObject();
-	if (prepared.isEmpty()) {
-		*error = u"bad"_q;
-		return nullptr;
-	}
-	if (const auto key = prepared.value(u"error"_q).toString();
-		!key.isEmpty()) {
-		*error = key;
-		return nullptr;
-	}
-	const auto job = std::make_shared<Job>();
-	job->settings = CurrentSettings();
-	job->system = prepared.value(u"system"_q).toString();
-	job->messages.push_back(QJsonObject{
-		{ u"role"_q, u"user"_q },
-		{ u"content"_q, prepared.value(u"user"_q).toString() },
-	});
-	auto stripped = prepared;
-	stripped.remove(u"system"_q);
-	stripped.remove(u"user"_q);
-	job->prepared = stripped;
-	job->progress.attempts = job->settings.agent ? kAgentAttempts : 1;
-	job->progress.sections = Strings(stripped.value(u"sections"_q).toArray());
-	job->progress.hints = Strings(stripped.value(u"hints"_q).toArray());
-	job->progress.library = stripped.value(u"library"_q).toBool();
-	job->update = std::move(update);
-	job->started = crl::now();
-	StartLog(job, path);
-	const auto weak = std::weak_ptr<Job>(job);
-	const auto notify = [=] {
-		if (const auto strong = weak.lock()) {
-			strong->progress.total = int(crl::now() - strong->started);
-			if (const auto update = strong->update) {
-				const auto progress = strong->progress;
-				update(progress);
-			}
-		}
-	};
-	const auto finish = [=](Progress::Stage stage) {
-		if (const auto strong = weak.lock()) {
-			strong->progress.stage = stage;
-			Log(strong, u"finish"_q, QJsonObject{
-				{ u"stage"_q, StageName(stage) },
-				{ u"error"_q, strong->progress.error },
-				{ u"errors"_q, QJsonArray::fromStringList(
-					strong->progress.errors) },
-				{ u"path"_q, strong->progress.path },
-				{ u"total_ms"_q, int(crl::now() - strong->started) },
-			});
-			notify();
-			strong->request = nullptr;
-		}
-	};
-	job->request = [=] {
-		const auto strong = weak.lock();
-		if (!strong || strong->canceled) {
-			return;
-		}
-		++strong->progress.attempt;
-		strong->progress.stage = (strong->progress.attempt > 1)
-			? Progress::Stage::Fixing
-			: Progress::Stage::Requesting;
-		strong->requested = crl::now();
-		Log(strong, u"request"_q, QJsonObject{
-			{ u"attempt"_q, strong->progress.attempt },
-			{ u"messages"_q, strong->messages },
-		});
-		notify();
-		const auto reply = Send(
-			strong->settings,
-			strong->system,
-			strong->messages);
-		strong->reply = reply;
-		QObject::connect(reply, &QNetworkReply::finished, [=] {
-			reply->deleteLater();
-			const auto job = weak.lock();
-			if (!job || job->canceled) {
-				return;
-			}
-			job->progress.elapsed = int(crl::now() - job->requested);
-			const auto data = reply->readAll();
-			auto error = QString();
-			const auto answer = ParseAnswer(
-				data,
-				job->settings.provider.anthropic,
-				&error);
-			Log(job, u"response"_q, QJsonObject{
-				{ u"http"_q, reply->attribute(
-					QNetworkRequest::HttpStatusCodeAttribute).toInt() },
-				{ u"network_error"_q, (reply->error() != QNetworkReply::NoError)
-					? reply->errorString()
-					: QString() },
-				{ u"elapsed_ms"_q, job->progress.elapsed },
-				{ u"raw"_q, QString::fromUtf8(data) },
-				{ u"answer"_q, answer },
-				{ u"parse_error"_q, error },
-			});
-			if (answer.isEmpty()) {
-				if (error.isEmpty()) {
-					error = (reply->error() != QNetworkReply::NoError)
-						? reply->errorString()
-						: tr::lng_exd_port_error_empty(tr::now);
-				}
-				const auto status = reply->attribute(
-					QNetworkRequest::HttpStatusCodeAttribute).toInt();
-				job->progress.limit = IsLimitError(error, status);
-				job->progress.error = error;
-				finish(Progress::Stage::Failed);
-				return;
-			}
-			job->progress.stage = Progress::Stage::Checking;
-			notify();
-			const auto checked = Call(u"port_check"_q, QJsonObject{
-				{ u"answer"_q, answer },
-				{ u"prepared"_q, job->prepared },
-			}).toObject();
-			Log(job, u"check"_q, checked);
-			if (checked.isEmpty()) {
-				job->progress.error = tr::lng_exd_port_error_empty(tr::now);
-				finish(Progress::Stage::Failed);
-				return;
-			}
-			job->progress.report = checked.value(u"parsed"_q).toObject();
-			if (checked.value(u"nothing"_q).toBool()) {
-				finish(Progress::Stage::Nothing);
-				return;
-			}
-			const auto need = checked.value(u"need"_q).toArray();
-			if (!need.isEmpty() && job->needRounds < 2) {
-				++job->needRounds;
-				--job->progress.attempt;
-				auto sections = job->prepared.value(u"sections"_q).toArray();
-				for (const auto &value : need) {
-					sections.push_back(value);
-					job->progress.requested.push_back(value.toString());
-				}
-				job->prepared.insert(u"sections"_q, sections);
-				job->messages.push_back(QJsonObject{
-					{ u"role"_q, u"assistant"_q },
-					{ u"content"_q, answer },
-				});
-				job->messages.push_back(QJsonObject{
-					{ u"role"_q, u"user"_q },
-					{ u"content"_q, checked.value(u"fix"_q).toString() },
-				});
-				job->request();
-				return;
-			}
-			const auto errors = Strings(checked.value(u"errors"_q).toArray());
-			job->progress.errors = errors;
-			if (errors.isEmpty()) {
-				const auto saved = Call(u"port_save"_q, QJsonObject{
-					{ u"code"_q, checked.value(u"code"_q) },
-					{ u"prepared"_q, job->prepared },
-				}).toString();
-				if (saved.isEmpty()) {
-					job->progress.error = tr::lng_exd_plugins_install_failed(
-						tr::now);
-					finish(Progress::Stage::Failed);
-					return;
-				}
-				job->progress.path = saved;
-				finish(Progress::Stage::Done);
-				return;
-			}
-			job->progress.fixed += int(errors.size());
-			if (job->progress.attempt >= job->progress.attempts) {
-				finish(Progress::Stage::Failed);
-				return;
-			}
-			job->messages.push_back(QJsonObject{
-				{ u"role"_q, u"assistant"_q },
-				{ u"content"_q, answer },
-			});
-			job->messages.push_back(QJsonObject{
-				{ u"role"_q, u"user"_q },
-				{ u"content"_q, checked.value(u"fix"_q).toString() },
-			});
-			job->request();
-		});
-	};
-	crl::on_main([=] {
-		if (const auto strong = weak.lock(); strong && strong->request) {
-			strong->request();
-		}
-	});
-	return job;
-}
-
-void Cancel(const std::shared_ptr<Job> &job) {
-	if (!job) {
-		return;
-	}
-	Log(job, u"canceled"_q);
-	job->canceled = true;
-	job->update = nullptr;
-	job->request = nullptr;
-	if (job->reply) {
-		job->reply->abort();
-	}
+	return !info.value(u"desktop"_q).toBool()
+		&& ((info.value(u"format"_q).toString() != u"elyx"_q)
+			|| info.value(u"has_dex"_q).toBool());
 }
 
 int ProvidersCount() {

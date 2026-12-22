@@ -8,6 +8,7 @@
 #include "storage/storage_account.h"
 #include "ui/widgets/separate_panel.h"
 #include "ui/rp_widget.h"
+#include "webview/webview_data_stream_memory.h"
 #include "webview/webview_embed.h"
 #include "webview/webview_interface.h"
 #include "window/window_controller.h"
@@ -185,6 +186,7 @@ void Open(const QString &payload) {
 		if (uri.startsWith(u"about:"_q)
 			|| uri.startsWith(u"data:"_q)
 			|| uri.startsWith(baseUrl)
+			|| uri.startsWith(u"http://desktop-app-resource/exd/"_q)
 			|| (!url.isEmpty() && SameOrigin(url, uri))) {
 			return true;
 		}
@@ -233,6 +235,24 @@ void Open(const QString &payload) {
 			+ html;
 		if (Platform::IsLinux()) {
 			webview->loadHtml(document, baseUrl);
+		} else if (Platform::IsWindows()) {
+			const auto bytes = document.toUtf8();
+			webview->setDataRequestHandler([=](Webview::DataRequest request) {
+				const auto pos = request.id.find('#');
+				const auto path = (pos == std::string::npos)
+					? request.id
+					: request.id.substr(0, pos);
+				if (path != "exd/page.html") {
+					return Webview::DataResult::Failed;
+				}
+				request.done({
+					.stream = std::make_unique<Webview::DataStreamFromMemory>(
+						bytes,
+						"text/html; charset=utf-8"),
+				});
+				return Webview::DataResult::Done;
+			});
+			webview->navigateToData(u"exd/page.html"_q);
 		} else {
 			webview->navigate(u"data:text/html;charset=utf-8;base64,"_q
 				+ QString::fromLatin1(document.toUtf8().toBase64()));

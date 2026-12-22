@@ -6,12 +6,16 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "core/launcher.h"
+#include "exd/exd_plugin_porter.h"
 
 extern "C" {
 #include <openssl/crypto.h>
 } // extern "C"
 
 int main(int argc, char *argv[]) {
+	if (Exd::PluginPorter::CheckRequested(argc, argv)) {
+		return Exd::PluginPorter::RunCheckProcess(argc, argv);
+	}
 	// OpenSSL's own atexit handler runs OPENSSL_cleanup() on the main thread
 	// and frees the library globals while detached background tasks can still
 	// be inside OpenSSL, so an ordinary quit can fault on a worker thread.

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/ui/dialogs_topics_view.h"
+#include "exd/exd_loading_glare.h"
 
 #include "core/ui_integration.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -211,9 +212,16 @@ void TopicsView::paint(
 	rect.setWidth(rect.width() - _lastTopicJumpGeometry.rightCut);
 	auto skipBig = _jumpToTopic && !context.active;
 	if (_titles.empty()) {
-		const auto text = _allLoaded
-			? tr::lng_filters_no_chats(tr::now)
-			: tr::lng_contacts_loading(tr::now);
+		if (!_allLoaded) {
+			const auto h = st::normalFont->height;
+			Exd::PaintLoading(
+				p,
+				QRect(rect.x(), rect.y() + h / 4, rect.width() * 2 / 3, h / 2),
+				h / 4,
+				context.paused);
+			return;
+		}
+		const auto text = tr::lng_filters_no_chats(tr::now);
 		p.drawText(
 			rect.x(),
 			rect.y() + st::normalFont->ascent,

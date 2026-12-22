@@ -1,4 +1,5 @@
 #include "settings/detailed_settings_button.h"
+#include "exd/exd_grouped_row.h"
 
 #include "ui/wrap/vertical_layout.h"
 #include "ui/painter.h"
@@ -124,10 +125,12 @@ void DetailedSettingsButton::onStateChanged(
 void DetailedSettingsButton::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	const auto over = isOver() || isDown();
-	p.fillRect(
-		e->rect(),
-		over ? _style.button.textBgOver : _style.button.textBg);
-	paintRipple(p, 0, 0);
+	if (!Exd::Md3::PaintRow(p, this, over, [&] { paintRipple(p, 0, 0); })) {
+		p.fillRect(
+			e->rect(),
+			over ? _style.button.textBgOver : _style.button.textBg);
+		paintRipple(p, 0, 0);
+	}
 
 	paintIcon(p);
 

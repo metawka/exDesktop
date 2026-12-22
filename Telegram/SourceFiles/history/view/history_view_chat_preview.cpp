@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_chat_preview.h"
+#include "exd/exd_plugins.h"
 
 #include "apiwrap.h"
 #include "base/unixtime.h"
@@ -1058,6 +1059,18 @@ ChatPreview MakeChatPreview(
 	};
 	const auto menu = result.menu.get();
 
+	const auto previewDialog = double(
+		Exd::Plugins::DialogId(thread->owningHistory()->peer));
+	Exd::Plugins::NotifySite(u"chat_preview"_q, {
+		{ u"dialog_id"_q, previewDialog },
+		{ u"open"_q, true },
+	});
+	menu->lifetime().add([=] {
+		Exd::Plugins::NotifySite(u"chat_preview"_q, {
+			{ u"dialog_id"_q, previewDialog },
+			{ u"open"_q, false },
+		});
+	});
 	auto action = base::make_unique_q<Item>(menu->menu(), thread);
 	result.actions = action->actions();
 	menu->addAction(std::move(action));

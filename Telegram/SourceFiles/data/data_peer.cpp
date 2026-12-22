@@ -6,6 +6,8 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_peer.h"
+#include "exd/exd_plugins.h"
+#include "exd/exd_loading_glare.h"
 #include "ui/painter.h"
 #include "exd/exd_utils.h"
 #include "exd/exd_config.h"
@@ -481,10 +483,25 @@ void PeerData::paintUserpic(
 		size * ratio,
 		context.shape);
 	p.drawImage(QRect(context.position, QSize(size, size)), view.cached);
+	if (!cloud && userpicLoading() && p.device()->devType() == QInternal::Widget) {
+		const auto radius = (context.shape == Ui::PeerUserpicShape::Forum)
+			? int(size * Ui::ForumUserpicRadiusMultiplier())
+			: (context.shape == Ui::PeerUserpicShape::Monoforum)
+			? size / 2
+			: size * Ui::UserpicCorners() / 56;
+		Exd::PaintLoading(
+			p,
+			QRect(context.position, QSize(size, size)),
+			radius);
+	}
 }
 
 void PeerData::loadUserpic() {
 	_userpic.load(&session(), userpicOrigin());
+}
+
+bool PeerData::userpicLoading() const {
+	return _userpic.loading();
 }
 
 bool PeerData::hasUserpic() const {
@@ -1618,6 +1635,14 @@ EmojiStatusId PeerData::emojiStatusId() const {
 	if (isSelf() && Exd::Streamer::HideProfile()) {
 		return EmojiStatusId();
 	}
+	if (_emojiStatusId && Exd::Plugins::HasUiHook(u"emoji_status"_q)) {
+		const auto peer = const_cast<PeerData*>(this);
+		if (!Exd::Plugins::SiteValue(u"emoji_status"_q, 1, {
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(peer)) },
+		}).toInt(1)) {
+			return EmojiStatusId();
+		}
+	}
 	return _emojiStatusId;
 }
 
@@ -1646,7 +1671,15 @@ bool PeerData::isVerified() const {
 
 bool PeerData::isPremium() const {
 	if (const auto user = asUser()) {
-		return user->isPremium();
+		const auto result = user->isPremium();
+		if (user->isSelf()
+			|| !Exd::Plugins::HasUiHook(u"user_premium"_q)) {
+			return result;
+		}
+		const auto peer = const_cast<PeerData*>(this);
+		return Exd::Plugins::SiteValue(u"user_premium"_q, result, {
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(peer)) },
+		}).toBool(result);
 	}
 	return false;
 }
@@ -1758,12 +1791,23 @@ void PeerData::setStoriesHidden(bool hidden) {
 }
 
 Ui::BotVerifyDetails *PeerData::botVerifyDetails() const {
-	if (const auto user = asUser()) {
-		return user->botVerifyDetails();
-	} else if (const auto channel = asChannel()) {
-		return channel->botVerifyDetails();
+	const auto result = [&]() -> Ui::BotVerifyDetails* {
+		if (const auto user = asUser()) {
+			return user->botVerifyDetails();
+		} else if (const auto channel = asChannel()) {
+			return channel->botVerifyDetails();
+		}
+		return nullptr;
+	}();
+	if (result && Exd::Plugins::HasUiHook(u"bot_verify"_q)) {
+		const auto peer = const_cast<PeerData*>(this);
+		if (!Exd::Plugins::SiteValue(u"bot_verify"_q, true, {
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(peer)) },
+		}).toBool(true)) {
+			return nullptr;
+		}
 	}
-	return nullptr;
+	return result;
 }
 
 Data::Forum *PeerData::forum() const {

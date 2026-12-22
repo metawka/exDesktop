@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "mainwidget.h"
+#include "exd/exd_plugins.h"
 
 #include "exd/exd_md3.h"
 #include "base/call_delayed.h"
@@ -1010,6 +1011,17 @@ void MainWidget::createPlayer() {
 			_controller->showMessage(item);
 		});
 
+		_player->entity()->exdBubblesChanged(
+		) | rpl::on_next([=] {
+			const auto section = exdMainSection();
+			if (section->exdTopOverlay() > 0) {
+				section->update(
+					0,
+					0,
+					section->width(),
+					section->exdTopOverlay() + style::ConvertScale(4));
+			}
+		}, _player->lifetime());
 		_player->entity()->togglePlaylistRequests(
 		) | rpl::on_next([=](bool shown) {
 			if (!shown) {
@@ -1050,6 +1062,9 @@ void MainWidget::playerHeightUpdated() {
 	}
 	auto playerHeight = _player->contentHeight();
 	if (playerHeight != _playerHeight) {
+		Exd::Plugins::NotifySite(u"player_mini"_q, {
+			{ u"height"_q, playerHeight },
+		});
 		_contentScrollAddToY += playerHeight - _playerHeight;
 		_playerHeight = playerHeight;
 		updateControlsGeometry();
@@ -2181,11 +2196,16 @@ Window::SectionSlideParams MainWidget::prepareShowAnimation(
 Window::SectionSlideParams MainWidget::prepareMainSectionAnimation(
 		Window::SectionWidget *section,
 		bool fromBottom) {
-	return prepareShowAnimation(section->hasTopBarShadow(), fromBottom);
+	auto result = prepareShowAnimation(
+		section->hasTopBarShadow(),
+		fromBottom);
+	exdAlignCache(result.oldContentCache, section);
+	return result;
 }
 
 Window::SectionSlideParams MainWidget::prepareHistoryAnimation(PeerId historyPeerId) {
 	auto result = prepareShowAnimation(historyPeerId != 0, false);
+	exdAlignCache(result.oldContentCache, _history.get());
 	if (!historyPeerId
 		&& !isOneColumn()
 		&& _thirdSection
@@ -2204,7 +2224,7 @@ Window::SectionSlideParams MainWidget::prepareHistoryAnimation(PeerId historyPee
 		{
 			auto p = QPainter(&composed);
 			p.drawPixmap(0, 0, main);
-			p.drawPixmap(mainWidth, -getMainSectionTop(), third);
+			p.drawPixmap(mainWidth, -exdSectionTop(_history.get()), third);
 		}
 		result.oldContentCache = std::move(composed);
 	}
@@ -2354,6 +2374,13 @@ void MainWidget::showNewSection(
 			newMainGeometry);
 	Assert(newMainSection || newThirdSection);
 
+	if (newMainSection && newMainSection->exdTopOverlaySupported()) {
+		exdApplyOverlay(newMainSection.data());
+		const auto top = exdSectionTop(newMainSection.data());
+		newMainSection->setGeometryWithTopMoved(
+			QRect(_history->x(), top, _history->width(), height() - top),
+			0);
+	}
 	if (newMainSection
 		&& _thirdSection
 		&& !isOneColumn()
@@ -2364,11 +2391,12 @@ void MainWidget::showNewSection(
 		_exdNoThirdRestore = true;
 		updateControlsGeometry();
 		_exdNoThirdRestore = false;
+		const auto top = exdSectionTop(newMainSection.data());
 		newMainSection->setGeometry(QRect(
 			_history->x(),
-			mainSectionTop,
+			top,
 			_history->width(),
-			height() - mainSectionTop));
+			height() - top));
 	}
 
 	const auto fromBottom = params.slideFromBottom
@@ -2915,6 +2943,52 @@ int MainWidget::getMainSectionTop() const {
 	return _callTopBarHeight + _exportTopBarHeight + _playerHeight;
 }
 
+Window::AbstractSectionWidget *MainWidget::exdMainSection() const {
+	return _mainSection
+		? static_cast<Window::AbstractSectionWidget*>(_mainSection.data())
+		: static_cast<Window::AbstractSectionWidget*>(_history.get());
+}
+
+int MainWidget::exdSectionTop(
+		Window::AbstractSectionWidget *section) const {
+	return getMainSectionTop()
+		- ((section && section->exdTopOverlaySupported())
+			? _playerHeight
+			: 0);
+}
+
+void MainWidget::exdApplyOverlay(
+		not_null<Window::AbstractSectionWidget*> section) {
+	const auto overlay = section->exdTopOverlaySupported()
+		? _playerHeight
+		: 0;
+	section->exdSetTopOverlay(overlay, [=] {
+		return (_player && !_player->isHidden())
+			? _player->entity()->exdBubbles()
+			: std::vector<QRect>();
+	});
+}
+
+void MainWidget::exdAlignCache(
+		QPixmap &cache,
+		Window::AbstractSectionWidget *section) const {
+	const auto shift = exdSectionTop(section) - exdSectionTop(exdMainSection());
+	if (!shift || cache.isNull()) {
+		return;
+	}
+	const auto ratio = style::DevicePixelRatio();
+	auto result = QPixmap(
+		cache.width(),
+		std::max(cache.height() - shift * ratio, 1));
+	result.setDevicePixelRatio(ratio);
+	result.fill(st::windowBg->c);
+	{
+		auto p = QPainter(&result);
+		p.drawPixmap(0, -shift, cache);
+	}
+	cache = std::move(result);
+}
+
 int MainWidget::getThirdSectionTop() const {
 	return 0;
 }
@@ -3079,6 +3153,13 @@ void MainWidget::updateControlsGeometry() {
 		_thirdShadow.destroy();
 	}
 	const auto mainSectionTop = getMainSectionTop();
+	exdApplyOverlay(_history.get());
+	if (_player) {
+		_player->entity()->exdSetOverlay(
+			exdMainSection()->exdTopOverlaySupported(),
+			exdMainSection()->exdPlainBackground(),
+			[=] { return exdMainSection()->exdTopOverlayGlass(); });
+	}
 	auto dialogsWidth = _dialogs
 		? int(base::SafeRound(_a_dialogsWidth.value(_dialogsWidth)))
 		: isOneColumn()
@@ -3112,8 +3193,9 @@ void MainWidget::updateControlsGeometry() {
 				mainSectionGeometry,
 				_contentScrollAddToY);
 		}
+		const auto historyTop = exdSectionTop(_history.get());
 		_history->setGeometryWithTopMoved(
-			mainSectionGeometry,
+			QRect(0, historyTop, dialogsWidth, height() - historyTop),
 			_contentScrollAddToY);
 		if (_hider) _hider->setGeometry(0, 0, dialogsWidth, height());
 	} else {
@@ -3177,11 +3259,12 @@ void MainWidget::updateControlsGeometry() {
 				dialogsWidth,
 				_callTopBarHeight + _exportTopBarHeight);
 		}
+		const auto historyTop = exdSectionTop(_history.get());
 		_history->setGeometryWithTopMoved(QRect(
 			dialogsWidth,
-			mainSectionTop,
+			historyTop,
 			mainSectionWidth,
-			height() - mainSectionTop
+			height() - historyTop
 		), _contentScrollAddToY);
 		if (_hider) {
 			_hider->setGeometryToLeft(
@@ -3192,11 +3275,13 @@ void MainWidget::updateControlsGeometry() {
 		}
 	}
 	if (_mainSection) {
+		exdApplyOverlay(_mainSection.data());
+		const auto sectionTop = exdSectionTop(_mainSection.data());
 		const auto mainSectionGeometry = QRect(
 			_history->x(),
-			mainSectionTop,
+			sectionTop,
 			_history->width(),
-			height() - mainSectionTop);
+			height() - sectionTop);
 		_mainSection->setGeometryWithTopMoved(
 			mainSectionGeometry,
 			_contentScrollAddToY);
@@ -3658,7 +3743,7 @@ void MainWidget::updateWindowAdaptiveLayout() {
 }
 
 int MainWidget::backgroundFromY() const {
-	return -getMainSectionTop();
+	return -exdSectionTop(exdMainSection());
 }
 
 bool MainWidget::contentOverlapped(const QRect &globalRect) {

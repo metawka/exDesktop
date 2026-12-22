@@ -584,10 +584,17 @@ bool UiIntegration::handleUrlClick(
 		return true;
 	}
 
-	if (!local.startsWith(u"tg://"_q, Qt::CaseInsensitive)
-		&& !local.startsWith(u"internal:"_q, Qt::CaseInsensitive)
-		&& Exd::Plugins::InterceptUrl(url)) {
-		return true;
+	if (!local.startsWith(u"internal:"_q, Qt::CaseInsensitive)) {
+		const auto internal = local.startsWith(
+			u"tg://"_q,
+			Qt::CaseInsensitive);
+		if ((!internal && Exd::Plugins::InterceptUrl(url))
+			|| Exd::Plugins::SiteCancelled(u"link_open"_q, {
+				{ u"url"_q, internal ? local : url },
+				{ u"internal"_q, internal },
+			})) {
+			return true;
+		}
 	}
 	using Kind = Api::FeedEventKind;
 	if (UrlClickHandler::IsEmail(url)) {

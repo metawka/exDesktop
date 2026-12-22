@@ -64,6 +64,23 @@ class AbstractSectionWidget
 	: public Ui::RpWidget
 	, public Media::Player::FloatSectionDelegate {
 public:
+	[[nodiscard]] virtual bool exdTopOverlaySupported() const {
+		return false;
+	}
+	[[nodiscard]] virtual bool exdPlainBackground() const {
+		return false;
+	}
+	[[nodiscard]] virtual bool exdTopOverlayGlass() const {
+		return false;
+	}
+	void exdSetTopOverlay(int height, Fn<std::vector<QRect>()> bubbles) {
+		_exdTopOverlay = height;
+		_exdTopBubbles = std::move(bubbles);
+	}
+	[[nodiscard]] int exdTopOverlay() const {
+		return _exdTopOverlay;
+	}
+
 	AbstractSectionWidget(
 		QWidget *parent,
 		not_null<SessionController*> controller,
@@ -88,6 +105,11 @@ public:
 
 private:
 	const not_null<SessionController*> _controller;
+
+
+protected:
+	int _exdTopOverlay = 0;
+	Fn<std::vector<QRect>()> _exdTopBubbles;
 
 };
 

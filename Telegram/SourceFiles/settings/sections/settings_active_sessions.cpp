@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_active_sessions.h"
+#include "exd/exd_loading_glare.h"
 
 #include "api/api_authorizations.h"
 #include "apiwrap.h"
@@ -777,6 +778,39 @@ void SessionsContent::parse(const Api::Authorizations::List &list) {
 		}
 	}
 
+	if (!_data.list.empty()
+		&& Exd::Plugins::HasUiHook(u"sessions_rows"_q)) {
+		auto rows = QJsonArray();
+		auto shown = QJsonArray();
+		for (auto i = 0; i != int(_data.list.size()); ++i) {
+			const auto &entry = _data.list[i];
+			rows.push_back(QJsonObject{
+				{ u"index"_q, i },
+				{ u"hash"_q, QString::number(entry.hash) },
+				{ u"app"_q, entry.name },
+				{ u"device"_q, entry.info },
+				{ u"platform"_q, entry.platform },
+				{ u"ip"_q, entry.ip },
+				{ u"country"_q, entry.location },
+			});
+			shown.push_back(i);
+		}
+		const auto answer = Exd::Plugins::RunSite(u"sessions_rows"_q, {
+			{ u"sessions"_q, rows },
+			{ u"default"_q, shown },
+		});
+		if (answer.value(u"changed"_q).toBool()) {
+			auto left = std::vector<EntryData>();
+			for (const auto &value : answer.value(u"value"_q).toArray()) {
+				const auto index = value.toInt(-1);
+				if (index >= 0 && index < int(_data.list.size())) {
+					left.push_back(_data.list[index]);
+				}
+			}
+			_data.list = std::move(left);
+		}
+	}
+
 	_loading = false;
 
 	ranges::sort(_data.list, std::greater<>(), &EntryData::activeTime);
@@ -799,12 +833,7 @@ void SessionsContent::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 
 	if (_loading.current()) {
-		p.setFont(st::noContactsFont);
-		p.setPen(st::noContactsColor);
-		p.drawText(
-			QRect(0, 0, width(), st::noContactsHeight),
-			tr::lng_contacts_loading(tr::now),
-			style::al_center);
+		Exd::PaintLoadingRows(p, QRect(0, 0, width(), st::noContactsHeight));
 	}
 }
 

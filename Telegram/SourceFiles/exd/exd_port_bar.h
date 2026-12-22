@@ -1,5 +1,6 @@
 #pragma once
 
+#include "base/unique_qptr.h"
 #include "ui/wrap/slide_wrap.h"
 #include "ui/effects/radial_animation.h"
 #include "ui/widgets/shadow.h"
@@ -8,6 +9,7 @@
 
 namespace Ui {
 class RippleButton;
+class PopupMenu;
 } // namespace Ui
 
 namespace Exd {
@@ -40,6 +42,7 @@ private:
 	Ui::Text::String _title;
 	Ui::Text::String _info;
 	Ui::RadialAnimation _radial;
+	base::unique_qptr<Ui::PopupMenu> _menu;
 
 };
 

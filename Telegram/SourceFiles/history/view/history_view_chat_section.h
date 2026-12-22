@@ -351,6 +351,8 @@ private:
 	void updateControlsGeometry();
 	void exdUpdateGlass(bool active, int top, int bottom);
 	[[nodiscard]] Exd::GlassLayout exdGlassLayout() const;
+	[[nodiscard]] bool exdTopOverlaySupported() const override;
+	[[nodiscard]] bool exdTopOverlayGlass() const override;
 	[[nodiscard]] bool exdSuggestShown() const;
 	void exdPaintSuggest(QPainter &p);
 	void updateAdaptiveLayout();

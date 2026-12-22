@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_values.h"
+#include "exd/exd_plugins.h"
 #include "exd/exd_config.h"
 #include "exd/exd_streamer.h"
 
@@ -146,7 +147,13 @@ rpl::producer<TextWithEntities> PhoneValue(not_null<UserData*> user) {
 				break;
 			}
 		}
-		return tr::marked(Ui::FormatPhone(user->phone()));
+		const auto phone = Ui::FormatPhone(user->phone());
+		return tr::marked(phone.isEmpty()
+			? phone
+			: Exd::Plugins::SiteValue(
+				u"phone_format"_q,
+				phone,
+				{ { u"phone"_q, user->phone() } }).toString());
 	});
 }
 

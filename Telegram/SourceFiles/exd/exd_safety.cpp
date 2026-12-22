@@ -467,7 +467,11 @@ void SetupSecretBar(
 			anim::easeOutCubic);
 		layout();
 	};
-	field->changes() | rpl::on_next(refresh, bar->lifetime());
+	rpl::merge(
+		field->changes() | rpl::to_empty,
+		field->shownValue() | rpl::to_empty,
+		Config::Instance().boolChanges(u"exd_paste_guard"_q) | rpl::to_empty
+	) | rpl::on_next(refresh, bar->lifetime());
 	std::move(area) | rpl::on_next([=](QRect rect) {
 		state->area = rect;
 		layout();

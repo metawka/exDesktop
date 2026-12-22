@@ -12,7 +12,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "countries/countries_instance.h" // Countries::Groups
 #include "data/data_user.h"
+#include "exd/exd_grouped_row.h"
 #include "intro/intro_code.h"
+#include "intro/intro_country.h"
 #include "intro/intro_email.h"
 #include "intro/intro_qr.h"
 #include "lang/lang_keys.h"
@@ -57,17 +59,30 @@ PhoneWidget::PhoneWidget(
 	style::Md3Enabled() ? st::exdIntroCountry : st::introCountry)
 , _code(
 	this,
-	style::Md3Enabled() ? st::exdIntroCountryCode : st::introCountryCode)
+	st::exdIntroCountryCode)
 , _phone(
 	this,
-	style::Md3Enabled() ? st::exdIntroPhone : st::introPhone,
+	st::exdIntroPhone,
 	[](const QString &s) { return Countries::Groups(s); })
 , _checkRequestTimer([=] { checkRequest(); }) {
 	_code->setAccessibleName(tr::lng_country_code(tr::now));
 	_phone->setAccessibleName(tr::lng_phone_number(tr::now));
-	ExdSetupFieldCard(_country.data());
-	ExdSetupFieldCard(_code.data());
-	ExdSetupFieldCard(_phone.data());
+	_country->exdSetRow([=] {
+		if (!animating()) {
+			getData()->country = _country->iso();
+			goNext<CountryWidget>();
+		}
+	});
+	ExdSetupRowCard(this, { _code.data(), _phone.data() });
+	getData()->exdCountryChosen.events() | rpl::on_next([=] {
+		const auto code = base::take(getData()->exdCountryCode);
+		_country->chooseCountry(getData()->country);
+		if (!code.isEmpty()) {
+			_code->codeSelected(code);
+			_phone->chooseCode(code);
+		}
+		exdPlaceFields();
+	}, lifetime());
 	_phone->frontBackspaceEvent(
 	) | rpl::on_next([=](not_null<QKeyEvent*> e) {
 		_code->startErasing(e);
@@ -93,8 +108,8 @@ PhoneWidget::PhoneWidget(
 	connect(_phone, &Ui::PhonePartInput::changed, [=] { phoneChanged(); });
 	connect(_code, &Ui::CountryCodeInput::changed, [=] { phoneChanged(); });
 
-	setTitleText(tr::lng_phone_title());
-	setDescriptionText(tr::lng_phone_desc());
+	setTitleText(tr::lng_exd_intro_phone());
+	setDescriptionText(tr::lng_exd_intro_phone_about());
 	getData()->updated.events(
 	) | rpl::on_next([=] {
 		countryChanged();
@@ -113,20 +128,20 @@ QString PhoneWidget::accessibilityName() {
 }
 
 void PhoneWidget::setupQrLogin() {
-	const auto qrLogin = Ui::CreateChild<Ui::LinkButton>(
+	const auto qrLogin = Ui::CreateChild<Ui::RoundButton>(
 		this,
-		tr::lng_phone_to_qr(tr::now));
+		tr::lng_exd_intro_to_qr(),
+		st::exdIntroText);
+	qrLogin->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
 	qrLogin->show();
 
-	DEBUG_LOG(("PhoneWidget.qrLogin link created and shown."));
-
-	rpl::combine(
-		sizeValue(),
-		qrLogin->widthValue()
-	) | rpl::on_next([=](QSize size, int qrLoginWidth) {
+	sizeValue() | rpl::on_next([=](QSize size) {
 		qrLogin->moveToLeft(
-			(size.width() - qrLoginWidth) / 2,
-			contentTop() + st::introQrLoginLinkTop);
+			contentLeft(),
+			contentTop()
+				+ exdNextTop()
+				+ st::introNextButton.height
+				+ style::ConvertScale(8));
 	}, qrLogin->lifetime());
 
 	qrLogin->setClickedCallback([=] {
@@ -134,12 +149,48 @@ void PhoneWidget::setupQrLogin() {
 	});
 }
 
+int PhoneWidget::exdNextTop() const {
+	return style::ConvertScale(81)
+		+ _country->height()
+		+ Exd::Md3::RowGap()
+		+ _phone->height()
+		+ style::ConvertScale(18);
+}
+
+int PhoneWidget::exdContentHeight() const {
+	return exdNextTop()
+		+ 2 * st::introNextButton.height
+		+ style::ConvertScale(8);
+}
+
+int PhoneWidget::errorTop() const {
+	return contentTop() + exdContentHeight() + style::ConvertScale(8);
+}
+
+void PhoneWidget::exdPlaceFields() {
+	const auto left = contentLeft();
+	const auto full = st::introNextButton.width;
+	const auto &st = st::exdIntroCountryCode;
+	const auto code = st.textMargins.left()
+		+ st.style.font->width(_code->getLastText().isEmpty()
+			? u"+"_q
+			: _code->getLastText())
+		+ st.textMargins.right()
+		+ style::ConvertScale(4);
+	_country->resize(full, style::ConvertScale(52));
+	_country->moveToLeft(left, contentTop() + style::ConvertScale(81));
+	const auto top = _country->y()
+		+ _country->height()
+		+ Exd::Md3::RowGap();
+	_code->resize(code, _code->height());
+	_code->moveToLeft(left, top);
+	_phone->resize(full - code, _phone->height());
+	_phone->moveToLeft(left + code, top);
+}
+
 void PhoneWidget::resizeEvent(QResizeEvent *e) {
 	Step::resizeEvent(e);
-	_country->moveToLeft(contentLeft(), contentTop() + st::introStepFieldTop);
-	auto phoneTop = _country->y() + _country->height() + st::introPhoneTop;
-	_code->moveToLeft(contentLeft(), phoneTop);
-	_phone->moveToLeft(contentLeft() + _country->width() - st::introPhone.width, phoneTop);
+	exdPlaceFields();
 }
 
 void PhoneWidget::showPhoneError(rpl::producer<QString> text) {
@@ -160,6 +211,8 @@ void PhoneWidget::countryChanged() {
 void PhoneWidget::phoneChanged() {
 	_changed = true;
 	hidePhoneError();
+	exdPlaceFields();
+	_filled = (DigitsOnly(_phone->getLastText()).size() > 4);
 }
 
 void PhoneWidget::submit() {

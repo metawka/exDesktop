@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_peer_values.h"
+#include "exd/exd_plugins.h"
 
 #include "exd/exd_config.h"
 #include "exd/exd_utils.h"
@@ -534,7 +535,16 @@ QString OnlineText(not_null<UserData*> user, TimeId now) {
 	if (const auto special = OnlineTextSpecial(user)) {
 		return *special;
 	}
-	return OnlineText(user->lastseen(), now);
+	const auto result = OnlineText(user->lastseen(), now);
+	const auto till = user->lastseen().onlineTill();
+	return (till > 0
+		&& till < now
+		&& Exd::Plugins::HasUiHook(u"last_seen"_q))
+		? Exd::Plugins::SiteValue(
+			u"last_seen"_q,
+			result,
+			{ { u"date"_q, double(till) } }).toString()
+		: result;
 }
 
 QString OnlineTextFull(not_null<UserData*> user, TimeId now) {

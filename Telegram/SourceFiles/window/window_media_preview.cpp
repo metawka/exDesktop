@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_media_preview.h"
+#include "exd/exd_plugins.h"
 
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "chat_helpers/stickers_lottie.h"
@@ -204,7 +205,10 @@ void MediaPreviewWidget::showPreview(
 		not_null<DocumentData*> document) {
 	if (!document
 		|| (!document->isAnimation() && !document->sticker())
-		|| document->isVideoMessage()) {
+		|| document->isVideoMessage()
+		|| Exd::Plugins::SiteCancelled(u"sticker_preview"_q, {
+			{ u"document_id"_q, QString::number(document->id) },
+		})) {
 		hidePreview();
 		return;
 	}

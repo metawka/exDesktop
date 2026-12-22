@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_widget.h"
+#include "exd/exd_chars_counter.h"
+#include "exd/exd_loading_glare.h"
+#include "exd/exd_compose_timing.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "exd/exd_plugins.h"
@@ -605,6 +608,8 @@ HistoryWidget::HistoryWidget(
 					{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_history->peer)) },
 					{ u"scheduled"_q, false },
 					{ u"reply"_q, double(reply.messageId.msg.bare) },
+					{ u"reply_quote"_q, reply.quote.text },
+					{ u"reply_quote_offset"_q, reply.quoteOffset },
 					{ u"reply_dialog"_q, reply.messageId.peer
 						? double(Exd::Plugins::DialogId(_history->owner().peer(reply.messageId.peer)))
 						: 0. },
@@ -2669,6 +2674,7 @@ void HistoryWidget::updateExdMathGhost() {
 }
 
 void HistoryWidget::fieldChanged() {
+	auto timing = Exd::ComposeTiming();
 	if (_peer) {
 		[[maybe_unused]] const auto ignored
 			= Exd::Plugins::InterceptClientEvent(
@@ -2678,6 +2684,7 @@ void HistoryWidget::fieldChanged() {
 					{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_peer)) },
 				});
 	}
+	timing.finishStage("plugins");
 	const auto original = _field->getLastText();
 	updateExdMathGhost();
 	if (const auto math = Exd::InlineMathResult(original)) {
@@ -2692,6 +2699,7 @@ void HistoryWidget::fieldChanged() {
 			_field->setCursorPosition(int(result.size()));
 		});
 	}
+	timing.finishStage("math");
 	if (_stashHintManager) {
 		const auto save = bool(
 			_textUpdateEvents & TextUpdateEvent::SaveDraft);
@@ -2717,7 +2725,9 @@ void HistoryWidget::fieldChanged() {
 		}
 	});
 
+	timing.finishStage("typing");
 	checkCharsCount();
+	timing.finishStage("counter");
 
 	updateSendButtonType();
 	if (!fieldHasSendText()) {
@@ -2736,6 +2746,7 @@ void HistoryWidget::fieldChanged() {
 	updateSendAsFileVisibility();
 	updateExpandButtonVisibility();
 
+	timing.finishStage("controls");
 	_saveCloudDraftTimer.cancel();
 	if (bypassNormalDraftHandling()) {
 		return;
@@ -3452,6 +3463,11 @@ void HistoryWidget::fastShowAtEnd(not_null<History*> history) {
 }
 
 bool HistoryWidget::applyDraft(FieldHistoryAction fieldHistoryAction) {
+	if (_peer && Exd::Plugins::SiteCancelled(u"draft_apply"_q, {
+		{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_peer)) },
+	})) {
+		return false;
+	}
 	if (bypassNormalDraftHandling()) {
 		_draftHeldByRecording = false;
 		clearFieldText(0, fieldHistoryAction);
@@ -6712,7 +6728,7 @@ SendMenu::Details HistoryWidget::saveMenuDetails() const {
 		: SendMenu::Details();
 }
 
-auto HistoryWidget::computeSendButtonType() const {
+Ui::SendButton::Type HistoryWidget::computeSendButtonType() const {
 	using Type = Ui::SendButton::Type;
 
 	if (_editMsgId) {
@@ -6906,7 +6922,17 @@ void HistoryWidget::showAnimated(
 	_showAnimation = std::make_unique<Window::SlideAnimation>();
 	_showAnimation->setDirection(direction);
 	_showAnimation->setRepaintCallback([=] { update(); });
-	_showAnimation->setFinishedCallback([=] { showFinished(); });
+	const auto dialog = _peer ? Exd::Plugins::DialogId(_peer) : 0;
+	_showAnimation->setFinishedCallback([=] {
+		if (dialog) {
+			Exd::Plugins::NotifyScreen(
+				(direction == Window::SlideDirection::FromLeft)
+					? u"chat_visible_back"_q
+					: u"chat_visible"_q,
+				dialog);
+		}
+		showFinished();
+	});
 	_showAnimation->setPixmaps(params.oldContentCache, newContentCache);
 	_showAnimation->start();
 
@@ -6917,6 +6943,11 @@ void HistoryWidget::showFast() {
 	validateSubsectionTabs();
 	exdUpdateHome();
 	show();
+	if (_peer) {
+		Exd::Plugins::NotifyScreen(
+			u"chat_visible"_q,
+			Exd::Plugins::DialogId(_peer));
+	}
 }
 
 void HistoryWidget::showFinished() {
@@ -7741,6 +7772,10 @@ void HistoryWidget::switchToSearch(QString query) {
 			updateControlsGeometry();
 		};
 		const auto from = (PeerData*)nullptr;
+		Exd::Plugins::NotifySite(u"chat_search_toggle"_q, {
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_peer)) },
+			{ u"open"_q, true },
+		});
 		_composeSearch = std::make_unique<HistoryView::ComposeSearch>(
 			this,
 			controller(),
@@ -7767,6 +7802,12 @@ void HistoryWidget::switchToSearch(QString query) {
 		_composeSearch->destroyRequests(
 		) | rpl::take(1) | rpl::on_next([=] {
 			_composeSearch = nullptr;
+			if (_peer) {
+				Exd::Plugins::NotifySite(u"chat_search_toggle"_q, {
+					{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_peer)) },
+					{ u"open"_q, false },
+				});
+			}
 
 			update();
 			setInnerFocus();
@@ -7813,7 +7854,7 @@ void HistoryWidget::toggleKeyboard(bool manual) {
 			_kbScroll->hide();
 			_kbShown = false;
 
-			_field->setMaxHeight(computeMaxFieldHeight());
+			_field->setMaxHeight(std::max(computeMaxFieldHeight(), st::historyComposeField.heightMin));
 
 			_kbReplyTo = nullptr;
 			if (!readyToForward()
@@ -7840,7 +7881,7 @@ void HistoryWidget::toggleKeyboard(bool manual) {
 		_kbScroll->hide();
 		_kbShown = false;
 
-		_field->setMaxHeight(computeMaxFieldHeight());
+		_field->setMaxHeight(std::max(computeMaxFieldHeight(), st::historyComposeField.heightMin));
 
 		_kbReplyTo = (false
 			|| _peer->isChat()
@@ -7865,7 +7906,7 @@ void HistoryWidget::toggleKeyboard(bool manual) {
 		const auto kbheight = std::min(
 			_keyboard->height(),
 			maxheight - (maxheight / 2));
-		_field->setMaxHeight(maxheight - kbheight);
+		_field->setMaxHeight(std::max(maxheight - kbheight, st::historyComposeField.heightMin));
 
 		_kbReplyTo = (false
 			|| _peer->isChat()
@@ -7929,7 +7970,7 @@ void HistoryWidget::showMembersDropdown() {
 		_membersDropdown->resizeToWidth(st::membersInnerWidth);
 
 		_membersDropdown->setMaxHeight(countMembersDropdownHeightMax());
-		_membersDropdown->moveToLeft(0, _topBar->height());
+		_membersDropdown->moveToLeft(0, _topBar->bottomNoMargins());
 		_membersDropdown->setHiddenCallback([this] {
 			_membersDropdown.destroyDelayed();
 		});
@@ -8042,13 +8083,23 @@ void HistoryWidget::exdUpdateHome() {
 				crl::on_main(this, [=] { exdUpdateHome(); });
 			}, _exdHome->lifetime());
 		}
-		_exdHome->setGeometry(rect());
+		_exdHome->setGeometry(rect().adjusted(0, _exdTopOverlay, 0, 0));
 		_exdHome->show();
 		_exdHome->raise();
 	} else if (_exdHome) {
 		_exdHome->hide();
 		_exdHome->resetPrivacy();
 	}
+}
+
+bool HistoryWidget::exdTopOverlaySupported() const {
+	return style::Md3Grouped()
+		&& _topBar->exdFloating()
+		&& Exd::Md3::FloatingField();
+}
+
+bool HistoryWidget::exdTopOverlayGlass() const {
+	return _showAnimation || _list;
 }
 
 int HistoryWidget::exdBottomSkip() const {
@@ -8076,12 +8127,6 @@ QRect HistoryWidget::exdFieldPill() const {
 		|| _previewDrawPreview
 		|| _suggestOptions;
 	const auto &margins = st::historyComposePillMargins;
-	const auto type = _send->type();
-	const auto sendInside = (type == Ui::SendButton::Type::Record)
-		|| (type == Ui::SendButton::Type::Round);
-	const auto right = (!_send->isHidden() && !sendInside)
-		? _send->x()
-		: width();
 	const auto top = _field->y()
 		- st::historySendPadding
 		- extra
@@ -8090,7 +8135,7 @@ QRect HistoryWidget::exdFieldPill() const {
 		+ fieldHeight()
 		+ st::historySendPadding
 		+ extra;
-	return QRect(0, top, right, bottom - top).marginsRemoved(margins);
+	return QRect(0, top, width(), bottom - top).marginsRemoved(margins);
 }
 
 Exd::GlassLayout HistoryWidget::exdGlassLayout() const {
@@ -8120,7 +8165,16 @@ Exd::GlassLayout HistoryWidget::exdGlassLayout() const {
 			});
 		}
 	};
-	const auto first = st::exdTopBarPlaqueMargins.top();
+	if (_exdTopOverlay > 0 && _exdTopBubbles) {
+		for (const auto &bubble : _exdTopBubbles()) {
+			result.shapes.push_back({
+				.rect = bubble,
+				.radius = bubble.height() / 2,
+				.base = st::topBarBg->c,
+			});
+		}
+	}
+	const auto first = _exdTopOverlay + st::exdTopBarPlaqueMargins.top();
 	const auto left = _subsectionTabs ? _subsectionTabs->leftSkip() : 0;
 	const auto bar = _topBar->bottomNoMargins();
 	if (left > 0) {
@@ -8203,6 +8257,7 @@ bool HistoryWidget::textExceedsMaxSize() const {
 
 void HistoryWidget::updateAiButtonVisibility() {
 	const auto hidden = !hasEnoughLinesForAi()
+		|| !Exd::Plugins::SiteValue(u"ai_button"_q, true).toBool(true)
 		|| !_send->isVisible()
 		|| !_field->isVisible();
 	if (_aiButton->isHidden() == hidden) {
@@ -8425,7 +8480,7 @@ void HistoryWidget::moveFieldControls() {
 		&& (st::historyComposePillRadius > 0);
 	_fieldBarCancel->moveToRight(
 		exdFloating
-			? (_send->width() + st::historyComposePillMargins.right())
+			? st::historyComposePillMargins.right()
 			: 0,
 		_field->y()
 			- st::historySendPadding
@@ -8433,9 +8488,12 @@ void HistoryWidget::moveFieldControls() {
 			- exdExtra
 			+ (exdFloating ? st::historyComposePillMargins.top() : 0));
 	if (_exdCharsCounter) {
-		_exdCharsCounter->moveToLeft(
-			left + _field->width() + st::exdCharsCounterSkip / 2,
-			buttonsBottom + (_attachToggle->height() - _exdCharsCounter->height()) / 2);
+		const auto pill = exdFieldPill();
+		_exdCharsCounter->moveToRight(
+			std::max(width() - pill.x() - pill.width(), 0)
+				+ style::ConvertScale(16),
+			pill.y() - st::exdCharsCounterSkip - _exdCharsCounter->height(),
+			width());
 		_exdCharsCounter->raise();
 	}
 	if (_inlineResults) {
@@ -8501,10 +8559,6 @@ void HistoryWidget::updateFieldSize() {
 		fieldWidth -= _ttlInfo->width();
 	}
 
-	if (_exdCharsCounter) {
-		fieldWidth = std::max(1, fieldWidth
-			- _exdCharsCounter->width() - st::exdCharsCounterSkip);
-	}
 	if (_fieldDisabled) {
 		_fieldDisabled->resize(width(), st::historySendSize.height());
 	}
@@ -9068,7 +9122,7 @@ void HistoryWidget::updateControlsGeometry() {
 	const auto width = this->width();
 
 	_topBar->resizeToWidth(width);
-	_topBar->moveToLeft(0, 0);
+	_topBar->moveToLeft(0, _exdTopOverlay);
 
 	const auto tabsLeftSkip = _subsectionTabs
 		? _subsectionTabs->leftSkip()
@@ -9955,7 +10009,7 @@ void HistoryWidget::updateBotKeyboard(History *h, bool force) {
 			const auto kbheight = hasMarkup
 				? std::min(_keyboard->height(), maxheight - (maxheight / 2))
 				: 0;
-			_field->setMaxHeight(maxheight - kbheight);
+			_field->setMaxHeight(std::max(maxheight - kbheight, st::historyComposeField.heightMin));
 			_kbShown = hasMarkup;
 			_kbReplyTo = (_peer->isChat()
 					|| _peer->isChannel()
@@ -9974,7 +10028,7 @@ void HistoryWidget::updateBotKeyboard(History *h, bool force) {
 				_botKeyboardShow->show();
 				_botCommandStart->hide();
 			}
-			_field->setMaxHeight(computeMaxFieldHeight());
+			_field->setMaxHeight(std::max(computeMaxFieldHeight(), st::historyComposeField.heightMin));
 			_kbShown = false;
 			_kbReplyTo = nullptr;
 			if (!readyToForward()
@@ -9993,7 +10047,7 @@ void HistoryWidget::updateBotKeyboard(History *h, bool force) {
 			_botKeyboardShow->hide();
 			_botCommandStart->setVisible(!_editMsgId);
 		}
-		_field->setMaxHeight(computeMaxFieldHeight());
+		_field->setMaxHeight(std::max(computeMaxFieldHeight(), st::historyComposeField.heightMin));
 		_kbShown = false;
 		_kbReplyTo = nullptr;
 		if (!readyToForward()
@@ -10038,7 +10092,7 @@ void HistoryWidget::botCallbackSent(not_null<HistoryItem*> item) {
 int HistoryWidget::computeMaxFieldHeight() const {
 	const auto pinnedBar = visiblePinnedBar();
 	const auto available = height()
-		- _topBar->height()
+		- _topBar->bottomNoMargins()
 		- (_paysStatus ? _paysStatus->bar().height() : 0)
 		- (_contactStatus ? _contactStatus->bar().height() : 0)
 		- (_businessBotStatus ? _businessBotStatus->bar().height() : 0)
@@ -11343,7 +11397,7 @@ void HistoryWidget::checkCharsLimitation() {
 		_charsLimitation = nullptr;
 		if (_exdCharsCounter) {
 			_exdCharsCounter = nullptr;
-			updateFieldSize();
+			updateField();
 		}
 		return;
 	}
@@ -11370,30 +11424,19 @@ void HistoryWidget::checkCharsLimitation() {
 	} else if (counter && count > 0) {
 		_charsLimitation = nullptr;
 		if (!_exdCharsCounter) {
-			_exdCharsCounter = base::make_unique_q<Ui::FlatLabel>(
-				this,
-				st::exdCharsCounter);
-			_exdCharsCounter->setAttribute(Qt::WA_TransparentForMouseEvents);
+			_exdCharsCounter = base::make_unique_q<Exd::CharsCounter>(this);
 			_exdCharsCounter->setVisible(!_field->isHidden());
-			_exdCharsCountShown = -1;
 		}
-		const auto text = QString::number(count);
-		if (_exdCharsCountShown != count) {
-			_exdCharsCountShown = count;
-			_exdCharsCounter->setText(text);
-			const auto oldWidth = _exdCharsCounter->width();
-			_exdCharsCounter->resizeToWidth(
-				st::exdCharsCounter.style.font->width(text) + 1);
-			if (!hadCounter || oldWidth != _exdCharsCounter->width()) {
-				updateFieldSize();
-			}
+		if (_exdCharsCounter->setCount(count, maxTextSize) || !hadCounter) {
+			moveFieldControls();
+			updateField();
 		}
 	} else {
 		_charsLimitation = nullptr;
 		_exdCharsCounter = nullptr;
 	}
 	if (hadCounter && !_exdCharsCounter) {
-		updateFieldSize();
+		updateField();
 	}
 }
 
@@ -12129,11 +12172,21 @@ void HistoryWidget::updateTopBarChooseForReport() {
 
 void HistoryWidget::updateTopBarSelection(bool keepFocus) {
 	if (!_list) {
+		Exd::Plugins::SetSelection(0, {});
 		_topBar->showSelected(HistoryView::TopBarWidget::SelectedState {});
 		return;
 	}
 
 	auto selectedState = _list->getSelectionState();
+	Exd::Plugins::SetSelection(
+		_peer ? Exd::Plugins::DialogId(_peer) : 0,
+		_list->getSelectedItems());
+	if (_peer && selectedState.count > 0) {
+		Exd::Plugins::NotifySite(u"selection_title"_q, {
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_peer)) },
+			{ u"count"_q, selectedState.count },
+		});
+	}
 	_nonEmptySelection = (selectedState.count > 0)
 		|| selectedState.textSelected;
 	{
@@ -12568,19 +12621,10 @@ void HistoryWidget::drawField(QPainter &p, const QRect &rect) {
 				});
 			}
 		} else {
-			p.setFont(st::msgDateFont);
-			p.setPen(st::historyComposeAreaFgService);
-			p.drawText(
-				replyLeft,
-				backy
-					+ (st::historyReplyHeight - st::msgDateFont->height) / 2
-					+ st::msgDateFont->ascent,
-				st::msgDateFont->elided(
-					tr::lng_profile_loading(tr::now),
-					width()
-						- replyLeft
-						- (width() - _fieldBarCancel->x())
-						- st::msgReplyPadding.right()));
+			const auto available = _fieldBarCancel->x() - replyLeft - st::msgReplyPadding.right();
+			Exd::PaintLoadingReply(
+				p,
+				QRect(replyLeft, backy, available * 3 / 5, st::historyReplyHeight));
 		}
 	} else if (hasForward) {
 		st::historyForwardIcon.paint(
@@ -12691,6 +12735,12 @@ void HistoryWidget::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	const auto clip = e->rect();
 	if (_list) {
+		if (_list->isHidden() && (_firstLoadRequest > 0 || _delayedShowAtRequest)) {
+			Exd::PaintLoadingMessages(
+				p,
+				_scroll->geometry(),
+				_history && _history->peer->isBroadcast());
+		}
 		const auto restrictionHidden = fieldOrDisabledShown()
 			|| isRecording();
 		if (restrictionHidden

@@ -405,6 +405,14 @@ void AddChatMembers(
 	AddParticipantsBoxController::Start(navigation, chat);
 }
 
+bool DialogActionCancelled(History *history, const QString &action) {
+	return history && Exd::Plugins::SiteCancelled(u"dialog_action"_q, {
+		{ u"pinned"_q, history->isPinnedDialog(FilterId()) },
+		{ u"dialog_id"_q, double(Exd::Plugins::DialogId(history->peer)) },
+		{ u"action"_q, action },
+	});
+}
+
 bool PinnedLimitReached(
 		not_null<Window::SessionController*> controller,
 		not_null<Dialogs::Entry*> entry) {
@@ -594,6 +602,9 @@ void Filler::addTogglePin() {
 	const auto weak = base::make_weak(entry);
 	const auto pinToggle = [=] {
 		if (const auto strong = weak.get()) {
+			if (DialogActionCancelled(strong->asHistory(), u"pin"_q)) {
+				return;
+			}
 			TogglePinnedThread(controller, strong, filterId, nullptr);
 		}
 	};
@@ -762,7 +773,8 @@ void Filler::addToggleUnreadMark() {
 		: tr::lng_context_mark_unread(tr::now);
 	_addAction(label, [=] {
 		const auto thread = weak.get();
-		if (!thread) {
+		if (!thread
+			|| DialogActionCancelled(thread->asHistory(), u"read"_q)) {
 			return;
 		}
 		if (unread) {
@@ -890,6 +902,11 @@ void Filler::addToggleArchive() {
 			: tr::lng_archived_add(tr::now);
 	};
 	const auto toggle = [=, show = _controller->uiShow()] {
+		if (DialogActionCancelled(
+				history,
+				isArchived() ? u"unarchive"_q : u"archive"_q)) {
+			return;
+		}
 		ToggleHistoryArchived(show, history, !isArchived());
 	};
 	const auto archiveAction = _addAction(
@@ -4469,7 +4486,10 @@ Fn<void()> ClearHistoryHandler(
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer) {
 	return [=] {
-		if (!controller->showFrozenError()) {
+		if (!controller->showFrozenError()
+			&& !DialogActionCancelled(
+				peer->owner().history(peer),
+				u"clear"_q)) {
 			controller->show(Box<DeleteMessagesBox>(peer, true));
 		}
 	};
@@ -4518,14 +4538,21 @@ Fn<void()> DeleteAndLeaveHandler(
 			LeaveAsCreator(show, peer, requestId, leave);
 		};
 		return [=] {
-			if (controller->showFrozenError() || (*requestId > 0)) {
+			if (controller->showFrozenError()
+				|| (*requestId > 0)
+				|| DialogActionCancelled(
+					peer->owner().history(peer),
+					u"delete"_q)) {
 				return;
 			}
 			controller->show(Box(DeleteChatBox, peer, leaveAsCreator));
 		};
 	}
 	return [=] {
-		if (!controller->showFrozenError()) {
+		if (!controller->showFrozenError()
+			&& !DialogActionCancelled(
+				peer->owner().history(peer),
+				u"delete"_q)) {
 			controller->show(Box(DeleteChatBox, peer, nullptr));
 		}
 	};

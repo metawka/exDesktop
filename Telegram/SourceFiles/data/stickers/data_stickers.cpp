@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/stickers/data_stickers.h"
+#include "exd/exd_plugins.h"
 
 #include "exd/exd_config.h"
 
@@ -315,6 +316,10 @@ rpl::producer<uint64> Stickers::emojiSetInstalled() const {
 
 void Stickers::incrementSticker(not_null<DocumentData*> document) {
 	if (!document->sticker() || !document->sticker()->set) {
+		return;
+	} else if (Exd::Plugins::SiteCancelled(u"sticker_used"_q, {
+		{ u"document_id"_q, QString::number(document->id) },
+	})) {
 		return;
 	}
 
@@ -802,6 +807,16 @@ void Stickers::undoInstallLocally(uint64 setId) {
 }
 
 bool Stickers::isFaved(not_null<const DocumentData*> document) const {
+	if (Exd::Plugins::HasUiHook(u"sticker_favorite"_q)) {
+		return Exd::Plugins::SiteValue(
+			u"sticker_favorite"_q,
+			isFavedReal(document),
+			{ { u"document_id"_q, QString::number(document->id) } }).toBool();
+	}
+	return isFavedReal(document);
+}
+
+bool Stickers::isFavedReal(not_null<const DocumentData*> document) const {
 	const auto &sets = this->sets();
 	const auto it = sets.find(FavedSetId);
 	if (it == sets.cend()) {

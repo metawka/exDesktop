@@ -76,6 +76,15 @@ base::options::toggle OptionDisableAutoplayNext({
 		: Core::App().settings().voicePlaybackSpeed();
 }
 
+[[nodiscard]] bool PauseIntercepted(const AudioMsgId &current) {
+	const auto document = current.audio();
+	return document
+		&& Exd::Plugins::HasUiHook(u"player_pause"_q)
+		&& Exd::Plugins::InterceptClientEvent(
+			u"player_pause"_q,
+			document->session().data().message(current.contextId()));
+}
+
 } // namespace
 
 const char kOptionDisableAutoplayNext[] = "disable-autoplay-next";
@@ -1054,6 +1063,12 @@ Streaming::PlaybackOptions Instance::streamingOptions(
 
 void Instance::pause(AudioMsgId::Type type) {
 	if (const auto data = getData(type)) {
+		if (data->streamed
+			&& data->streamed->instance.active()
+			&& !data->streamed->instance.paused()
+			&& PauseIntercepted(data->current)) {
+			return;
+		}
 		if (data->streamed) {
 			if (data->streamed->instance.active()) {
 				data->streamed->instance.pause();
@@ -1254,6 +1269,8 @@ void Instance::playPause(AudioMsgId::Type type) {
 				streamed.play(streamingOptions(data->streamed->id));
 			} else if (streamed.paused()) {
 				streamed.resume();
+			} else if (PauseIntercepted(data->current)) {
+				return;
 			} else {
 				streamed.pause();
 			}

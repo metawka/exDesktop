@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "main/main_domain.h"
+#include "exd/exd_plugins.h"
 
 #include "core/application.h"
 #include "core/core_settings.h"
@@ -328,6 +329,9 @@ void Domain::updateUnreadBadge() {
 		}
 	}
 	_unreadBadgeChanges.fire({});
+	Exd::Plugins::NotifySite(u"unread_count"_q, {
+		{ u"count"_q, _unreadBadge },
+	});
 }
 
 void Domain::scheduleUpdateUnreadBadge() {

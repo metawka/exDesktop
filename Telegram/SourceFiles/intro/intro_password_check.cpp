@@ -104,11 +104,11 @@ void PasswordCheckWidget::resizeEvent(QResizeEvent *e) {
 
 void PasswordCheckWidget::updateControlsGeometry() {
 	_pwdField->moveToLeft(contentLeft(), contentTop() + st::introPasswordTop);
-	_pwdHint->moveToLeft(contentLeft() + st::buttonRadius, contentTop() + st::introPasswordHintTop);
+	_pwdHint->moveToLeft(contentLeft(), contentTop() + st::introPasswordHintTop);
 	_codeField->moveToLeft(contentLeft(), contentTop() + st::introStepFieldTop);
 	auto linkTop = _codeField->y() + _codeField->height() + st::introLinkTop;
-	_toRecover->moveToLeft(contentLeft() + st::buttonRadius, linkTop);
-	_toPassword->moveToLeft(contentLeft() + st::buttonRadius, linkTop);
+	_toRecover->moveToLeft(contentLeft(), linkTop);
+	_toPassword->moveToLeft(contentLeft(), linkTop);
 }
 
 void PasswordCheckWidget::setInnerFocus() {
