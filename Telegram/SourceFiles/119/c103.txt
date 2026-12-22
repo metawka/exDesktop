@@ -1,0 +1,71 @@
+exDesktop crash report
+======================
+Version: 7.5.1.1 (base 7.5.1), Windows, build 6b14b4ea
+Time: 2026-12-13 21:47:30, thread 11304
+Reason: invalid memory write at address 0x0, null pointer (code 0xc0000005)
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x757ca5
+
+
+Full stack (newest call first):
+Telegram.exe+0x757ca5
+Telegram.exe+0x25b4d4b
+Telegram.exe+0x4011aa0
+Telegram.exe+0x4013eee
+Telegram.exe+0x7200bd6
+Telegram.exe+0x72030a4
+Telegram.exe+0x72bf69e
+Telegram.exe+0x72fa087
+Telegram.exe+0x72be32d
+Telegram.exe+0x72be734
+Telegram.exe+0x72060d0
+Telegram.exe+0x72028bc
+Telegram.exe+0x2652779
+Telegram.exe+0x3e96f53
+Telegram.exe+0x4f1ca1a
+Telegram.exe+0x79cbaae
+Telegram.exe+0x78c078e
+KERNEL32.DLL+0x2dda7 BaseThreadInitThunk+0x17
+ntdll.dll+0xc9c6c RtlUserThreadStart+0x2c
+
+Last actions (oldest first):
+  215.902 s before: server request updates.getChannelDifference (x3)
+  155.436 s before: server request upload.getFile
+  125.430 s before: server request updates.getChannelDifference (x4)
+  93.593 s before: server request account.updateStatus
+  93.591 s before: server request upload.getFile
+  89.903 s before: click Ui::JumpDownButton
+  89.724 s before: server request messages.getMessagesReactions (x2)
+  88.557 s before: click Dialogs::InnerWidget
+  88.421 s before: server request channels.getFullChannel
+  87.698 s before: click Dialogs::InnerWidget
+  87.572 s before: server request channels.toggleViewForumAsMessages
+  87.572 s before: open section HistoryView::ChatMemento
+  87.571 s before: server request messages.getScheduledHistory
+  87.557 s before: server request channels.getSendAs (x2)
+  87.530 s before: server request messages.getMessagesReactions
+  86.541 s before: server request updates.getChannelDifference
+  84.098 s before: server request messages.readDiscussion
+  76.446 s before: click Dialogs::InnerWidget
+  76.304 s before: open section HistoryView::ChatMemento
+  76.304 s before: server request messages.getScheduledHistory
+  76.295 s before: server request channels.getFullChannel
+  76.291 s before: server request channels.getSendAs (x2)
+  75.273 s before: server request updates.getChannelDifference
+  74.145 s before: key Ui::InputField::Inner
+  73.763 s before: server request account.updateStatus
+  45.105 s before: server request updates.getChannelDifference
+  19.508 s before: server request account.updateStatus
+  19.368 s before: server request upload.getFile
+  16.965 s before: click Dialogs::BottomButton
+  16.011 s before: server request messages.translateText
+  14.930 s before: server request updates.getChannelDifference
+  6.372 s before: click Ui::LinkButton
+  6.368 s before: server request contacts.resolveUsername
+  6.218 s before: server request bots.invokeWebViewCustomMethod
+  6.217 s before: server request messages.getPeerDialogs
+  6.091 s before: server request bots.invokeWebViewCustomMethod (x3)
+  4.444 s before: click Ui::RoundButton
+  1.210 s before: server request account.updateStatus

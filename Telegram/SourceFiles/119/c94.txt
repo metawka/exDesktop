@@ -1,0 +1,51 @@
+exDesktop crash report
+======================
+Version: 7.5.1.1 (base 7.5.1), Windows, build 6b14b4ea
+Time: 2026-12-11 18:38:46, thread 21164
+Reason: invalid memory write at address 0x0, null pointer (code 0xc0000005)
+Symbols: resolved
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x757ca5  base::assertion::fail
+
+
+Full stack (newest call first):
+Telegram.exe+0x757ca5  base::assertion::fail
+Telegram.exe+0x25b4d4b  Core::App
+Telegram.exe+0x4011aa0  Extera::WsProxy::DisableOurs
+Telegram.exe+0x4013eee  QtPrivate::QCallableObject<>::impl
+Telegram.exe+0x7200bd6  doActivate<>
+Telegram.exe+0x72030a4  QMetaObject::activate
+Telegram.exe+0x72bf69e  QProcessPrivate::processFinished
+Telegram.exe+0x72fa087  QProcessPrivate::waitForFinished
+Telegram.exe+0x72be32d  QProcess::~QProcess
+Telegram.exe+0x72be734  QProcess::`scalar deleting destructor'
+Telegram.exe+0x72060d0  QObjectPrivate::deleteChildren
+Telegram.exe+0x72028bc  QObject::~QObject
+Telegram.exe+0x2652779  Core::Launcher::exec
+Telegram.exe+0x3e96f53  Platform::Launcher::exec
+Telegram.exe+0x4f1ca1a  main
+Telegram.exe+0x79cbaae  qtEntryPoint
+Telegram.exe+0x78c078e  __scrt_common_main_seh
+KERNEL32.DLL+0x17124 BaseThreadInitThunk+0x14
+ntdll.dll+0x4cc91 RtlUserThreadStart+0x21
+
+Last actions (oldest first):
+  509.221 s before: key Ui::InputField::Inner (x18)
+  506.804 s before: server request messages.sendMessage
+  506.574 s before: key Ui::InputField::Inner
+  506.517 s before: server request account.updateStatus (x3)
+  500.773 s before: server request messages.getCustomEmojiDocuments
+  500.531 s before: server request messages.getStickerSet
+  500.531 s before: server request upload.getFile
+  482.464 s before: server request updates.getDifference (x2)
+  452.317 s before: server request updates.getChannelDifference
+  422.461 s before: server request updates.getDifference (x5)
+  302.315 s before: server request updates.getChannelDifference
+  302.315 s before: server request channels.getMessages
+  302.171 s before: server request upload.getFile
+  272.462 s before: server request updates.getDifference (x5)
+  124.873 s before: server request help.getPromoData
+  122.448 s before: server request updates.getDifference (x4)
+  2.833 s before: click Ui::Menu::Action

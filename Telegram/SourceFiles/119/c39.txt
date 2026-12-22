@@ -1,0 +1,71 @@
+exDesktop crash report
+======================
+Version: 7.5.1.1 (base 7.5.1), Windows, build 6b14b4ea
+Time: 2026-12-07 00:14:25, thread 21292
+Reason: invalid memory write at address 0x0, null pointer (code 0xc0000005)
+Symbols: resolved
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x757ca5  base::assertion::fail
+
+
+Full stack (newest call first):
+Telegram.exe+0x757ca5  base::assertion::fail
+Telegram.exe+0x25b4d4b  Core::App
+Telegram.exe+0x4011aa0  Extera::WsProxy::DisableOurs
+Telegram.exe+0x4013eee  QtPrivate::QCallableObject<>::impl
+Telegram.exe+0x7200bd6  doActivate<>
+Telegram.exe+0x72030a4  QMetaObject::activate
+Telegram.exe+0x72bf69e  QProcessPrivate::processFinished
+Telegram.exe+0x72fa087  QProcessPrivate::waitForFinished
+Telegram.exe+0x72be32d  QProcess::~QProcess
+Telegram.exe+0x72be734  QProcess::`scalar deleting destructor'
+Telegram.exe+0x72060d0  QObjectPrivate::deleteChildren
+Telegram.exe+0x72028bc  QObject::~QObject
+Telegram.exe+0x2652779  Core::Launcher::exec
+Telegram.exe+0x3e96f53  Platform::Launcher::exec
+Telegram.exe+0x4f1ca1a  main
+Telegram.exe+0x79cbaae  qtEntryPoint
+Telegram.exe+0x78c078e  __scrt_common_main_seh
+KERNEL32.DLL+0x2dda7 BaseThreadInitThunk+0x17
+ntdll.dll+0xc9c5c RtlUserThreadStart+0x2c
+
+Last actions (oldest first):
+  92.493 s before: click Ui::ColorSample (x4)
+  87.185 s before: server request help.getConfig
+  85.513 s before: click Ui::SubTabs (x2)
+  84.580 s before: server request payments.getResaleStarGifts
+  84.080 s before: server request upload.getFile
+  81.583 s before: click Ui::SubTabs
+  78.663 s before: server request messages.getMessagesReactions
+  77.385 s before: click Ui::RoundButton
+  77.174 s before: server request account.updateColor
+  75.745 s before: click Ui::SettingsButton
+  75.528 s before: server request users.getFullUser
+  75.527 s before: server request payments.getStarGifts (x2)
+  75.512 s before: server request payments.getSavedStarGifts
+  73.981 s before: click Ui::SettingsButton
+  73.758 s before: server request account.getDefaultBackgroundEmojis
+  73.723 s before: server request upload.getFile (x2)
+  70.346 s before: click ChatHelpers::EmojiListWidget
+  67.346 s before: click Ui::RoundButton
+  67.117 s before: server request account.updateColor
+  65.127 s before: click Ui::SettingsButton
+  64.902 s before: server request users.getFullUser
+  64.902 s before: server request payments.getStarGifts (x2)
+  64.887 s before: server request payments.getSavedStarGifts
+  62.677 s before: click Ui::SettingsButton
+  60.401 s before: click ChatHelpers::EmojiListWidget
+  59.027 s before: click Ui::FlatLabel
+  58.319 s before: click Ui::RoundButton
+  58.101 s before: server request account.updateColor
+  57.667 s before: server request messages.getMessagesReactions
+  55.258 s before: click Ui::SettingsButton
+  49.165 s before: server request account.getContentSettings
+  36.658 s before: server request messages.getMessagesReactions (x2)
+  13.361 s before: click Ui::`anonymous namespace'::Selector (x2)
+  7.885 s before: server request help.getConfig
+  7.248 s before: click Ui::`anonymous namespace'::Selector (x2)
+  2.290 s before: click Ui::RoundButton (x2)
+  0.603 s before: server request account.updateStatus

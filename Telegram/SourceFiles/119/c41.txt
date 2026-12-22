@@ -1,0 +1,57 @@
+exDesktop crash report
+======================
+Version: 7.4.7 (7004007), Linux
+Time: 2026-12-07 00:48:29
+Reason: invalid memory access (SIGSEGV)
+Source: client
+Memory address: 0x28, null pointer
+
+Full stack (newest call first):
+exDesktop-bin+0x5dfc306
+exDesktop-bin+0x5dfc9b3
+libc.so.6+0x3e6f0
+exDesktop-bin+0x2a225e
+exDesktop-bin+0x2c484ec
+exDesktop-bin+0x78295b6
+exDesktop-bin+0x7829369
+exDesktop-bin+0x35874b0
+exDesktop-bin+0x425ac71
+exDesktop-bin+0xf0b565
+exDesktop-bin+0x78352f8
+exDesktop-bin+0xf01ca5
+exDesktop-bin+0x2c4d833
+exDesktop-bin+0x7604c47
+exDesktop-bin+0x7617dff
+exDesktop-bin+0x724ad0a
+exDesktop-bin+0x6f197ce
+exDesktop-bin+0x7085da2
+exDesktop-bin+0x48a530d
+exDesktop-bin+0xbcd4142
+exDesktop-bin+0x9fe51ed
+exDesktop-bin+0x3a9535e
+exDesktop-bin+0xbc819e8
+exDesktop-bin+0xbc859bd
+exDesktop-bin+0xbefc8af
+libglib-2.0.so.0+0x6175e
+libglib-2.0.so.0+0x6ac50
+libglib-2.0.so.0+0x6adb5 g_main_context_iteration+0x35
+exDesktop-bin+0xbefca8d
+exDesktop-bin+0xbc8d105
+exDesktop-bin+0xbc8a228
+exDesktop-bin+0x3a3f05d
+exDesktop-bin+0x3a3f372
+exDesktop-bin+0xd51861
+libc.so.6+0x27781
+libc.so.6+0x278b9 __libc_start_main+0x89
+exDesktop-bin+0xda6a6e
+
+Last actions (oldest first):
+  5.534 s before: server request upload.getFile (x38)
+  5.114 s before: click N10InlineBots6Layout5InnerE
+  5.057 s before: server request messages.sendInlineBotResult
+  5.053 s before: server request upload.getFile
+  2.354 s before: key N2Ui10InputField5InnerE
+  2.354 s before: server request messages.setTyping
+  2.170 s before: key N2Ui10InputField5InnerE (x3)
+  1.937 s before: server request messages.sendMessage
+  0.971 s before: click N11HistoryView10ListWidgetE

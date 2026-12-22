@@ -763,7 +763,7 @@ void ForumTopic::exdSetHidden(bool hidden) {
 
 bool ForumTopic::shouldBeInChatList() const {
 	if (_exdHidden || !Exd::Plugins::SiteValue(u"topic_visible"_q, true, {
-		{ u"dialog_id"_q, double(Exd::Plugins::DialogId(channel())) },
+		{ u"dialog_id"_q, double(Exd::Plugins::DialogId(peer())) },
 		{ u"topic_id"_q, double(rootId().bare) },
 		{ u"title"_q, title() },
 	}).toBool()) {

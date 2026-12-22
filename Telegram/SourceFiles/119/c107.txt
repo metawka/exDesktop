@@ -1,0 +1,68 @@
+exDesktop crash report
+======================
+Version: 7.5.1.3 (base 7.5.1), Windows, build 6b1cb9d0
+Time: 2026-12-15 12:29:29, thread 7456
+Reason: invalid memory read at address 0x30000001d (code 0xc0000005)
+Symbols: resolved
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x1dcf566  PeerListContent::findRow
+
+
+Full stack (newest call first):
+Telegram.exe+0x1dcf566  PeerListContent::findRow
+Telegram.exe+0x1a1db1a  ParticipantsBoxController::appendRow
+Telegram.exe+0x1a05368  ``ParticipantsBoxController::exdLoadAuthors'::`2'::<>::operator()'::`2'::<>::operator()<>
+Telegram.exe+0x1a1aab4  std::_Func_impl_no_alloc<>::_Do_call
+Telegram.exe+0x1860926  `MTP::Sender::RequestBuilder::MakeDoneHandler<>'::`2'::<>::operator()
+Telegram.exe+0x3d9ad1c  MTP::Instance::Private::processCallback
+Telegram.exe+0x3da5e50  MTP::details::Session::tryToReceive
+Telegram.exe+0x7236c5b  QMetaCallEvent::placeMetaCall
+Telegram.exe+0x723499d  QObject::event
+Telegram.exe+0x6a8c3e7  QApplicationPrivate::notify_helper
+Telegram.exe+0x6a8b458  QApplication::notify
+Telegram.exe+0x268f5c8  Core::Sandbox::notify
+Telegram.exe+0x72441c7  QCoreApplication::notifyInternal2
+Telegram.exe+0x72464ec  QCoreApplicationPrivate::sendPostedEvents
+Telegram.exe+0x796f0de  QWindowsGuiEventDispatcher::sendPostedEvents
+Telegram.exe+0x73cab8e  QEventDispatcherWin32::processEvents
+Telegram.exe+0x796f048  QWindowsGuiEventDispatcher::processEvents
+Telegram.exe+0x72d0944  QEventLoop::exec
+Telegram.exe+0x72429ea  QCoreApplication::exec
+Telegram.exe+0x2694703  Core::Sandbox::start
+Telegram.exe+0x2653db5  Core::Launcher::exec
+Telegram.exe+0x3ea2d53  Platform::Launcher::exec
+Telegram.exe+0x4f46f7a  main
+Telegram.exe+0x79f7d0e  qtEntryPoint
+Telegram.exe+0x78ec9ee  __scrt_common_main_seh
+KERNEL32.DLL+0x17374 BaseThreadInitThunk+0x14
+ntdll.dll+0x4cc91 RtlUserThreadStart+0x21
+
+Last actions (oldest first):
+  5.938 s before: server request stories.getPinnedStories
+  5.938 s before: server request messages.getSavedHistory
+  5.937 s before: server request messages.search (x8)
+  5.932 s before: server request channels.getParticipants
+  5.919 s before: server request payments.getSavedStarGifts
+  5.918 s before: server request channels.getSendAs (x2)
+  5.915 s before: server request upload.getFile
+  5.766 s before: server request channels.getParticipants
+  5.754 s before: server request messages.getHistory (x2)
+  5.738 s before: server request messages.getPeerDialogs
+  5.710 s before: server request upload.getFile (x3)
+  5.695 s before: server request messages.getCustomEmojiDocuments
+  5.695 s before: server request upload.getFile (x4)
+  5.694 s before: server request channels.getMessages
+  5.694 s before: server request messages.getHistory (x2)
+  5.063 s before: server request messages.getStickerSet (x2)
+  5.049 s before: server request upload.getFile (x7)
+  5.021 s before: server request channels.getMessages
+  4.934 s before: server request updates.getChannelDifference
+  4.833 s before: click HistoryView::ChannelBarButton
+  4.791 s before: server request messages.getHistory
+  4.789 s before: server request upload.getFile
+  4.724 s before: server request 0x416cb50c
+  4.519 s before: server request messages.getHistory
+  4.506 s before: server request upload.getFile
+  4.238 s before: open section ChatHelpers::TabbedMemento

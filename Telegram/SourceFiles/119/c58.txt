@@ -1,0 +1,58 @@
+exDesktop crash report
+======================
+Version: 7.5.1.1 (base 7.5.1), Linux, build 7.5.1.1
+Time: 2026-12-08 11:37:12
+Reason: invalid memory access (SIGSEGV)
+Symbols: resolved
+Source: client
+
+Full stack (newest call first):
+exDesktop-bin+0x5fad506  Exd::CrashLog::(anonymous namespace)::AppendStack()
+exDesktop-bin+0x5fadbb3  Exd::CrashLog::(anonymous namespace)::Handler(int, siginfo_t*, void*)
+libc.so.6+0x44e70
+exDesktop-bin+0xda2c3d  base::assertion::fail(char const*, char const*, int)
+exDesktop-bin+0x3a02f24  Core::App()
+exDesktop-bin+0x5f37758  Extera::WsProxy::(anonymous namespace)::DisableOurs()
+exDesktop-bin+0x5f38ac6  QtPrivate::QCallableObject<>::impl(int, QtPrivate::QSlotObjectBase*, QObject*, void**, bool*)
+exDesktop-bin+0xc104e70  void doActivate<>(QObject*, int, void**)
+exDesktop-bin+0xc2b6035  QProcessPrivate::processFinished()
+exDesktop-bin+0xc2babd2  QProcessPrivate::waitForFinished(QDeadlineTimer const&)
+exDesktop-bin+0xc2b503a  QProcess::waitForFinished(int)
+exDesktop-bin+0xcab20d  QProcess::~QProcess() [clone .cold]
+exDesktop-bin+0xc2b64e5  QProcess::~QProcess()
+exDesktop-bin+0xc106d56  QObjectPrivate::deleteChildren()
+exDesktop-bin+0xc10afb6  QObject::~QObject()
+exDesktop-bin+0x3af0f84  Core::Launcher::executeApplication()
+exDesktop-bin+0x3af1272  Core::Launcher::exec()
+exDesktop-bin+0xd7fc21  main
+libc.so.6+0x27d0e
+libc.so.6+0x27e4b __libc_start_main+0x8b
+exDesktop-bin+0xd9a1ee  _start
+
+Last actions (oldest first):
+  4532.387 s before: server request help.getConfig (x4)
+  4468.943 s before: server request account.updateStatus
+  4468.386 s before: server request help.getConfig
+  4465.213 s before: click N2Ui10IconButtonE
+  4465.065 s before: open user chat
+  4465.064 s before: server request account.updateStatus
+  4452.386 s before: server request help.getConfig (x2)
+  4423.394 s before: server request help.getPromoData
+  4420.387 s before: server request help.getConfig (x13)
+  3523.394 s before: server request help.getPromoData (x2)
+  2622.265 s before: server request updates.getChannelDifference
+  1739.482 s before: server request help.getConfig
+  1727.393 s before: server request help.getPeerColors
+  1727.393 s before: server request help.getPeerProfileColors
+  1727.393 s before: server request aicompose.getTones
+  1727.393 s before: server request messages.getAvailableReactions
+  1727.393 s before: server request messages.getAvailableEffects
+  1727.393 s before: server request account.getDefaultEmojiStatuses (x2)
+  1727.393 s before: server request messages.getAttachMenuBots
+  1724.394 s before: server request help.getAppConfig
+  1723.895 s before: server request help.getTermsOfServiceUpdate
+  1723.395 s before: server request help.getAppConfig
+  1723.395 s before: server request help.getPromoData
+  1497.234 s before: server request upload.getFile (x2)
+  823.394 s before: server request help.getPromoData
+  823.246 s before: server request upload.getFile (x4)

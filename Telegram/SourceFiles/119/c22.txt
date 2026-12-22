@@ -1,0 +1,90 @@
+exDesktop crash report
+======================
+Version: 7.4.7 (7004007), Windows, build 6b13f5be
+Time: 2026-12-05 22:13:52, thread 31504
+Reason: invalid memory read at address 0x28, null pointer (code 0xc0000005)
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x1b3ff8c
+
+
+Full stack (newest call first):
+Telegram.exe+0x1b3ff8c
+Telegram.exe+0x1b3fe3f
+Telegram.exe+0x9dcab5
+Telegram.exe+0x4e38387
+Telegram.exe+0x66477b
+Telegram.exe+0x664646
+Telegram.exe+0x661ec3
+Telegram.exe+0x65c1cd
+Telegram.exe+0x216be7e
+Telegram.exe+0x21661f0
+Telegram.exe+0x2170972
+Telegram.exe+0x654add
+Telegram.exe+0x4e318be
+Telegram.exe+0x4e29ec8
+Telegram.exe+0x4e34d62
+Telegram.exe+0x65c1cd
+Telegram.exe+0x9d063e
+Telegram.exe+0x9cc8c6
+Telegram.exe+0x9da232
+Telegram.exe+0x654add
+Telegram.exe+0x1b3bc6e
+Telegram.exe+0x1b3afaa
+Telegram.exe+0x1b3f28b
+Telegram.exe+0x5057131
+Telegram.exe+0x501ded8
+Telegram.exe+0x4c5b715
+Telegram.exe+0x4a22ddb
+Telegram.exe+0x15c7c58
+Telegram.exe+0x4b39413
+Telegram.exe+0x2ee6c7e
+Telegram.exe+0x6ec14eb
+Telegram.exe+0x6ebf22d
+Telegram.exe+0x6725c57
+Telegram.exe+0x6724cc8
+Telegram.exe+0x24fc408
+Telegram.exe+0x6ecea57
+Telegram.exe+0x6ed0d7c
+Telegram.exe+0x75f6cce
+Telegram.exe+0x70559be
+Telegram.exe+0x75f6c38
+Telegram.exe+0x6f551d4
+Telegram.exe+0x6ecd27a
+Telegram.exe+0x2501543
+Telegram.exe+0x24c0dc5
+Telegram.exe+0x3c4bea3
+Telegram.exe+0x4c2aaaa
+Telegram.exe+0x767f8fe
+Telegram.exe+0x7574ace
+KERNEL32.DLL+0x1257d BaseThreadInitThunk+0x1d
+ntdll.dll+0x5aa78 RtlUserThreadStart+0x28
+
+Last actions (oldest first):
+  12.469 s before: server request contacts.resolveUsername
+  12.237 s before: server request upload.saveFilePart (x17)
+  12.233 s before: server request messages.getPeerDialogs
+  12.133 s before: server request upload.saveFilePart (x2)
+  12.028 s before: server request messages.sendMedia
+  12.027 s before: server request upload.saveFilePart (x4)
+  11.786 s before: server request messages.sendMedia
+  10.011 s before: server request updates.getChannelDifference
+  9.976 s before: server request messages.getPeerDialogs
+  5.733 s before: click Ui::SideBarButton (x2)
+  3.350 s before: server request messages.getCustomEmojiDocuments
+  3.156 s before: server request messages.getStickerSet (x2)
+  2.405 s before: click Dialogs::InnerWidget
+  2.314 s before: open user chat
+  2.312 s before: server request messages.getScheduledHistory
+  2.299 s before: server request users.getFullUser
+  2.299 s before: server request messages.getPeerSettings
+  2.291 s before: server request messages.search
+  2.289 s before: server request messages.getHistory
+  2.288 s before: server request messages.search
+  1.631 s before: server request messages.getPeerSettings
+  1.631 s before: server request channels.getFullChannel
+  1.631 s before: server request channels.getParticipant
+  1.631 s before: server request account.getSavedMusicIds
+  1.604 s before: server request messages.getMessages
+  1.452 s before: click HistoryView::ListWidget

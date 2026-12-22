@@ -1,0 +1,65 @@
+exDesktop crash report
+======================
+Version: 7.5.1.1 (base 7.5.1), Windows, build 6b14b4ea
+Time: 2026-12-07 22:36:15, thread 18964
+Reason: invalid memory write at address 0x0, null pointer (code 0xc0000005)
+Symbols: resolved
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x757ca5  base::assertion::fail
+
+
+Full stack (newest call first):
+Telegram.exe+0x757ca5  base::assertion::fail
+Telegram.exe+0x25b4d4b  Core::App
+Telegram.exe+0x4011aa0  Extera::WsProxy::DisableOurs
+Telegram.exe+0x4013eee  QtPrivate::QCallableObject<>::impl
+Telegram.exe+0x7200bd6  doActivate<>
+Telegram.exe+0x72030a4  QMetaObject::activate
+Telegram.exe+0x72bf69e  QProcessPrivate::processFinished
+Telegram.exe+0x72fa087  QProcessPrivate::waitForFinished
+Telegram.exe+0x72be32d  QProcess::~QProcess
+Telegram.exe+0x72be734  QProcess::`scalar deleting destructor'
+Telegram.exe+0x72060d0  QObjectPrivate::deleteChildren
+Telegram.exe+0x72028bc  QObject::~QObject
+Telegram.exe+0x2652779  Core::Launcher::exec
+Telegram.exe+0x3e96f53  Platform::Launcher::exec
+Telegram.exe+0x4f1ca1a  main
+Telegram.exe+0x79cbaae  qtEntryPoint
+Telegram.exe+0x78c078e  __scrt_common_main_seh
+KERNEL32.DLL+0x17374 BaseThreadInitThunk+0x14
+ntdll.dll+0x4cc91 RtlUserThreadStart+0x21
+
+Last actions (oldest first):
+  257.959 s before: server request upload.getFile
+  254.555 s before: server request help.getPromoData
+  254.136 s before: server request updates.getDifference
+  254.049 s before: server request updates.getChannelDifference (x2)
+  245.289 s before: server request upload.getFile (x3)
+  224.151 s before: server request updates.getDifference
+  210.507 s before: server request updates.getChannelDifference (x2)
+  207.511 s before: server request upload.getFile
+  206.101 s before: server request updates.getChannelDifference (x3)
+  194.147 s before: server request updates.getDifference
+  190.100 s before: server request upload.getFile (x2)
+  176.725 s before: server request updates.getChannelDifference (x2)
+  164.146 s before: server request updates.getDifference
+  164.071 s before: server request updates.getChannelDifference (x3)
+  152.281 s before: server request upload.getFile (x3)
+  134.151 s before: server request updates.getDifference
+  123.002 s before: server request updates.getChannelDifference
+  118.846 s before: server request upload.getFile (x2)
+  104.140 s before: server request updates.getDifference
+  103.979 s before: server request updates.getChannelDifference (x2)
+  99.735 s before: server request upload.getFile (x2)
+  91.363 s before: server request updates.getChannelDifference (x2)
+  74.148 s before: server request updates.getDifference
+  60.376 s before: server request upload.getFile
+  46.370 s before: server request updates.getChannelDifference
+  44.149 s before: server request updates.getDifference
+  26.499 s before: server request updates.getChannelDifference (x2)
+  15.008 s before: server request upload.getFile
+  14.150 s before: server request updates.getDifference
+  6.134 s before: server request upload.getFile
+  1.513 s before: click Ui::Menu::Action

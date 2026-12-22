@@ -1,0 +1,79 @@
+exDesktop crash report
+======================
+Version: 7.5.1.3 (base 7.5.1), Windows, build 6b1cb9d0
+Time: 2026-12-14 04:29:46, thread 4624
+Reason: invalid memory write at address 0x0, null pointer (code 0xc0000005)
+Symbols: resolved
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x757cd5  base::assertion::fail
+
+
+Full stack (newest call first):
+Telegram.exe+0x757cd5  base::assertion::fail
+Telegram.exe+0x458a609  Storage::DownloadManagerMtproto::removeSession
+Telegram.exe+0x458c060  Storage::DownloadManagerMtproto::sessionTimedOut
+Telegram.exe+0x4585886  crl::details::list::Entry<>::Process
+Telegram.exe+0x1655d6d  crl::details::list::process
+Telegram.exe+0x1655f99  crl::queue::ProcessCallback
+Telegram.exe+0x53d0df6  Ui::MainQueueProcessor::event
+Telegram.exe+0x6a8c3e7  QApplicationPrivate::notify_helper
+Telegram.exe+0x6a8b458  QApplication::notify
+Telegram.exe+0x268f5c8  Core::Sandbox::notify
+Telegram.exe+0x72441c7  QCoreApplication::notifyInternal2
+Telegram.exe+0x72464ec  QCoreApplicationPrivate::sendPostedEvents
+Telegram.exe+0x796f0de  QWindowsGuiEventDispatcher::sendPostedEvents
+Telegram.exe+0x73cab8e  QEventDispatcherWin32::processEvents
+Telegram.exe+0x796f048  QWindowsGuiEventDispatcher::processEvents
+Telegram.exe+0x72d0944  QEventLoop::exec
+Telegram.exe+0x72429ea  QCoreApplication::exec
+Telegram.exe+0x2694703  Core::Sandbox::start
+Telegram.exe+0x2653db5  Core::Launcher::exec
+Telegram.exe+0x3ea2d53  Platform::Launcher::exec
+Telegram.exe+0x4f46f7a  main
+Telegram.exe+0x79f7d0e  qtEntryPoint
+Telegram.exe+0x78ec9ee  __scrt_common_main_seh
+KERNEL32.DLL+0x31fd7 BaseThreadInitThunk+0x17
+ntdll.dll+0x6d7d0 RtlUserThreadStart+0x20
+
+Last actions (oldest first):
+  82.969 s before: server request account.updateStatus
+  81.308 s before: click Ui::SettingsButton
+  78.026 s before: click Ui::RoundButton
+  76.964 s before: click Ui::IconButton
+  75.652 s before: click Ui::FixedHeightWidget
+  73.574 s before: click Ui::SettingsButton (x4)
+  66.830 s before: click Ui::RoundButton
+  61.969 s before: server request account.updateStatus
+  57.943 s before: click Ui::SettingsButton (x3)
+  53.143 s before: click Ui::Radiobutton
+  52.270 s before: click Ui::FixedHeightWidget
+  51.869 s before: click Ui::SettingsButton
+  49.896 s before: click Ui::Radiobutton
+  48.959 s before: click Ui::SettingsButton
+  47.717 s before: click Ui::Radiobutton
+  47.062 s before: click Ui::SettingsButton
+  46.335 s before: click Ui::VerticalLayout
+  45.905 s before: click Ui::Radiobutton
+  41.547 s before: click Ui::IconButton
+  40.963 s before: server request account.updateStatus
+  38.672 s before: click Ui::FixedHeightWidget
+  33.114 s before: click Ui::SettingsButton
+  31.910 s before: click Ui::RippleButton
+  30.602 s before: click Ui::RpWidget
+  28.671 s before: click Ui::SettingsButton
+  27.784 s before: click Ui::RippleButton (x2)
+  24.878 s before: click Ui::SettingsButton
+  23.107 s before: click Ui::Radiobutton
+  19.965 s before: server request account.updateStatus
+  15.300 s before: click Ui::IconButton
+  14.356 s before: server request messages.reportMusicListen
+  4.844 s before: server request help.getConfig
+  0.768 s before: server request messages.getMessagesReactions
+  0.752 s before: server request payments.getStarsRevenueAdsAccountUrl
+  0.430 s before: server request upload.getFile
+  0.356 s before: server request updates.getChannelDifference (x2)
+  0.356 s before: server request channels.getMessages
+  0.356 s before: server request updates.getChannelDifference
+  0.348 s before: server request upload.getFile (x3)

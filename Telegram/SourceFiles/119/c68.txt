@@ -1,0 +1,40 @@
+exDesktop crash report
+======================
+Version: 7.5.1.1 (base 7.5.1), Linux, build 7.5.1.1
+Time: 2026-12-08 20:00:44
+Reason: invalid memory access (SIGSEGV)
+Symbols: resolved
+Source: client
+
+Full stack (newest call first):
+exDesktop-bin+0x5fad506  Exd::CrashLog::(anonymous namespace)::AppendStack()
+exDesktop-bin+0x5fadbb3  Exd::CrashLog::(anonymous namespace)::Handler(int, siginfo_t*, void*)
+libc.so.6+0x3e6f0
+exDesktop-bin+0xda2c3d  base::assertion::fail(char const*, char const*, int)
+exDesktop-bin+0x7aa588f  Ui::Tooltip::popup(QPoint const&, QString const&, style::Tooltip const*)
+exDesktop-bin+0x7aa6cd4  Ui::Tooltip::performShow()
+exDesktop-bin+0x77ce593  base::Timer::timerEvent(QTimerEvent*)
+exDesktop-bin+0xc0fd2b5  QObject::event(QEvent*)
+exDesktop-bin+0xa2d9aed  QApplicationPrivate::notify_helper(QObject*, QEvent*)
+exDesktop-bin+0x3b4719e  Core::Sandbox::notify(QObject*, QEvent*)
+exDesktop-bin+0xc0ab0a8  QCoreApplication::sendEvent(QObject*, QEvent*)
+exDesktop-bin+0xc352df8  QTimerInfoList::activateTimers()
+exDesktop-bin+0xc325839  timerSourceDispatch(_GSource*, int (*)(void*), void*)
+libglib-2.0.so.0+0x6175e
+libglib-2.0.so.0+0x6ac50
+libglib-2.0.so.0+0x6adb5 g_main_context_iteration+0x35
+exDesktop-bin+0xc325bb1  QEventDispatcherGlib::processEvents(QFlags<>)
+exDesktop-bin+0xc0b6305  QEventLoop::exec(QFlags<>)
+exDesktop-bin+0xc0b3428  QCoreApplication::exec()
+exDesktop-bin+0x3af0f5d  Core::Launcher::executeApplication()
+exDesktop-bin+0x3af1272  Core::Launcher::exec()
+exDesktop-bin+0xd7fc21  main
+libc.so.6+0x27781
+libc.so.6+0x278b9 __libc_start_main+0x89
+exDesktop-bin+0xd9a1ee  _start
+
+Last actions (oldest first):
+  7.950 s before: key N2Ui10InputField5InnerE (x32)
+  3.478 s before: server request messages.setTyping
+  3.399 s before: key N2Ui10InputField5InnerE (x14)
+  1.342 s before: server request messages.sendMessage

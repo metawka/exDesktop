@@ -1,0 +1,74 @@
+exDesktop crash report
+======================
+Version: 7.5.1.1 (base 7.5.1), Windows, build 6b14b4ea
+Time: 2026-12-12 08:01:28, thread 25732
+Reason: invalid memory write at address 0x0, null pointer (code 0xc0000005)
+Symbols: resolved
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x757ca5  base::assertion::fail
+
+
+Full stack (newest call first):
+Telegram.exe+0x757ca5  base::assertion::fail
+Telegram.exe+0x25b4d4b  Core::App
+Telegram.exe+0x4011aa0  Extera::WsProxy::DisableOurs
+Telegram.exe+0x4013eee  QtPrivate::QCallableObject<>::impl
+Telegram.exe+0x7200bd6  doActivate<>
+Telegram.exe+0x72030a4  QMetaObject::activate
+Telegram.exe+0x72bf69e  QProcessPrivate::processFinished
+Telegram.exe+0x72fa087  QProcessPrivate::waitForFinished
+Telegram.exe+0x72be32d  QProcess::~QProcess
+Telegram.exe+0x72be734  QProcess::`scalar deleting destructor'
+Telegram.exe+0x72060d0  QObjectPrivate::deleteChildren
+Telegram.exe+0x72028bc  QObject::~QObject
+Telegram.exe+0x2652779  Core::Launcher::exec
+Telegram.exe+0x3e96f53  Platform::Launcher::exec
+Telegram.exe+0x4f1ca1a  main
+Telegram.exe+0x79cbaae  qtEntryPoint
+Telegram.exe+0x78c078e  __scrt_common_main_seh
+KERNEL32.DLL+0x17124 BaseThreadInitThunk+0x14
+ntdll.dll+0x4cc91 RtlUserThreadStart+0x21
+
+Last actions (oldest first):
+  72.208 s before: server request updates.getDifference
+  70.056 s before: server request messages.getAttachMenuBots
+  70.056 s before: server request account.getDefaultEmojiStatuses (x2)
+  70.056 s before: server request messages.getAvailableReactions
+  70.056 s before: server request messages.getAvailableEffects
+  70.056 s before: server request aicompose.getTones
+  70.056 s before: server request help.getPeerColors
+  70.056 s before: server request help.getPeerProfileColors
+  55.837 s before: server request help.getAppConfig
+  55.031 s before: server request help.getTermsOfServiceUpdate
+  52.845 s before: server request help.getAppConfig
+  50.900 s before: server request help.getPromoData
+  47.700 s before: server request upload.getFile
+  44.265 s before: click Window::Notifications::Default::internal::Notification
+  44.251 s before: open channel
+  44.249 s before: server request messages.getScheduledHistory
+  44.229 s before: server request messages.getPeerSettings
+  44.229 s before: server request channels.getFullChannel
+  44.228 s before: server request channels.getParticipants
+  44.228 s before: server request stories.getStoriesArchive
+  44.160 s before: server request channels.getSendAs (x2)
+  44.160 s before: server request channels.getParticipants
+  44.160 s before: server request messages.search (x2)
+  44.159 s before: server request messages.getHistory (x2)
+  43.951 s before: server request channels.getSendAs (x2)
+  43.949 s before: server request messages.getHistory
+  43.897 s before: server request upload.getFile
+  43.897 s before: server request messages.getHistory (x2)
+  43.888 s before: server request channels.getMessages
+  43.888 s before: server request upload.getFile
+  43.888 s before: server request messages.getMessagesReactions
+  43.888 s before: server request upload.getFile (x3)
+  43.369 s before: server request channels.getMessages
+  43.144 s before: server request updates.getChannelDifference
+  42.213 s before: server request updates.getDifference
+  42.213 s before: server request account.updateStatus
+  23.154 s before: server request messages.getMessagesReactions
+  13.003 s before: server request updates.getChannelDifference
+  12.210 s before: server request updates.getDifference
+  10.342 s before: click Ui::Menu::Action

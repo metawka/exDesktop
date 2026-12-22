@@ -1,0 +1,69 @@
+exDesktop crash report
+======================
+Version: 7.5.1.1 (base 7.5.1), Windows, build 6b14b4ea
+Time: 2026-12-08 21:51:40, thread 16800
+Reason: invalid memory write at address 0x0, null pointer (code 0xc0000005)
+Symbols: resolved
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x757ca5  base::assertion::fail
+
+
+Full stack (newest call first):
+Telegram.exe+0x757ca5  base::assertion::fail
+Telegram.exe+0x25b4d4b  Core::App
+Telegram.exe+0x4011aa0  Extera::WsProxy::DisableOurs
+Telegram.exe+0x4013eee  QtPrivate::QCallableObject<>::impl
+Telegram.exe+0x7200bd6  doActivate<>
+Telegram.exe+0x72030a4  QMetaObject::activate
+Telegram.exe+0x72bf69e  QProcessPrivate::processFinished
+Telegram.exe+0x72fa087  QProcessPrivate::waitForFinished
+Telegram.exe+0x72be32d  QProcess::~QProcess
+Telegram.exe+0x72be734  QProcess::`scalar deleting destructor'
+Telegram.exe+0x72060d0  QObjectPrivate::deleteChildren
+Telegram.exe+0x72028bc  QObject::~QObject
+Telegram.exe+0x2652779  Core::Launcher::exec
+Telegram.exe+0x3e96f53  Platform::Launcher::exec
+Telegram.exe+0x4f1ca1a  main
+Telegram.exe+0x79cbaae  qtEntryPoint
+Telegram.exe+0x78c078e  __scrt_common_main_seh
+KERNEL32.DLL+0x2dda7 BaseThreadInitThunk+0x17
+ntdll.dll+0xc9c6c RtlUserThreadStart+0x2c
+
+Last actions (oldest first):
+  11.672 s before: server request channels.getFullChannel
+  11.671 s before: server request payments.getStarsRevenueAdsAccountUrl
+  11.572 s before: server request payments.getStarsRevenueStats
+  10.760 s before: click Ui::SettingsButton
+  10.678 s before: server request account.getPassword
+  10.678 s before: server request account.getAccountTTL
+  10.678 s before: server request messages.getDefaultHistoryTTL
+  10.678 s before: server request account.getPasskeys
+  10.677 s before: server request contacts.getBlocked
+  10.677 s before: server request account.getWebAuthorizations
+  10.676 s before: server request account.getAuthorizations
+  10.676 s before: server request account.getPrivacy (x12)
+  10.675 s before: server request account.getGlobalPrivacySettings
+  10.668 s before: server request channels.getParticipant
+  8.384 s before: click Ui::IconButton
+  8.289 s before: server request account.getPassword
+  8.289 s before: server request account.getContactSignUpNotification
+  8.289 s before: server request account.getContentSettings
+  8.289 s before: server request account.getGlobalPrivacySettings
+  8.289 s before: server request help.getPremiumPromo
+  8.289 s before: server request messages.getStickers
+  8.289 s before: server request account.getThemes
+  5.847 s before: click Ui::SettingsButton
+  5.776 s before: server request account.getContentSettings
+  5.775 s before: server request account.getGlobalPrivacySettings
+  4.967 s before: click Ui::SettingsButton
+  4.667 s before: server request phone.getGroupCall
+  4.181 s before: key Ui::InputField::Inner
+  3.869 s before: server request phone.getGroupParticipants
+  3.796 s before: key Ui::InputField::Inner (x2)
+  2.944 s before: server request updates.getChannelDifference
+  2.884 s before: key Ui::InputField::Inner
+  2.271 s before: click Ui::`anonymous namespace'::Selector
+  1.327 s before: click Ui::RoundButton (x2)
+  0.694 s before: server request account.updateStatus

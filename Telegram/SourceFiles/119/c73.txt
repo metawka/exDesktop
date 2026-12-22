@@ -1,0 +1,77 @@
+exDesktop crash report
+======================
+Version: 7.5.1.1 (base 7.5.1), Windows, build 6b14b4ea
+Time: 2026-12-08 22:49:13, thread 5212
+Reason: invalid memory write at address 0x0, null pointer (code 0xc0000005)
+Symbols: resolved
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x757ca5  base::assertion::fail
+
+
+Full stack (newest call first):
+Telegram.exe+0x757ca5  base::assertion::fail
+Telegram.exe+0x25b4d4b  Core::App
+Telegram.exe+0x4011aa0  Extera::WsProxy::DisableOurs
+Telegram.exe+0x4013eee  QtPrivate::QCallableObject<>::impl
+Telegram.exe+0x7200bd6  doActivate<>
+Telegram.exe+0x72030a4  QMetaObject::activate
+Telegram.exe+0x72bf69e  QProcessPrivate::processFinished
+Telegram.exe+0x72fa087  QProcessPrivate::waitForFinished
+Telegram.exe+0x72be32d  QProcess::~QProcess
+Telegram.exe+0x72be734  QProcess::`scalar deleting destructor'
+Telegram.exe+0x72060d0  QObjectPrivate::deleteChildren
+Telegram.exe+0x72028bc  QObject::~QObject
+Telegram.exe+0x2652779  Core::Launcher::exec
+Telegram.exe+0x3e96f53  Platform::Launcher::exec
+Telegram.exe+0x4f1ca1a  main
+Telegram.exe+0x79cbaae  qtEntryPoint
+Telegram.exe+0x78c078e  __scrt_common_main_seh
+KERNEL32.DLL+0x2dda7 BaseThreadInitThunk+0x17
+ntdll.dll+0xc9c5c RtlUserThreadStart+0x2c
+
+Last actions (oldest first):
+  31.141 s before: click Ui::LayerStackWidget::BackgroundWidget
+  31.136 s before: server request upload.getFile (x3)
+  30.256 s before: click Dialogs::`anonymous namespace'::MenuUnderButton
+  28.741 s before: server request account.updateStatus
+  28.366 s before: click Ui::SettingsButton
+  28.261 s before: open section Info::Memento
+  28.260 s before: server request users.getFullUser
+  28.258 s before: server request messages.getSuggestedDialogFilters
+  28.249 s before: server request payments.getStarsStatus
+  28.248 s before: server request account.getPassword
+  28.248 s before: server request account.getContactSignUpNotification
+  28.248 s before: server request account.getContentSettings
+  28.248 s before: server request account.getGlobalPrivacySettings
+  28.248 s before: server request help.getPremiumPromo
+  28.248 s before: server request messages.getStickers
+  28.248 s before: server request account.getThemes
+  28.248 s before: server request messages.getWebPage
+  27.996 s before: server request help.getAppConfig
+  27.099 s before: click Ui::SettingsButton
+  25.344 s before: server request account.updateStatus
+  22.854 s before: server request upload.getFile (x2)
+  21.901 s before: server request account.updateStatus
+  20.754 s before: click Ui::FixedHeightWidget
+  18.579 s before: server request account.updateStatus (x3)
+  10.365 s before: click Ui::IconButton
+  7.790 s before: server request account.updateStatus
+  6.923 s before: click Ui::IconButton
+  6.844 s before: server request users.getFullUser
+  6.840 s before: server request account.getPassword
+  6.840 s before: server request account.getContactSignUpNotification
+  6.840 s before: server request account.getContentSettings
+  6.840 s before: server request account.getGlobalPrivacySettings
+  6.840 s before: server request help.getPremiumPromo
+  6.840 s before: server request messages.getStickers
+  6.840 s before: server request account.getThemes
+  3.810 s before: server request account.updateStatus
+  3.450 s before: click Ui::SettingsButton
+  3.390 s before: server request langpack.getLanguages
+  2.318 s before: click `anonymous namespace'::Rows
+  2.243 s before: server request langpack.getStrings
+  1.268 s before: click Ui::RoundButton
+  1.207 s before: server request langpack.getLangPack
+  0.785 s before: server request account.updateStatus

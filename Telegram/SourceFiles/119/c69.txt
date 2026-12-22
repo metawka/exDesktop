@@ -1,0 +1,73 @@
+exDesktop crash report
+======================
+Version: 7.5.1.1 (base 7.5.1), Windows, build 6b14b4ea
+Time: 2026-12-08 20:18:58, thread 16436
+Reason: invalid memory write at address 0x0, null pointer (code 0xc0000005)
+Symbols: resolved
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x757ca5  base::assertion::fail
+
+
+Full stack (newest call first):
+Telegram.exe+0x757ca5  base::assertion::fail
+Telegram.exe+0x25b4d4b  Core::App
+Telegram.exe+0x4011aa0  Extera::WsProxy::DisableOurs
+Telegram.exe+0x4013eee  QtPrivate::QCallableObject<>::impl
+Telegram.exe+0x7200bd6  doActivate<>
+Telegram.exe+0x72030a4  QMetaObject::activate
+Telegram.exe+0x72bf69e  QProcessPrivate::processFinished
+Telegram.exe+0x72fa087  QProcessPrivate::waitForFinished
+Telegram.exe+0x72be32d  QProcess::~QProcess
+Telegram.exe+0x72be734  QProcess::`scalar deleting destructor'
+Telegram.exe+0x72060d0  QObjectPrivate::deleteChildren
+Telegram.exe+0x72028bc  QObject::~QObject
+Telegram.exe+0x2652779  Core::Launcher::exec
+Telegram.exe+0x3e96f53  Platform::Launcher::exec
+Telegram.exe+0x4f1ca1a  main
+Telegram.exe+0x79cbaae  qtEntryPoint
+Telegram.exe+0x78c078e  __scrt_common_main_seh
+KERNEL32.DLL+0x2cd87 BaseThreadInitThunk+0x17
+ntdll.dll+0xacaec RtlUserThreadStart+0x2c
+
+Last actions (oldest first):
+  57.990 s before: server request messages.getDialogs
+  57.990 s before: server request messages.getPeerDialogs
+  57.954 s before: server request messages.getStickerSet (x2)
+  56.834 s before: server request upload.getCdnFile
+  55.451 s before: server request upload.getFile
+  53.927 s before: click Ui::RoundButton
+  52.848 s before: click Ui::SideBarButton
+  51.899 s before: server request upload.getFile
+  51.062 s before: click Ui::SettingsButton
+  50.980 s before: open section Info::Memento
+  50.979 s before: server request users.getFullUser
+  50.975 s before: server request messages.getSuggestedDialogFilters
+  50.969 s before: server request payments.getStarsStatus (x2)
+  50.967 s before: server request account.getPassword
+  50.967 s before: server request account.getContactSignUpNotification
+  50.967 s before: server request account.getContentSettings
+  50.967 s before: server request account.getGlobalPrivacySettings
+  50.967 s before: server request help.getPremiumPromo
+  50.967 s before: server request messages.getStickers
+  50.967 s before: server request account.getThemes
+  50.967 s before: server request messages.getWebPage
+  50.557 s before: server request payments.getStarsRevenueAdsAccountUrl
+  50.361 s before: server request payments.getStarsRevenueStats
+  49.117 s before: click Ui::SettingsButton
+  48.159 s before: server request upload.getFile
+  48.098 s before: click Ui::FixedHeightWidget
+  47.479 s before: server request upload.getCdnFile
+  46.954 s before: click Ui::SettingsButton (x5)
+  34.223 s before: server request upload.getFile
+  32.428 s before: click Ui::SettingsButton
+  30.919 s before: click Ui::RoundButton
+  29.070 s before: click Ui::FixedHeightWidget (x2)
+  27.985 s before: click Ui::SettingsButton
+  24.129 s before: click Ui::RoundButton (x2)
+  20.221 s before: click Ui::SettingsButton
+  19.190 s before: click Ui::RoundButton
+  10.259 s before: click Ui::SettingsButton (x2)
+  0.510 s before: click Ui::RoundButton
+  0.419 s before: server request account.updateStatus

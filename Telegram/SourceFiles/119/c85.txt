@@ -1,0 +1,61 @@
+exDesktop crash report
+======================
+Version: 7.5.1.1 (base 7.5.1), Windows, build 6b14b4ea
+Time: 2026-12-09 11:22:24, thread 3728
+Reason: invalid memory write at address 0x0, null pointer (code 0xc0000005)
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x757ca5
+
+
+Full stack (newest call first):
+Telegram.exe+0x757ca5
+Telegram.exe+0x25b4d4b
+Telegram.exe+0x4011aa0
+Telegram.exe+0x4013eee
+Telegram.exe+0x7200bd6
+Telegram.exe+0x72030a4
+Telegram.exe+0x72bf69e
+Telegram.exe+0x72fa087
+Telegram.exe+0x72be32d
+Telegram.exe+0x72be734
+Telegram.exe+0x72060d0
+Telegram.exe+0x72028bc
+Telegram.exe+0x2652779
+Telegram.exe+0x3e96f53
+Telegram.exe+0x4f1ca1a
+Telegram.exe+0x79cbaae
+Telegram.exe+0x78c078e
+KERNEL32.DLL+0x30033 BaseThreadInitThunk+0x13
+ntdll.dll+0x874a0 RtlUserThreadStart+0x20
+
+Last actions (oldest first):
+  441.426 s before: server request messages.search (x13)
+  440.447 s before: server request channels.getParticipant
+  428.040 s before: server request updates.getChannelDifference (x2)
+  416.750 s before: server request upload.getFile
+  410.394 s before: open user chat
+  410.380 s before: server request account.updateStatus
+  410.169 s before: server request upload.getFile
+  386.904 s before: server request messages.getTopReactions
+  346.178 s before: server request updates.getChannelDifference
+  327.934 s before: server request upload.getFile
+  302.173 s before: server request messages.getPeerDialogs
+  301.173 s before: server request updates.getChannelDifference
+  301.067 s before: server request upload.getFile
+  274.564 s before: server request updates.getChannelDifference
+  264.352 s before: server request payments.getStarsStatus
+  264.352 s before: server request messages.getStickerSet
+  195.222 s before: server request upload.getFile
+  194.219 s before: server request updates.getChannelDifference
+  194.103 s before: server request upload.getFile (x3)
+  183.041 s before: server request updates.getChannelDifference
+  161.393 s before: server request upload.getFile
+  115.398 s before: server request updates.getChannelDifference (x6)
+  37.844 s before: server request upload.getFile
+  37.834 s before: server request messages.getPeerDialogs
+  26.742 s before: server request updates.getChannelDifference
+  16.568 s before: server request account.getSavedMusicIds
+  16.561 s before: server request upload.getFile
+  5.346 s before: server request updates.getChannelDifference

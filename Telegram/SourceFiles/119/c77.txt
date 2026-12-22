@@ -1,0 +1,70 @@
+exDesktop crash report
+======================
+Version: 7.5.1.1 (base 7.5.1), Windows, build 6b14b4ea
+Time: 2026-12-09 11:22:36, thread 12920
+Reason: invalid memory write at address 0x0, null pointer (code 0xc0000005)
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x757ca5
+
+
+Full stack (newest call first):
+Telegram.exe+0x757ca5
+Telegram.exe+0x25b4d4b
+Telegram.exe+0x4011aa0
+Telegram.exe+0x4013eee
+Telegram.exe+0x7200bd6
+Telegram.exe+0x72030a4
+Telegram.exe+0x72bf69e
+Telegram.exe+0x72fa087
+Telegram.exe+0x72be32d
+Telegram.exe+0x72be734
+Telegram.exe+0x72060d0
+Telegram.exe+0x72028bc
+Telegram.exe+0x2652779
+Telegram.exe+0x3e96f53
+Telegram.exe+0x4f1ca1a
+Telegram.exe+0x79cbaae
+Telegram.exe+0x78c078e
+KERNEL32.DLL+0x1257d BaseThreadInitThunk+0x1d
+ntdll.dll+0x5af08 RtlUserThreadStart+0x28
+
+Last actions (oldest first):
+  18.947 s before: server request channels.getMessages
+  18.947 s before: server request updates.getChannelDifference
+  18.947 s before: server request channels.getMessages
+  18.947 s before: server request updates.getChannelDifference
+  18.946 s before: server request channels.getMessages
+  18.945 s before: server request channels.getFullChannel
+  18.945 s before: server request channels.getParticipant
+  18.945 s before: server request stories.getPeerStories
+  18.879 s before: server request messages.getPeerDialogs
+  18.867 s before: server request upload.getFile (x2)
+  18.867 s before: server request messages.getStickerSet
+  18.850 s before: server request upload.getFile (x3)
+  18.295 s before: server request updates.getChannelDifference (x5)
+  17.813 s before: server request messages.getPeerDialogs (x2)
+  17.293 s before: server request upload.getFile (x2)
+  17.284 s before: server request updates.getDifference
+  17.284 s before: server request account.updateStatus
+  15.953 s before: server request phone.getGroupCall
+  15.702 s before: click Dialogs::InnerWidget
+  15.590 s before: open channel
+  15.565 s before: server request channels.getFullChannel
+  15.555 s before: server request channels.getSendAs (x2)
+  15.473 s before: server request messages.getMessagesReactions
+  15.473 s before: server request upload.getFile
+  14.517 s before: server request updates.getChannelDifference
+  14.485 s before: server request messages.getMessagesViews
+  13.408 s before: click Dialogs::InnerWidget
+  13.308 s before: open user chat
+  13.306 s before: server request messages.getScheduledHistory
+  13.284 s before: server request users.getFullUser
+  13.280 s before: server request messages.getPeerSettings
+  13.230 s before: server request messages.reportReadMetrics
+  11.784 s before: server request upload.getFile (x2)
+  11.573 s before: click Dialogs::BottomButton
+  10.790 s before: server request messages.translateText
+  10.532 s before: server request 0xe4a2d5d0
+  8.769 s before: click Ui::RoundButton

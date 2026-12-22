@@ -1,0 +1,71 @@
+exDesktop crash report
+======================
+Version: 7.5.1.3 (base 7.5.1), Linux, build 7.5.1.3
+Time: 2026-12-15 16:33:12
+Reason: invalid memory access (SIGSEGV)
+Symbols: resolved
+Source: client
+Memory address: 0x10900000446
+
+Full stack (newest call first):
+exDesktop-bin+0x5fd0ae6  Exd::CrashLog::(anonymous namespace)::AppendStack()
+exDesktop-bin+0x5fd1193  Exd::CrashLog::(anonymous namespace)::Handler(int, siginfo_t*, void*)
+libc.so.6+0x45cb0
+exDesktop-bin+0xc1bd780  QtPrivate::isAscii(QStringView)
+exDesktop-bin+0xc172708  QCborValue::QCborValue(QString const&)
+exDesktop-bin+0x126b950  Exd::Config::setString(QString const&, QString const&)
+exDesktop-bin+0x61a4525  std::_Function_handler<>::_M_invoke(std::_Any_data const&)
+exDesktop-bin+0x7b0a5e6  Ui::AbstractButton::clicked(QFlags<>, Qt::MouseButton)
+exDesktop-bin+0x7b0a820  Ui::AbstractButton::setDown(bool, Ui::AbstractButton::StateChangeSource, QFlags<>, Qt::MouseButton)
+exDesktop-bin+0x7b0a9d3  Ui::AbstractButton::mouseReleaseEvent(QMouseEvent*)
+exDesktop-bin+0xa3891c8  QWidget::event(QEvent*)
+exDesktop-bin+0x7b364e8  Ui::RpWidgetWrap::handleEvent(QEvent*)
+exDesktop-bin+0xa316a2d  QApplicationPrivate::notify_helper(QObject*, QEvent*)
+exDesktop-bin+0xa326a5d  QApplication::notify(QObject*, QEvent*)
+exDesktop-bin+0x3b511de  Core::Sandbox::notify(QObject*, QEvent*)
+exDesktop-bin+0xc0e80d8  QCoreApplication::sendSpontaneousEvent(QObject*, QEvent*)
+exDesktop-bin+0xa32502f  QApplicationPrivate::sendMouseEvent(QWidget*, QMouseEvent*, QWidget*, QWidget*, QWidget**, QPointer<>&, bool, bool)
+exDesktop-bin+0xa3a31ea  QWidgetWindow::handleMouseEvent(QMouseEvent*)
+exDesktop-bin+0xa3a5543  QWidgetWindow::event(QEvent*)
+exDesktop-bin+0xa316a2d  QApplicationPrivate::notify_helper(QObject*, QEvent*)
+exDesktop-bin+0x3b511de  Core::Sandbox::notify(QObject*, QEvent*)
+exDesktop-bin+0xc0e80d8  QCoreApplication::sendSpontaneousEvent(QObject*, QEvent*)
+exDesktop-bin+0xb2a02ff  QGuiApplicationPrivate::processMouseEvent(QWindowSystemInterfacePrivate::MouseEvent*)
+exDesktop-bin+0xb2f0a23  QWindowSystemInterface::sendWindowSystemEvents(QFlags<>)
+exDesktop-bin+0xb6e7b34  userEventSourceDispatch(_GSource*, int (*)(void*), void*)
+libglib-2.0.so.0+0x60c1b
+libglib-2.0.so.0+0x62257
+libglib-2.0.so.0+0x62443 g_main_context_iteration+0x33
+exDesktop-bin+0xc362a0d  QEventDispatcherGlib::processEvents(QFlags<>)
+exDesktop-bin+0xc0f3185  QEventLoop::exec(QFlags<>)
+exDesktop-bin+0xc0f02a8  QCoreApplication::exec()
+exDesktop-bin+0x3af979d  Core::Launcher::executeApplication()
+exDesktop-bin+0x3af9ab2  Core::Launcher::exec()
+exDesktop-bin+0xd86d81  main
+libc.so.6+0x2a601
+libc.so.6+0x2a718 __libc_start_main+0x88
+exDesktop-bin+0xda132e  _start
+
+Last actions (oldest first):
+  28.689 s before: key N2Ui10InputField5InnerE (x26)
+  17.057 s before: click N2Ui11RoundButtonE
+  16.986 s before: server request contacts.resolveUsername
+  16.131 s before: server request messages.getPeerDialogs
+  16.131 s before: server request upload.saveFilePart
+  16.130 s before: server request messages.getPeerDialogs
+  15.752 s before: server request upload.getFile
+  15.752 s before: server request messages.getCustomEmojiDocuments
+  15.393 s before: server request messages.getStickerSet
+  15.393 s before: server request upload.getFile
+  14.993 s before: server request messages.sendMedia
+  12.489 s before: click N2Ui11RoundButtonE
+  12.448 s before: server request account.updateStatus
+  10.124 s before: click N2Ui17FixedHeightWidgetE
+  9.975 s before: server request account.updateStatus
+  8.619 s before: click N2Ui11RoundButtonE
+  7.588 s before: server request account.updateStatus
+  5.531 s before: click N2Ui14SettingsButtonE
+  5.163 s before: server request account.updateStatus
+  3.414 s before: click N2Ui11RoundButtonE
+  2.762 s before: server request account.updateStatus (x2)
+  0.080 s before: click N2Ui11RoundButtonE

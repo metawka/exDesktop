@@ -1,0 +1,60 @@
+exDesktop crash report
+======================
+Version: 7.5.1.1 (base 7.5.1), Linux, build 7.5.1.1
+Time: 2026-12-08 10:01:09
+Reason: invalid memory access (SIGSEGV)
+Symbols: resolved
+Source: client
+
+Full stack (newest call first):
+exDesktop-bin+0x5fad506  Exd::CrashLog::(anonymous namespace)::AppendStack()
+exDesktop-bin+0x5fadbb3  Exd::CrashLog::(anonymous namespace)::Handler(int, siginfo_t*, void*)
+libc.so.6+0x44e70
+exDesktop-bin+0xda2c3d  base::assertion::fail(char const*, char const*, int)
+exDesktop-bin+0x3a02f24  Core::App()
+exDesktop-bin+0x5f37758  Extera::WsProxy::(anonymous namespace)::DisableOurs()
+exDesktop-bin+0x5f38ac6  QtPrivate::QCallableObject<>::impl(int, QtPrivate::QSlotObjectBase*, QObject*, void**, bool*)
+exDesktop-bin+0xc104e70  void doActivate<>(QObject*, int, void**)
+exDesktop-bin+0xc2b6035  QProcessPrivate::processFinished()
+exDesktop-bin+0xc2babd2  QProcessPrivate::waitForFinished(QDeadlineTimer const&)
+exDesktop-bin+0xc2b503a  QProcess::waitForFinished(int)
+exDesktop-bin+0xcab20d  QProcess::~QProcess() [clone .cold]
+exDesktop-bin+0xc2b64e5  QProcess::~QProcess()
+exDesktop-bin+0xc106d56  QObjectPrivate::deleteChildren()
+exDesktop-bin+0xc10afb6  QObject::~QObject()
+exDesktop-bin+0x3af0f84  Core::Launcher::executeApplication()
+exDesktop-bin+0x3af1272  Core::Launcher::exec()
+exDesktop-bin+0xd7fc21  main
+libc.so.6+0x27d0e
+libc.so.6+0x27e4b __libc_start_main+0x8b
+exDesktop-bin+0xd9a1ee  _start
+
+Last actions (oldest first):
+  27.419 s before: server request upload.getFile (x7)
+  25.972 s before: click N2Ui13SideBarButtonE
+  23.757 s before: click 10MainWindow
+  23.598 s before: server request upload.getFile (x4)
+  23.531 s before: server request messages.getHistory
+  23.519 s before: server request upload.getFile (x5)
+  22.477 s before: click N2Ui14SettingsButtonE
+  22.388 s before: open section N4Info7MementoE
+  22.382 s before: server request users.getFullUser
+  22.373 s before: server request messages.getSuggestedDialogFilters
+  22.353 s before: server request payments.getStarsStatus (x2)
+  22.351 s before: server request account.getPassword
+  22.351 s before: server request account.getContactSignUpNotification
+  22.351 s before: server request account.getContentSettings
+  22.351 s before: server request account.getGlobalPrivacySettings
+  22.351 s before: server request help.getPremiumPromo
+  22.351 s before: server request messages.getStickers
+  22.350 s before: server request account.getThemes
+  22.350 s before: server request messages.getWebPage
+  22.006 s before: server request payments.getStarsRevenueAdsAccountUrl
+  21.717 s before: server request payments.getStarsRevenueStats
+  19.887 s before: click N2Ui14SettingsButtonE
+  18.630 s before: click N2Ui17FixedHeightWidgetE
+  17.487 s before: click N2Ui14SettingsButtonE
+  16.392 s before: click N2Ui17FixedHeightWidgetE (x2)
+  14.489 s before: click N2Ui14SettingsButtonE (x3)
+  11.778 s before: click N2Ui11RoundButtonE (x4)
+  0.410 s before: server request account.updateStatus

@@ -1,0 +1,54 @@
+exDesktop crash report
+======================
+Version: 7.4.7 (7004007), Windows, build 6b13f5be
+Time: 2026-12-06 20:09:53, thread 18992
+Reason: invalid memory read at address 0x28, null pointer (code 0xc0000005)
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x1b3ff8c
+
+
+Full stack (newest call first):
+ntdll.dll+0xc9c6c RtlUserThreadStart+0x2c
+
+Last actions (oldest first):
+  503.706 s before: server request upload.getFile (x2)
+  450.609 s before: server request updates.getChannelDifference
+  450.327 s before: server request messages.getPeerDialogs
+  407.161 s before: server request updates.getChannelDifference (x3)
+  324.209 s before: server request account.updateStatus
+  323.140 s before: open user chat
+  323.139 s before: server request account.updateStatus
+  286.169 s before: server request updates.getChannelDifference
+  279.118 s before: server request account.updateStatus
+  277.596 s before: click Dialogs::InnerWidget
+  277.526 s before: open group
+  277.525 s before: server request messages.getScheduledHistory
+  277.516 s before: server request messages.getFullChat
+  277.076 s before: click HistoryView::ListWidget
+  277.013 s before: server request messages.getMessageReadParticipants
+  276.056 s before: click Ui::PopupMenu
+  275.549 s before: open user chat
+  275.541 s before: server request account.updateStatus
+  274.291 s before: server request updates.getChannelDifference
+  266.525 s before: server request help.getPromoData (x2)
+  235.266 s before: server request account.updateStatus
+  234.283 s before: open user chat
+  234.281 s before: server request account.updateStatus
+  223.418 s before: server request messages.getPeerDialogs
+  199.490 s before: server request updates.getChannelDifference (x6)
+  3.312 s before: server request account.updateStatus
+  2.010 s before: server request updates.getChannelDifference
+  1.946 s before: click Dialogs::InnerWidget
+  1.866 s before: open user chat
+  1.865 s before: server request messages.getScheduledHistory
+  1.857 s before: server request users.getFullUser
+  1.855 s before: server request messages.getPeerSettings
+  1.574 s before: click Dialogs::InnerWidget
+  1.496 s before: open group
+  1.495 s before: server request messages.getScheduledHistory
+  1.488 s before: server request messages.getFullChat
+  1.116 s before: click HistoryView::ListWidget
+  1.034 s before: server request messages.getMessageReadParticipants
+  0.436 s before: click Ui::Menu::Action

@@ -1,0 +1,81 @@
+exDesktop crash report
+======================
+Version: 7.5.1.1 (base 7.5.1), Windows, build 6b14b4ea
+Time: 2026-12-07 05:13:13, thread 5700
+Reason: invalid memory write at address 0x0, null pointer (code 0xc0000005)
+Symbols: resolved
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x757ca5  base::assertion::fail
+
+
+Full stack (newest call first):
+Telegram.exe+0x757ca5  base::assertion::fail
+Telegram.exe+0x25b4d4b  Core::App
+Telegram.exe+0x4011aa0  Extera::WsProxy::DisableOurs
+Telegram.exe+0x4013eee  QtPrivate::QCallableObject<>::impl
+Telegram.exe+0x7200bd6  doActivate<>
+Telegram.exe+0x72030a4  QMetaObject::activate
+Telegram.exe+0x72bf69e  QProcessPrivate::processFinished
+Telegram.exe+0x72fa087  QProcessPrivate::waitForFinished
+Telegram.exe+0x72be32d  QProcess::~QProcess
+Telegram.exe+0x72be734  QProcess::`scalar deleting destructor'
+Telegram.exe+0x72060d0  QObjectPrivate::deleteChildren
+Telegram.exe+0x72028bc  QObject::~QObject
+Telegram.exe+0x2652779  Core::Launcher::exec
+Telegram.exe+0x3e96f53  Platform::Launcher::exec
+Telegram.exe+0x4f1ca1a  main
+Telegram.exe+0x79cbaae  qtEntryPoint
+Telegram.exe+0x78c078e  __scrt_common_main_seh
+KERNEL32.DLL+0x2dda7 BaseThreadInitThunk+0x17
+ntdll.dll+0xc9c5c RtlUserThreadStart+0x2c
+
+Last actions (oldest first):
+  57.540 s before: click Ui::Radiobutton
+  57.332 s before: server request account.installTheme
+  54.863 s before: click Ui::Radiobutton
+  54.596 s before: server request account.installTheme
+  53.938 s before: click Ui::Radiobutton
+  53.556 s before: server request account.installTheme
+  52.318 s before: click Ui::Radiobutton
+  51.951 s before: server request account.installTheme
+  47.505 s before: click Ui::Radiobutton
+  47.376 s before: server request account.installTheme
+  46.578 s before: click Ui::Radiobutton
+  46.472 s before: server request account.installTheme
+  41.090 s before: server request messages.getMessagesReactions
+  39.348 s before: click Ui::IconButton
+  39.245 s before: server request users.getFullUser
+  39.243 s before: server request account.getPassword
+  39.243 s before: server request account.getContactSignUpNotification
+  39.243 s before: server request account.getContentSettings
+  39.243 s before: server request account.getGlobalPrivacySettings
+  39.243 s before: server request help.getPremiumPromo
+  39.243 s before: server request messages.getStickers
+  39.243 s before: server request account.getThemes
+  38.024 s before: click Ui::SettingsButton
+  37.913 s before: open section Info::Memento
+  37.913 s before: server request stories.getPinnedStories
+  37.904 s before: server request help.getTimezonesList
+  37.901 s before: server request stories.getAlbums
+  37.893 s before: server request payments.getSavedStarGifts
+  36.825 s before: click Info::Profile::`anonymous namespace'::BackdropIconButton
+  36.778 s before: server request account.getPassword
+  36.778 s before: server request account.getContactSignUpNotification
+  36.778 s before: server request account.getContentSettings
+  36.778 s before: server request account.getGlobalPrivacySettings
+  36.778 s before: server request help.getPremiumPromo
+  36.778 s before: server request messages.getStickers
+  36.778 s before: server request account.getThemes
+  36.126 s before: click Ui::SettingsButton
+  34.908 s before: click Ui::FixedHeightWidget
+  27.209 s before: click Ui::IconButton
+  26.472 s before: click Ui::FixedHeightWidget
+  20.796 s before: click Ui::SettingsButton
+  20.108 s before: server request messages.getMessagesReactions
+  18.407 s before: click Ui::SettingsButton
+  11.027 s before: click Ui::AbstractButton
+  5.299 s before: click Ui::FixedHeightWidget
+  2.012 s before: click Ui::RoundButton (x2)
+  0.473 s before: server request account.updateStatus

@@ -1,0 +1,72 @@
+exDesktop crash report
+======================
+Version: 7.5.1.3 (base 7.5.1), Windows, build 6b1cb9d0
+Time: 2026-12-17 12:44:21, thread 11840
+Reason: invalid memory read at address 0x0, null pointer (code 0xc0000005)
+Symbols: resolved
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x754556d  QWindowsContext::windowsProc
+
+
+Full stack (newest call first):
+Telegram.exe+0x754556d  QWindowsContext::windowsProc
+Telegram.exe+0x75434d1  qWindowsWndProc
+USER32.dll+0x152c6 CallWindowProcW+0x6a6
+USER32.dll+0x14b4c GetFocus+0x1e3c
+USER32.dll+0x3f673 GetWindowDpiAwarenessContext+0x4d3
+ntdll.dll+0x164de4 KiUserCallbackDispatcher+0x24
+win32u.dll+0x2564 NtUserDestroyWindow+0x14
+EmbeddedBrowserWebView.dll+0x4bc03 CreateSharedWebViewEnvironmentInternal+0xe5e3
+EmbeddedBrowserWebView.dll+0x55382
+EmbeddedBrowserWebView.dll+0x8da87
+EmbeddedBrowserWebView.dll+0x54d0f
+Telegram.exe+0x5460601  Webview::EdgeChromium::Instance::~Instance
+Telegram.exe+0x54620b4  Webview::EdgeChromium::Instance::`scalar deleting destructor'
+Telegram.exe+0x544bf3b  Webview::Window::~Window
+Telegram.exe+0x40129fd  std::unique_ptr<>::~unique_ptr<>
+Telegram.exe+0x4012a6c  std::vector<>::~vector<>
+Telegram.exe+0x7946c9e  <>::operator()
+Telegram.exe+0x7946a4d  __crt_seh_guarded_call<>::operator()<>
+Telegram.exe+0x7946d79  _execute_onexit_table
+Telegram.exe+0x793ad12  <>::operator()
+Telegram.exe+0x793ac91  __crt_seh_guarded_call<>::operator()<>
+Telegram.exe+0x793ae0f  common_exit
+Telegram.exe+0x78eca50  __scrt_common_main_seh
+KERNEL32.DLL+0x2cd87 BaseThreadInitThunk+0x17
+ntdll.dll+0xacaec RtlUserThreadStart+0x2c
+
+Last actions (oldest first):
+  69.952 s before: server request messages.getMessagesReactions
+  59.217 s before: server request upload.getFile
+  58.223 s before: server request updates.getChannelDifference (x2)
+  48.564 s before: server request messages.getMessagesReactions
+  47.202 s before: server request updates.getChannelDifference
+  46.817 s before: server request messages.getPeerDialogs
+  28.292 s before: server request updates.getChannelDifference (x2)
+  26.545 s before: server request messages.getPeerDialogs
+  25.567 s before: server request updates.getChannelDifference
+  25.167 s before: server request upload.getFile (x9)
+  25.146 s before: server request messages.getMessagesReactions
+  23.422 s before: click Ui::LayerStackWidget::BackgroundWidget
+  23.406 s before: server request account.updateStatus
+  20.639 s before: click Ui::SideBarButton
+  20.489 s before: server request messages.reportReadMetrics
+  20.110 s before: server request upload.getFile (x2)
+  19.117 s before: server request updates.getChannelDifference (x2)
+  18.964 s before: click Ui::SettingsButton
+  18.587 s before: server request messages.getPeerDialogs
+  17.727 s before: click Exd::Plugins::`anonymous namespace'::PwToggle (x2)
+  14.028 s before: click Ui::LayerStackWidget::BackgroundWidget
+  11.688 s before: click Ui::SettingsButton
+  10.356 s before: click Ui::LayerStackWidget::BackgroundWidget
+  10.078 s before: click Ui::SideBarButton
+  7.704 s before: server request upload.getFile (x2)
+  7.158 s before: click Ui::SettingsButton
+  6.959 s before: server request account.updateStatus
+  6.715 s before: server request updates.getChannelDifference
+  6.309 s before: server request messages.getPeerDialogs
+  3.968 s before: server request messages.getMessagesReactions
+  3.602 s before: server request upload.getFile (x3)
+  0.646 s before: click Ui::Menu::Action

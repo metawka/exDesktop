@@ -1,0 +1,82 @@
+exDesktop crash report
+======================
+Version: 7.5.3.1 (base 7.5.3), Windows, build 6b268701
+Time: 2026-12-19 17:23:54, thread 18716
+Reason: invalid memory write at address 0x0, null pointer (code 0xc0000005)
+Symbols: resolved
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x75a085  base::assertion::fail
+
+
+Full stack (newest call first):
+Telegram.exe+0x75a085  base::assertion::fail
+Telegram.exe+0x24edc70  ChatHelpers::EmojiInteractions::checkAccumulated
+Telegram.exe+0x24ed820  ChatHelpers::EmojiInteractions::check
+Telegram.exe+0x527610b  base::Timer::timerEvent
+Telegram.exe+0x7389f8c  QObject::event
+Telegram.exe+0x6bdeed7  QApplicationPrivate::notify_helper
+Telegram.exe+0x6bddf48  QApplication::notify
+Telegram.exe+0x2717ac8  Core::Sandbox::notify
+Telegram.exe+0x73998d7  QCoreApplication::notifyInternal2
+Telegram.exe+0x7522a3e  QEventDispatcherWin32Private::sendTimerEvent
+Telegram.exe+0x7521380  qt_internal_proc
+USER32.dll+0x152e6 CallWindowProcW+0x6a6
+USER32.dll+0x15dbd IsWindowUnicode+0x20d
+Telegram.exe+0x7520b73  QEventDispatcherWin32::processEvents
+Telegram.exe+0x7afd928  QWindowsGuiEventDispatcher::processEvents
+Telegram.exe+0x7426ec4  QEventLoop::exec
+Telegram.exe+0x73980fa  QCoreApplication::exec
+Telegram.exe+0x271cc03  Core::Sandbox::start
+Telegram.exe+0x26da4e5  Core::Launcher::exec
+Telegram.exe+0x3f95863  Platform::Launcher::exec
+Telegram.exe+0x50c96da  main
+Telegram.exe+0x7b865ee  qtEntryPoint
+Telegram.exe+0x7a424be  __scrt_common_main_seh
+KERNEL32.DLL+0x2dda7 BaseThreadInitThunk+0x17
+ntdll.dll+0x7ee4c RtlUserThreadStart+0x2c
+
+Last actions (oldest first):
+  24.099 s before: server request channels.getParticipant
+  24.099 s before: server request messages.getDialogs
+  24.099 s before: server request messages.getCustomEmojiDocuments
+  24.061 s before: click Exd::HomeScreen
+  23.899 s before: server request messages.getStickerSet
+  23.349 s before: click Exd::HomeScreen (x3)
+  14.783 s before: open user chat
+  14.782 s before: server request messages.getScheduledHistory
+  14.773 s before: server request users.getFullUser
+  14.773 s before: server request messages.getPeerSettings
+  14.769 s before: server request messages.search
+  14.768 s before: server request messages.getHistory
+  14.767 s before: server request messages.search
+  14.760 s before: server request messages.getCustomEmojiDocuments
+  14.332 s before: server request messages.readHistory
+  14.010 s before: server request messages.search (x2)
+  14.003 s before: server request messages.getStickerSet
+  13.886 s before: server request updates.getDifference
+  13.687 s before: server request messages.getAllStickers
+  13.687 s before: server request messages.getRecentStickers
+  13.687 s before: server request messages.getFavedStickers
+  13.686 s before: server request messages.getFeaturedStickers
+  13.686 s before: server request messages.getEmojiStickers
+  13.686 s before: server request messages.getFeaturedEmojiStickers
+  13.686 s before: server request messages.getSavedGifs
+  12.699 s before: click ChatHelpers::EmojiListWidget
+  12.625 s before: server request messages.getEmojiKeywordsLanguages
+  12.624 s before: server request messages.getStickers
+  12.405 s before: server request messages.getEmojiKeywordsDifference (x2)
+  11.654 s before: click Ui::Emoji::SuggestionsWidget
+  10.798 s before: click Ui::SendButton
+  10.725 s before: server request messages.sendMessage
+  10.518 s before: server request account.updateStatus
+  9.771 s before: server request 0xe4a2d5d0
+  9.024 s before: server request account.updateStatus (x2)
+  6.055 s before: click HistoryView::ListWidget
+  5.958 s before: server request upload.getFile
+  4.623 s before: click Ui::RpWidget
+  3.887 s before: click QWidget
+  2.338 s before: key Ui::InputField::Inner (x2)
+  1.885 s before: server request updates.getDifference
+  1.349 s before: click HistoryView::ListWidget

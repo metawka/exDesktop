@@ -1,0 +1,73 @@
+exDesktop crash report
+======================
+Version: 7.4.7 (7004007), Windows, build 6b13f5be
+Time: 2026-12-09 16:31:03, thread 1924
+Reason: invalid memory read at address 0x28, null pointer (code 0xc0000005)
+Source: client
+
+Where it crashed:
+  Telegram.exe+0x1b3ff8c
+
+
+Full stack (newest call first):
+Telegram.exe+0x1b3ff8c
+Telegram.exe+0x1b3fe3f
+Telegram.exe+0x9dcab5
+Telegram.exe+0x4e38387
+Telegram.exe+0x66477b
+Telegram.exe+0x664646
+Telegram.exe+0x661ec3
+Telegram.exe+0x65c1cd
+Telegram.exe+0x216be7e
+Telegram.exe+0x21661f0
+Telegram.exe+0x2170972
+Telegram.exe+0x654add
+Telegram.exe+0x4e318be
+Telegram.exe+0x4e29ec8
+Telegram.exe+0x4e34d62
+Telegram.exe+0x65c1cd
+Telegram.exe+0x9d063e
+Telegram.exe+0x9cc8c6
+Telegram.exe+0x9da232
+Telegram.exe+0x654add
+Telegram.exe+0x1b3bc6e
+Telegram.exe+0x1b3afaa
+Telegram.exe+0x1b3f28b
+Telegram.exe+0x5057131
+Telegram.exe+0x501ded8
+Telegram.exe+0x4c5b715
+Telegram.exe+0x4a22ddb
+Telegram.exe+0x15c7c58
+Telegram.exe+0x4b39413
+Telegram.exe+0x2ee6c7e
+Telegram.exe+0x6ec14eb
+Telegram.exe+0x6ebf22d
+Telegram.exe+0x6725c57
+Telegram.exe+0x6724cc8
+Telegram.exe+0x24fc408
+Telegram.exe+0x6ecea57
+Telegram.exe+0x6ed0d7c
+Telegram.exe+0x75f6cce
+Telegram.exe+0x70559be
+Telegram.exe+0x75f6c38
+Telegram.exe+0x6f551d4
+Telegram.exe+0x6ecd27a
+Telegram.exe+0x2501543
+Telegram.exe+0x24c0dc5
+Telegram.exe+0x3c4bea3
+Telegram.exe+0x4c2aaaa
+Telegram.exe+0x767f8fe
+Telegram.exe+0x7574ace
+KERNEL32.DLL+0x17374 BaseThreadInitThunk+0x14
+ntdll.dll+0x4cc91 RtlUserThreadStart+0x21
+
+Last actions (oldest first):
+  9.497 s before: key Ui::InputField::Inner (x16)
+  7.548 s before: server request messages.sendMessage
+  7.315 s before: key Ui::InputField::Inner (x12)
+  5.301 s before: server request account.updateStatus
+  5.283 s before: key Ui::InputField::Inner (x2)
+  4.825 s before: server request messages.sendMessage
+  4.358 s before: key Ui::InputField::Inner (x13)
+  2.481 s before: server request messages.sendMessage
+  1.055 s before: click HistoryView::ListWidget
