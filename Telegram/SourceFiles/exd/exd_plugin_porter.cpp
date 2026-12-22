@@ -574,7 +574,7 @@ void GiveUp(const JobPtr &job, const QJsonObject &report) {
 		return QImage();
 	}
 	const auto width = style::ConvertScale(420);
-	const auto limit = style::ConvertScale(900);
+	const auto limit = style::ConvertScale(4000);
 	const auto top = style::ConvertScale(12);
 	root->setFixedWidth(width);
 	if (const auto layout = root->layout()) {
@@ -603,6 +603,13 @@ void GiveUp(const JobPtr &job, const QJsonObject &report) {
 		QRegion(),
 		QWidget::DrawChildren);
 	return result;
+}
+
+[[nodiscard]] QImage ModelImage(const QImage &full) {
+	const auto limit = style::ConvertScale(900) * style::DevicePixelRatio();
+	return (full.height() > limit)
+		? full.copy(0, 0, full.width(), limit)
+		: full;
 }
 
 // Detailed check
@@ -804,7 +811,9 @@ void RunCheck(
 				});
 			}
 		}
-		strong->image = shots.empty() ? QImage() : shots.front().second;
+		strong->image = shots.empty()
+			? QImage()
+			: ModelImage(shots.front().second);
 		Change(strong, index, [&](Event &event) {
 			event.state = errors ? EventState::Bad : EventState::Good;
 			event.rows = CheckRows(result);

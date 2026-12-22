@@ -5569,6 +5569,22 @@ public:
 		}
 	}
 
+	void setData(Data data) {
+		const auto spinning = (_data.state == State::Run);
+		if (_data.body.isEmpty()) {
+			_open = data.open;
+		}
+		_data = std::move(data);
+		if (_data.state != State::Run) {
+			_spin.stop();
+		} else if (!spinning && !anim::Disabled()) {
+			_spin.start();
+		}
+		setCursor(clickable() ? style::cur_pointer : style::cur_default);
+		resizeToWidth(width());
+		update();
+	}
+
 	[[nodiscard]] rpl::producer<> clicks() const {
 		return _clicks.events();
 	}
@@ -6140,10 +6156,35 @@ void ShowPortServiceBox(
 		p.setBrush(Ui::Md3PlaqueBg(st::windowBg->c));
 		p.drawRoundedRect(card->rect(), px(18), px(18));
 	}, card->lifetime());
+	card->showChildren();
 	return install;
 }
 
-void FillPortEvent(
+[[nodiscard]] bool PortEventIsRow(const Exd::PluginPorter::Event &event) {
+	using Type = Exd::PluginPorter::Event::Type;
+	return (event.type == Type::Thoughts) || (event.type == Type::Row);
+}
+
+[[nodiscard]] PortRow::Data PortEventData(
+		const Exd::PluginPorter::Event &event) {
+	using Type = Exd::PluginPorter::Event::Type;
+	using State = Exd::PluginPorter::Event::State;
+	return {
+		.state = event.state,
+		.title = event.title,
+		.about = event.about,
+		.value = event.value,
+		.body = event.body,
+		.icon = (event.type == Type::Thoughts
+			&& event.state == State::Plain)
+			? &st::menuIconInfo
+			: nullptr,
+		.open = (event.type == Type::Thoughts)
+			&& !event.body.isEmpty(),
+	};
+}
+
+PortRow *FillPortEvent(
 		not_null<Window::SessionController*> controller,
 		not_null<Ui::VerticalLayout*> to,
 		const std::shared_ptr<PortTask> &task,
@@ -6166,22 +6207,12 @@ void FillPortEvent(
 		break;
 	case Type::Thoughts:
 	case Type::Row:
+	{
 		PortGap(to, 4);
-		AddPortRow(to, {
-			.state = event.state,
-			.title = event.title,
-			.about = event.about,
-			.value = event.value,
-			.body = event.body,
-			.icon = (event.type == Type::Thoughts
-				&& event.state == State::Plain)
-				? &st::menuIconInfo
-				: nullptr,
-			.open = (event.type == Type::Thoughts)
-				&& !event.body.isEmpty(),
-		});
+		const auto row = AddPortRow(to, PortEventData(event));
 		PortGap(to, 4);
-		break;
+		return row;
+	}
 	case Type::Check: {
 		PortGap(to, 4);
 		const auto opened = !event.rows.isEmpty()
@@ -6282,6 +6313,7 @@ void FillPortEvent(
 		});
 	} break;
 	}
+	return nullptr;
 }
 
 // Port modes
@@ -6526,6 +6558,7 @@ void OpenPortBox(
 		namespace Porter = Exd::PluginPorter;
 		struct Slot {
 			Ui::VerticalLayout *widget = nullptr;
+			PortRow *row = nullptr;
 			int revision = 0;
 		};
 		struct State {
@@ -6694,23 +6727,30 @@ void OpenPortBox(
 				delete base::take(state->intro);
 				field->setPlaceholder(tr::lng_exd_port_placeholder());
 			}
-			const auto bottomNow = box->scrollTop();
-			auto added = false;
+			const auto was = box->scrollTop();
+			const auto atBottom = (was + box->scrollHeight() + px(60)
+				>= feed->height());
+			auto changed = false;
 			for (auto i = 0; i != int(events.size()); ++i) {
 				if (i == int(state->slots.size())) {
 					state->slots.push_back({
-						feed->add(object_ptr<Ui::VerticalLayout>(feed)),
-						0,
+						.widget = feed->add(
+							object_ptr<Ui::VerticalLayout>(feed)),
 					});
-					added = true;
 				}
 				auto &slot = state->slots[i];
 				if (slot.revision == events[i].revision) {
 					continue;
 				}
 				slot.revision = events[i].revision;
+				changed = true;
+				if (slot.row && PortEventIsRow(events[i])) {
+					slot.row->setData(PortEventData(events[i]));
+					continue;
+				}
+				slot.row = nullptr;
 				slot.widget->clear();
-				FillPortEvent(
+				slot.row = FillPortEvent(
 					controller,
 					slot.widget,
 					task,
@@ -6719,8 +6759,10 @@ void OpenPortBox(
 					labels);
 				slot.widget->resizeToWidth(feed->width());
 			}
-			if (added || (bottomNow && !progress.running)) {
+			if (changed && atBottom) {
 				scroll();
+			} else if (changed && box->scrollTop() != was) {
+				box->scrollToY(was);
 			}
 		};
 

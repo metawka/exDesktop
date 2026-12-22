@@ -197,6 +197,12 @@ def settings_tree(items):
             names, value = item.get("items") or [], item.get("value")
             shown = str(names[value]) if isinstance(value, int) and 0 <= value < len(names) else str(value or "")
             rows.append(node("md3_row", title=text, subtitle=about, icon=item.get("icon") or "", value=shown, link=True))
+        elif kind in ("input", "edittext", "edit_text"):
+            value = str(item.get("value") or "")
+            if value and "key" in str(item.get("key") or "").lower():
+                value = "\u2022" * min(len(value), 12)
+            rows.append(node("md3_row", title=text or str(item.get("hint") or ""), subtitle=about,
+                             icon=item.get("icon") or "", value=" ".join(value.split())[:40], link=True))
         else:
             rows.append(node("md3_row", title=text or str(kind), subtitle=about, icon=item.get("icon") or "",
                              value=str(item.get("value") or "")[:40], danger=bool(item.get("red")), link=True))
