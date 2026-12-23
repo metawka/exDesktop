@@ -1,23 +1,23 @@
 {
-  "tag_name": "v7.5.3.2",
-  "name": "exDesktop 7.5.3.2",
-  "body": "Added:\n- Custom sign-in screen and a new authorization window on first launch\n- Updated folders panel\n- Material Design improvements for proxies, stories, giveaways, language selection, storage management, emoji sets, fonts and other parts of the interface\n- Plugins: access to client interface hooks\n- Plugins: a large number of new hook methods in the client\n- Plugins: hook permissions limited by category\n- Plugins: ready-made standard MD3 elements available by default\n- Built-in warnings about a plugin that slows down the interface (beta)\n\nImproved:\n- exDesktop windows in 16:9 format\n- Mini player\n- Character counter design\n- Channel Feed removed: the News tab opens as a channel feed for users without Premium\n- Material interface blocks\n- Completely redesigned AI porting of plugins\n- Major optimization of how plugins work with the interface, client launch, and reading and writing data\n- Completed the move to new WebRTC and call libraries with AV1\n\nFixed:\n- Empty HTML windows of some plugins\n- Clickable usernames in plugin information\n- Crashes when opening a chat in a window from search\n- Crashes with download acceleration\n- Crashes when forwarding messages with plugins\n- Crashes in ghost mode with emoji\n- Freeze after closing the player\n- Narrowed message field in bots with a keyboard\n- Sensitive information protection notice shown when its setting is off\n\nInstallation:\n- `exDesktop-setup-x64.7.5.3.2.exe` - Windows installer\n- `exDesktop-portable-x64.7.5.3.2.zip` - Windows portable version\n- Linux and macOS files are added a few hours after the release\n- Windows: `irm https://raw.githubusercontent.com/metawka/exDesktop/main/install.ps1 | iex`\n- Linux / macOS: `curl -fsSL https://raw.githubusercontent.com/metawka/exDesktop/main/install.sh | sh`",
-  "published_at": "2026-12-22T23:19:56Z",
+  "tag_name": "v7.5.3.3",
+  "name": "exDesktop 7.5.3.3",
+  "body": "Fixed:\n- Crash on launch for users with a bot that has topics\n\nInstallation:\n- `exDesktop-setup-x64.7.5.3.3.exe` - Windows installer\n- `exDesktop-portable-x64.7.5.3.3.zip` - Windows portable version\n- Linux and macOS files are added a few hours after the release\n- Windows: `irm https://raw.githubusercontent.com/metawka/exDesktop/main/install.ps1 | iex`\n- Linux / macOS: `curl -fsSL https://raw.githubusercontent.com/metawka/exDesktop/main/install.sh | sh`",
+  "published_at": "2026-12-23T00:03:49Z",
   "prerelease": false,
   "draft": false,
-  "html_url": "https://github.com/metawka/exDesktop/releases/tag/v7.5.3.2",
+  "html_url": "https://github.com/metawka/exDesktop/releases/tag/v7.5.3.3",
   "assets": [
     {
-      "name": "exDesktop-portable-x64.7.5.3.2.zip",
-      "size": 141050227,
-      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.2/exDesktop-portable-x64.7.5.3.2.zip",
-      "digest": "sha256:fe5b9e80fce003f1a1104c7d55e4adf37a91bd210dcc32ec6b5ea590677cb3d1"
+      "name": "exDesktop-portable-x64.7.5.3.3.zip",
+      "size": 141030230,
+      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.3/exDesktop-portable-x64.7.5.3.3.zip",
+      "digest": "sha256:24e88f155c17f555c83420479d557f705bbabf7bae6f25ba479a03f716462133"
     },
     {
-      "name": "exDesktop-setup-x64.7.5.3.2.exe",
-      "size": 103820628,
-      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.2/exDesktop-setup-x64.7.5.3.2.exe",
-      "digest": "sha256:a6d476f055acbc08394b349f0fc8a1c5963c031d99b2800f98f06aa134efff2a"
+      "name": "exDesktop-setup-x64.7.5.3.3.exe",
+      "size": 103802737,
+      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.3/exDesktop-setup-x64.7.5.3.3.exe",
+      "digest": "sha256:5fd5b382b709f94f3da0f0ce5808ced6dda71e985e230e8e6392b9bcc72a36ef"
     }
   ]
 }
