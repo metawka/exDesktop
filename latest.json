@@ -8,6 +8,12 @@
   "html_url": "https://github.com/metawka/exDesktop/releases/tag/v7.5.3.3",
   "assets": [
     {
+      "name": "exDesktop-linux-x64.7.5.3.3.tar.gz",
+      "size": 166796929,
+      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.3/exDesktop-linux-x64.7.5.3.3.tar.gz",
+      "digest": "sha256:629843e62d117561861275b7819508878c5fbca77f2728175e4d08eeefa9ae6d"
+    },
+    {
       "name": "exDesktop-portable-x64.7.5.3.3.zip",
       "size": 141030230,
       "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.3/exDesktop-portable-x64.7.5.3.3.zip",
