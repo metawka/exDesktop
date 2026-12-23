@@ -1,3 +1,7 @@
+7.5.3.3 (23.12.26)
+Fixed:
+- Crash on launch for users with a bot that has topics
+
 7.5.3.2 (23.12.26)
 Added:
 - Custom sign-in screen and a new authorization window on first launch

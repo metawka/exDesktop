@@ -21,7 +21,7 @@ _MISSING_ON = {
 def _client_version():
     import sys
     host = sys.modules.get("extera_host")
-    return str(getattr(host, "_client_version", "") or "7.5.3.2")
+    return str(getattr(host, "_client_version", "") or "7.5.3.3")
 
 def current_os():
     import sys
