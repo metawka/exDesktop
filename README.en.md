@@ -270,6 +270,7 @@ The `python` folder next to `Telegram.exe` is required for plugins.
 | [Telegram Desktop](https://github.com/telegramdesktop/tdesktop) | Client sources |
 | [exteraGram](https://github.com/exteraSquad/exteraGram) | Features and plugin format |
 | [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop) | Desktop implementation references |
+| [exteraless](https://github.com/exteraless/exteraless) | Interface icon packs and registration date detection, GPL-3.0 |
 | [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) | Built-in WebSocket proxy, MIT License |
 | [Kangel Plugins Manager](https://git.kangel.xyz/KangelPlugins/PluginManager) | Plugin security check approach and the PluginGuard vector model |
 <details>
@@ -308,11 +309,12 @@ The `python` folder next to `Telegram.exe` is required for plugins.
 - [libfido2](https://github.com/Yubico/libfido2): BSD-2-Clause
 - [cmark-gfm](https://github.com/desktop-app/cmark-gfm): BSD-2-Clause
 - [MicroTeX](https://github.com/desktop-app/MicroTeX): MIT
-- [libprisma](https://github.com/desktop-app/libprisma): MIT
+- [libprisma](https://github.com/TelegramMessenger/libprisma): MIT
 - [TooManyCooks](https://github.com/tzcnt/TooManyCooks): BSL-1.0
 - [litehtml](https://github.com/litehtml/litehtml): BSD-3-Clause
 - [Gumbo](https://github.com/google/gumbo-parser): Apache-2.0
 - [QuickJS-ng](https://github.com/quickjs-ng/quickjs): MIT
+- [nova-safe](https://github.com/TelegramMessenger/nova-safe): MPL-2.0
 - [twidget](https://github.com/TelegramMessenger/twidget): BSD-3-Clause
 - [widget-sandbox](https://github.com/TelegramMessenger/widget-sandbox): BSD-3-Clause
 - [KImageFormats](https://github.com/KDE/kimageformats): LGPL-2.0-or-later
@@ -323,17 +325,24 @@ The `python` folder next to `Telegram.exe` is required for plugins.
 - [xdg-desktop-portal](https://github.com/flatpak/xdg-desktop-portal): LGPL-2.1-or-later
 - [Open Sans](https://github.com/googlefonts/opensans): Apache-2.0
 - [Vazirmatn](https://github.com/rastikerdar/vazirmatn): OFL-1.1
+- [Solar Icon Set](https://www.figma.com/community/file/1166831539721848736) by 480 Design: CC BY 4.0
+- [Remix Icon](https://github.com/Remix-Design/RemixIcon): Apache-2.0
+- [Phosphor Icons](https://github.com/phosphor-icons/core): MIT
+- [Tabler Icons](https://github.com/tabler/tabler-icons): MIT
+- [Lucide](https://github.com/lucide-icons/lucide): ISC
 - [Material Symbols](https://github.com/google/material-design-icons): Apache-2.0
-- [materialgram](https://github.com/materialgram/materialgram): icons, GPL-3.0
 - [Emoji alpha codes](https://github.com/emojione/emojione): MIT
 - [FrequencyWords](https://github.com/hermitdave/FrequencyWords) by Hermit Dave: CC BY-SA 4.0
 - [Python 3.11 (CPython)](https://github.com/python/cpython): PSF-2.0
-- [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy): MIT, sources in `Telegram/SourceFiles/extera/tgws`
+- [tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy): MIT, sources in `Telegram/SourceFiles/exd/tgws`
 - [cryptography](https://github.com/pyca/cryptography): Apache-2.0 or BSD-3-Clause
 - [h2](https://github.com/python-hyper/h2): MIT
 - [httpx](https://github.com/encode/httpx): BSD-3-Clause
 - [certifi](https://github.com/certifi/python-certifi): MPL-2.0
+- [Exchange API](https://github.com/fawazahmed0/exchange-api): currency rates, CC0-1.0
+- [CoinGecko API](https://www.coingecko.com/en/api): cryptocurrency rates
 - [exteraGram](https://github.com/exteraSquad/exteraGram): GPL-2.0
+- [exteraless](https://github.com/exteraless/exteraless): GPL-3.0
 - [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop): GPL-3.0
 
 </details>
