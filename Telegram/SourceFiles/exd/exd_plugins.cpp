@@ -36,6 +36,7 @@
 #include "data/data_history_messages.h"
 #include "storage/storage_sparse_ids_list.h"
 #include "base/call_delayed.h"
+#include "ui/text/format_values.h"
 #include "base/random.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
@@ -143,6 +144,10 @@
 #include <QtCore/QRegularExpression>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
+
+namespace Ui {
+void SetPhoneFilter(Fn<QString(QString phone, QString text)> filter);
+} // namespace Ui
 
 namespace Exd::Plugins {
 [[nodiscard]] QJsonObject MessageToJson(not_null<HistoryItem*> item);
@@ -1670,6 +1675,10 @@ PyObject *NativeWebviewClose(PyObject *self, PyObject *args) {
 
 base::flat_set<QString> UiHooks;
 int UiHooksGeneration = 1;
+std::atomic<bool> RecordedFrameHook = false;
+
+[[nodiscard]] rpl::event_stream<> &InterfaceStream();
+[[nodiscard]] QString FormatPhoneHook(QString phone, QString text);
 
 PyObject *NativeBadgeInfo(PyObject *self, PyObject *args) {
 	long long dialogId = 0;
@@ -1688,6 +1697,46 @@ PyObject *NativeBadgeInfo(PyObject *self, PyObject *args) {
 	return PyUnicode_FromString(result.toUtf8().constData());
 }
 
+void RefreshMessageViews() {
+	static auto Scheduled = false;
+	if (Scheduled) {
+		return;
+	}
+	Scheduled = true;
+	base::call_delayed(crl::time(300), QCoreApplication::instance(), [] {
+		Scheduled = false;
+		for (const auto &[index, account] : Core::App().domain().accounts()) {
+			if (account->sessionExists()) {
+				account->session().data().exdRefreshAllViews();
+			}
+		}
+	});
+}
+
+[[nodiscard]] rpl::event_stream<> &InterfaceStream() {
+	static auto result = rpl::event_stream<>();
+	return result;
+}
+
+PyObject *NativeRefreshMessages(PyObject *self, PyObject *args) {
+	crl::on_main([] {
+		if (Instance().started) {
+			RefreshMessageViews();
+		}
+	});
+	return Py_BuildValue("");
+}
+
+[[nodiscard]] QString FormatPhoneHook(QString phone, QString text) {
+	if (text.isEmpty() || !ActiveController()) {
+		return text;
+	}
+	return SiteValue(
+		u"phone_format"_q,
+		text,
+		{ { u"phone"_q, phone } }).toString(text);
+}
+
 PyObject *NativeSetUiHooks(PyObject *self, PyObject *args) {
 	const char *payload = nullptr;
 	if (!PyArg_ParseTuple(args, "s", &payload)) {
@@ -1701,8 +1750,33 @@ PyObject *NativeSetUiHooks(PyObject *self, PyObject *args) {
 		if (UiHooks != kinds) {
 			const auto refreshTabs = UiHooks.contains(u"filter_tab"_q)
 				|| kinds.contains(u"filter_tab"_q);
+			const auto refreshViews = ranges::any_of(std::array{
+				u"message_text"_q,
+				u"admin_rank"_q,
+				u"author_name"_q,
+				u"author_badge"_q,
+				u"message_time"_q,
+				u"service_text"_q,
+				u"service_visible"_q,
+				u"reactions"_q,
+				u"reply_name"_q,
+				u"emoji_status"_q,
+				u"media_spoiler"_q,
+			}, [&](const QString &kind) {
+				return UiHooks.contains(kind) != kinds.contains(kind);
+			});
+			RecordedFrameHook = kinds.contains(u"record_frame"_q);
 			UiHooks = std::move(kinds);
 			++UiHooksGeneration;
+			Ui::SetPhoneFilter(UiHooks.contains(u"phone_format"_q)
+				? FormatPhoneHook
+				: Fn<QString(QString, QString)>());
+			base::call_delayed(0, QCoreApplication::instance(), [] {
+				InterfaceStream().fire({});
+			});
+			if (refreshViews && Instance().started) {
+				RefreshMessageViews();
+			}
 			if (refreshTabs) {
 				Instance().filterTabsChanges.fire({});
 			}
@@ -3558,6 +3632,7 @@ PyMethodDef NativeMethods[] = {
 	{ "update_alert", NativeUpdateAlert, METH_VARARGS, nullptr },
 	{ "webview_open", NativeWebviewOpen, METH_VARARGS, nullptr },
 	{ "set_ui_hooks", NativeSetUiHooks, METH_VARARGS, nullptr },
+	{ "refresh_messages", NativeRefreshMessages, METH_NOARGS, nullptr },
 	{ "badge_info", NativeBadgeInfo, METH_VARARGS, nullptr },
 	{ "pick_peers", NativePickPeers, METH_VARARGS, nullptr },
 	{ "player_state", NativePlayerState, METH_VARARGS, nullptr },
@@ -3726,9 +3801,9 @@ PyObject *InitNativeModule() {
 	config.module_search_paths_set = 1;
 	const auto paths = QStringList{
 		runtime + u"python311.zip"_q,
+		runtime + u"extera"_q,
 		runtime,
 		runtime + u"Lib/site-packages"_q,
-		runtime + u"extera"_q,
 	};
 	for (const auto &path : paths) {
 		const auto value = QDir::toNativeSeparators(path).toStdWString();
@@ -4102,6 +4177,42 @@ QJsonValue Call(const QString &method, const QJsonObject &args) {
 		return QJsonValue();
 	}
 	return object.value(u"result"_q);
+}
+
+void CallAsync(
+		const QString &method,
+		const QJsonObject &args,
+		Fn<void(QJsonValue)> done) {
+	const auto dispatch = Instance().dispatch;
+	if (!Instance().started || !dispatch) {
+		done(QJsonValue());
+		return;
+	}
+	const auto name = method.toUtf8();
+	const auto payload = QJsonDocument(args).toJson(QJsonDocument::Compact);
+	crl::async([=] {
+		auto response = QString();
+		const auto gil = PyGILState_Ensure();
+		++SandboxDepth;
+		if (const auto result = PyObject_CallFunction(
+				dispatch,
+				"ss",
+				name.constData(),
+				payload.constData())) {
+			response = FromPy(result);
+			Py_DECREF(result);
+		} else {
+			PyErr_Clear();
+		}
+		--SandboxDepth;
+		PyGILState_Release(gil);
+		const auto object = QJsonDocument::fromJson(
+			response.toUtf8()).object();
+		const auto value = object.value(u"ok"_q).toBool()
+			? object.value(u"result"_q)
+			: QJsonValue();
+		crl::on_main([=] { done(value); });
+	});
 }
 
 QJsonValue SandboxQuery(
@@ -4997,12 +5108,54 @@ void PlayerMenuClick(int id) {
 	});
 }
 
+rpl::producer<> InterfaceChanges() {
+	return InterfaceStream().events();
+}
+
+void RefreshInterface() {
+	++UiHooksGeneration;
+	InterfaceStream().fire({});
+	if (!Instance().started) {
+		return;
+	}
+	RefreshMessageViews();
+	base::call_delayed(crl::time(50), QCoreApplication::instance(), [] {
+		for (const auto widget : QApplication::topLevelWidgets()) {
+			widget->update();
+			for (const auto child : widget->findChildren<QWidget*>()) {
+				child->update();
+			}
+		}
+	});
+}
+
 int UiHookGeneration() {
 	return UiHooksGeneration;
 }
 
 bool HasUiHook(const QString &kind) {
 	return !UiHooks.empty() && UiHooks.contains(kind) && Instance().started;
+}
+
+void EditRecordedFrame(int16 *data, int samples) {
+	if (!RecordedFrameHook || samples <= 0) {
+		return;
+	}
+	const auto size = samples * int(sizeof(int16));
+	const auto result = Call(u"hook_site"_q, {
+		{ u"site"_q, u"record_frame"_q },
+		{ u"default"_q, QString::fromLatin1(QByteArray::fromRawData(
+			reinterpret_cast<const char*>(data),
+			size).toBase64()) },
+	}).toObject();
+	if (!result.value(u"changed"_q).toBool()) {
+		return;
+	}
+	const auto bytes = QByteArray::fromBase64(
+		result.value(u"value"_q).toString().toLatin1());
+	if (bytes.size() == size) {
+		memcpy(data, bytes.constData(), size);
+	}
 }
 
 QJsonObject ChatHeaderLayout(PeerData *peer, QJsonObject input) {

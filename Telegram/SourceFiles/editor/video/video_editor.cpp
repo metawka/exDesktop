@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "editor/video/video_editor.h"
 
+#include "exd/exd_config.h"
+#include "exd/exd_md3.h"
+
 #include "base/event_filter.h"
 #include "base/timer.h"
 #include "editor/video/video_quality_slider.h"
@@ -112,7 +115,8 @@ public:
 		not_null<Ui::RpWidget*> parent,
 		const QString &text,
 		const style::color &fg,
-		const style::RippleAnimation &ripple);
+		const style::RippleAnimation &ripple,
+		bool primary = false);
 
 private:
 	void paintEvent(QPaintEvent *e) override;
@@ -121,6 +125,7 @@ private:
 
 	const style::color &_fg;
 	const QString _text;
+	const bool _primary = false;
 
 };
 
@@ -128,10 +133,12 @@ BarTextButton::BarTextButton(
 	not_null<Ui::RpWidget*> parent,
 	const QString &text,
 	const style::color &fg,
-	const style::RippleAnimation &ripple)
+	const style::RippleAnimation &ripple,
+	bool primary)
 : RippleButton(parent, ripple)
 , _fg(fg)
-, _text(text) {
+, _text(text)
+, _primary(primary) {
 	const auto &padding = st::photoEditorTextButtonPadding;
 	resize(
 		st::photoEditorButtonStyle.font->width(_text)
@@ -154,14 +161,22 @@ void BarTextButton::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	auto hq = PainterHighQualityEnabler(p);
 	const auto inner = rippleRect();
-	if (isOver() || isDown()) {
+	const auto md3 = Exd::Md3::Enabled();
+	if (md3 || isOver() || isDown()) {
 		const auto radius = inner.height() / 2.;
 		p.setPen(Qt::NoPen);
-		p.setBrush(st::photoEditorEdgeButtonBg);
+		if (md3) {
+			const auto over = isOver() || isDown();
+			p.setBrush(_primary
+				? (over ? st::activeButtonBgOver : st::activeButtonBg)->c
+				: QColor(255, 255, 255, over ? 46 : 28));
+		} else {
+			p.setBrush(st::photoEditorEdgeButtonBg);
+		}
 		p.drawRoundedRect(inner, radius, radius);
 	}
 	paintRipple(p, inner.x(), inner.y());
-	p.setPen(_fg);
+	p.setPen((md3 && _primary) ? st::activeButtonFg : _fg);
 	p.setFont(st::photoEditorButtonStyle.font);
 	p.drawText(rect(), Qt::AlignCenter, _text);
 }
@@ -393,6 +408,31 @@ void VideoEditor::refreshQualityLevels() {
 
 void VideoEditor::setupControls() {
 	_controls = base::make_unique_q<Ui::RpWidget>(this);
+	if (Exd::Md3::Enabled()) {
+		_controls->paintRequest() | rpl::on_next([=] {
+			if (!_timeline || !_bar) {
+				return;
+			}
+			const auto side = style::ConvertScale(14);
+			const auto top = style::ConvertScale(8);
+			auto area = _timeline->geometry();
+			if (_quality && _quality->hasChoice()) {
+				area = area.united(_quality->geometry());
+			}
+			if (_hint) {
+				area = area.united(_hint->geometry());
+			}
+			auto p = QPainter(_controls.get());
+			auto hq = PainterHighQualityEnabler(p);
+			const auto radius = style::ConvertScale(24);
+			p.setPen(Qt::NoPen);
+			p.setBrush(st::roundedBg);
+			p.drawRoundedRect(
+				area.marginsAdded({ side, top, side, top }),
+				radius,
+				radius);
+		}, _controls->lifetime());
+	}
 	_bar = base::make_unique_q<ControlsBar>(_controls.get());
 	const auto bar = _bar.get();
 
@@ -417,13 +457,20 @@ void VideoEditor::setupControls() {
 			st::videoEditorGifButton);
 		setupGifButton();
 	}
+	if (!_data.removeAudio && _source.hasAudio) {
+		_soundButton = base::make_unique_q<Ui::IconButton>(
+			bar,
+			st::photoEditorRotateButton);
+		setupSoundButton();
+	}
 	_confirm = base::make_unique_q<BarTextButton>(
 		bar,
 		(_data.editor.confirm.isEmpty()
 			? tr::lng_box_done(tr::now)
 			: _data.editor.confirm),
 		st::mediaviewTextLinkFg,
-		buttonRipple);
+		buttonRipple,
+		true);
 
 	if (!_data.hint.isEmpty()) {
 		_hint = base::make_unique_q<Ui::FlatLabel>(
@@ -593,6 +640,7 @@ void VideoEditor::setupGifButton() {
 		}
 		_gif = !_gif;
 		refresh();
+		refreshSound();
 		refreshSizeEstimate();
 	});
 	if (_gifAllowed) {
@@ -615,6 +663,29 @@ void VideoEditor::setupGifButton() {
 			hideGifTooltip();
 		}
 	}, _gifButton->lifetime());
+}
+
+void VideoEditor::setupSoundButton() {
+	_soundButton->setAccessibleName(tr::lng_exd_editor_sound(tr::now));
+	_soundButton->setClickedCallback([=] {
+		const auto enabled = !Exd::Bool(u"editor_sound"_q);
+		Exd::Config::Instance().setBool(u"editor_sound"_q, enabled);
+		refreshSound();
+	});
+	refreshSound();
+}
+
+void VideoEditor::refreshSound() {
+	if (!_soundButton) {
+		return;
+	}
+	const auto enabled = !_gif && Exd::Bool(u"editor_sound"_q);
+	_soundButton->setIconOverride(
+		enabled ? &st::mediaviewVolumeIcon2 : &st::mediaviewVolumeIcon0,
+		enabled
+			? &st::mediaviewVolumeIcon2Over
+			: &st::mediaviewVolumeIcon0Over);
+	_player->setSound(enabled);
 }
 
 void VideoEditor::showGifTooltip() {
@@ -737,6 +808,7 @@ void VideoEditor::refreshCoverPreview() {
 		* 2;
 	auto mods = VideoModifications{
 		.geometry = _geometry,
+		.till = CutTill(_timeline->till(), _duration),
 		.cover = _cover,
 	};
 	mods.geometry.crop = _crop->saveCropRect();

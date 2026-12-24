@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/sections/settings_folders.h"
 
+#include "exd/exd_streamer.h"
+
 #include "api/api_chat_filters.h"
 #include "apiwrap.h"
 #include "boxes/filters/edit_filter_box.h"
@@ -210,7 +212,12 @@ void FilterRowButton::updateData(
 		bool ignoreCount) {
 	Expects(_session != nullptr);
 
-	const auto title = filter.title();
+	auto title = filter.title();
+	if (!title.empty()
+		&& (_state != State::Suggested)
+		&& Exd::Streamer::HideFolders()) {
+		title.text = { Exd::Streamer::PlaceholderName() };
+	}
 	_titleIconLifetime.destroy();
 	const auto titleIcon = (_state == State::Suggested)
 		? Ui::FilterTitleIcon()

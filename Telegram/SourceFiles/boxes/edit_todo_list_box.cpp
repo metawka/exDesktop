@@ -49,6 +49,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace {
 
+// Tiles
+[[nodiscard]] style::margins TilePadding(style::margins padding) {
+	const auto add = style::Md3Grouped() ? style::ConvertScale(2) : 0;
+	return padding + style::margins(0, add, 0, add);
+}
+
+[[nodiscard]] style::margins TileOptionMargin() {
+	const auto add = style::Md3Grouped() ? style::ConvertScale(4) : 0;
+	return style::margins(0, add, 0, add);
+}
+
+[[nodiscard]] int TileIconShift() {
+	return style::Md3Grouped() ? style::ConvertScale(5) : 0;
+}
+
+[[nodiscard]] int TileIconDrop() {
+	return style::Md3Grouped() ? style::ConvertScale(2) : 0;
+}
+
 constexpr auto kWarnTitleLimit = 12;
 constexpr auto kWarnTaskLimit = 24;
 constexpr auto kErrorLimit = 99;
@@ -282,7 +301,8 @@ Tasks::Task::Task(
 	position,
 	object_ptr<Ui::SlideWrap<Ui::RpWidget>>(
 		container,
-		object_ptr<Ui::RpWidget>(container))))
+		object_ptr<Ui::RpWidget>(container)),
+	TileOptionMargin()))
 , _content(_wrap->entity())
 , _field(
 	Ui::CreateChild<Ui::InputField>(
@@ -304,6 +324,7 @@ Tasks::Task::Task(
 	}
 
 	_wrap->hide(anim::type::instant);
+	Ui::SetupGroupedRowBackground(_wrap.get(), TileOptionMargin());
 
 	_content->widthValue(
 	) | rpl::on_next([=] {
@@ -382,8 +403,8 @@ void Tasks::Task::createRemove() {
 	field->widthValue(
 	) | rpl::on_next([=](int width) {
 		remove->moveToRight(
-			st::createPollOptionRemovePosition.x(),
-			st::createPollOptionRemovePosition.y(),
+			st::createPollOptionRemovePosition.x() + TileIconShift(),
+			st::createPollOptionRemovePosition.y() + TileIconDrop(),
 			width);
 	}, remove->lifetime());
 
@@ -940,11 +961,14 @@ not_null<Ui::InputField*> EditTodoListBox::setupTitle(
 			st::createPollField,
 			Ui::InputField::Mode::MultiLine,
 			tr::lng_todo_create_title_placeholder()),
-		st::createPollFieldPadding
+		TilePadding(st::createPollFieldPadding)
 			+ (isPremium
 				? QMargins(0, 0, st::defaultComposeFiles.emoji.inner.width, 0)
 				: QMargins()));
 	InitField(getDelegate()->outerContainer(), title, session);
+	Ui::SetupGroupedRowBackground(
+		title,
+		TilePadding(st::createPollFieldPadding));
 	title->setMaxLength(_titleLimit + kErrorLimit);
 	title->setSubmitSettings(Ui::InputField::SubmitSettings::Both);
 
@@ -1017,16 +1041,26 @@ object_ptr<Ui::RpWidget> EditTodoListBox::setupContent() {
 
 	auto result = object_ptr<Ui::VerticalLayout>(this);
 	const auto container = result.data();
+	container->setProperty("md3BoxRows", true);
 
+	const auto addListTitle = [&] {
+		container->add(
+			object_ptr<Ui::FlatLabel>(
+				container,
+				tr::lng_todo_create_list(),
+				st::defaultSubsectionTitle),
+			st::createPollFieldTitlePadding);
+	};
+	const auto grouped = style::Md3Grouped();
+	if (grouped) {
+		addListTitle();
+	}
 	const auto title = setupTitle(container);
-	Ui::AddDivider(container);
-	Ui::AddSkip(container);
-	container->add(
-		object_ptr<Ui::FlatLabel>(
-			container,
-			tr::lng_todo_create_list(),
-			st::defaultSubsectionTitle),
-		st::createPollFieldTitlePadding);
+	if (!grouped) {
+		Ui::AddDivider(container);
+		Ui::AddSkip(container);
+		addListTitle();
+	}
 	const auto media = _editingItem ? _editingItem->media() : nullptr;
 	const auto todolist = media ? media->todolist() : nullptr;
 	const auto tasks = lifetime().make_state<Tasks>(
@@ -1239,6 +1273,7 @@ void AddTodoListTasksBox::prepare() {
 object_ptr<Ui::RpWidget> AddTodoListTasksBox::setupContent() {
 	auto result = object_ptr<Ui::VerticalLayout>(this);
 	const auto container = result.data();
+	container->setProperty("md3BoxRows", true);
 
 	if (_controller->session().premium()) {
 		_emojiPanel = MakeEmojiPanel(

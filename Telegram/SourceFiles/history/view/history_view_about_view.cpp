@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_about_view.h"
 
+#include "exd/exd_plugins.h"
 #include "exd/exd_config.h"
 
 #include "api/api_peer_colors.h"
@@ -468,6 +469,19 @@ auto GenerateNewPeerInfo(
 				tr::lng_new_contact_registration(tr::now),
 				tr::bold(langMonthOfYearFull(month, year)),
 			});
+		}
+		for (auto &entry : entries) {
+			const auto was = entry.value.text;
+			const auto now = Exd::Plugins::SiteValue(
+				u"user_info_row"_q,
+				was,
+				{
+					{ u"label"_q, entry.label },
+					{ u"user_id"_q, QString::number(peerToUser(user->id).bare) },
+				}).toString(was);
+			if (now != was) {
+				entry.value = tr::bold(now);
+			}
 		}
 
 		const auto context = Core::TextContext({

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_message.h"
+#include "exd/exd_widgets.h"
 #include "exd/exd_plugins.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "exd/exd_flood.h"
@@ -83,6 +84,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 #include "styles/style_iv.h"
 #include "styles/style_polls.h"
+
+#include <QtCore/QJsonObject>
 
 namespace HistoryView {
 namespace {
@@ -695,11 +698,13 @@ Message::Message(
 
 Message::~Message() {
 	if (_comments
+		|| _textLayoutCache
 		|| _fromNameVerification
 		|| (_fromNameStatus && _fromNameStatus->custom)
 		|| (_exdBadgeStatus && _exdBadgeStatus->custom)
 		|| _exdBadge2) {
 		_comments = nullptr;
+		_textLayoutCache = nullptr;
 		_fromNameVerification = nullptr;
 		_fromNameStatus = nullptr;
 		_exdBadgeStatus = nullptr;
@@ -1168,7 +1173,7 @@ void Message::refreshRightBadge() {
 		return;
 	}
 	const auto item = data();
-	const auto [text, role, special] = [&]() -> std::tuple<QString, BadgeRole, bool> {
+	auto [text, role, special] = [&]() -> std::tuple<QString, BadgeRole, bool> {
 		if (item->isDiscussionPost()) {
 			return {
 				(delegate()->elementContext() == Context::Replies)
@@ -1232,8 +1237,23 @@ void Message::refreshRightBadge() {
 		}
 		return { QString(), BadgeRole::User, false };
 	}();
+	if (Exd::Plugins::HasUiHook(u"admin_rank"_q) && item->author()->isUser()) {
+		text = Exd::Plugins::SiteValue(u"admin_rank"_q, text, {
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(item->history()->peer)) },
+			{ u"user_id"_q, double(peerToUser(item->author()->id).bare) },
+		}).toString();
+	}
+	auto look = Exd::Widgets::PartLook();
+	if (Exd::Widgets::PartsActive("message.tag")) {
+		look = Exd::Widgets::Part("message.tag", text, {
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(item->history()->peer)) },
+			{ u"message_id"_q, double(item->id.bare) },
+			{ u"user_id"_q, double(Exd::Plugins::DialogId(item->author())) },
+		});
+		text = look.hidden ? QString() : look.text;
+	}
 	auto tagText = TextWithEntities{
-		(text.isEmpty()
+		(text.isEmpty() && !look.hidden
 			? delegate()->elementAuthorRank(this)
 			: TextUtilities::RemoveEmoji(TextUtilities::SingleLine(text)))
 	};
@@ -1250,6 +1270,8 @@ void Message::refreshRightBadge() {
 	}
 	const auto badge = Get<RightBadge>();
 	badge->role = role;
+	badge->exdColor = look.color;
+	badge->exdBackground = look.background;
 	badge->special = special || (text.isEmpty() && !tagText.empty());
 	badge->tagLink = nullptr;
 	badge->ripple = nullptr;
@@ -2653,10 +2675,23 @@ void Message::paintFromName(
 	availableWidth -= verificationSkip;
 	const auto info = from ? nullptr : item->displayHiddenSenderInfo();
 	Assert(from || info);
-	const auto nameFg = FromNameFg(
+	auto nameFg = FromNameFg(
 		context,
 		colorIndex(),
 		colorCollectible());
+	if (Exd::Widgets::PartsActive("message.name")) {
+		const auto look = Exd::Widgets::Part(
+			"message.name",
+			from ? from->name() : QString(),
+			{
+				{ u"dialog_id"_q, double(Exd::Plugins::DialogId(item->history()->peer)) },
+				{ u"message_id"_q, double(item->id.bare) },
+				{ u"user_id"_q, double(Exd::Plugins::DialogId(item->author())) },
+			});
+		if (look.color.isValid()) {
+			nameFg = look.color;
+		}
+	}
 	const auto nameText = [&] {
 		if (from) {
 			validateFromNameText(from);
@@ -2859,7 +2894,12 @@ void Message::paintFromName(
 	if (badgeWidth) {
 		p.setPen(stm->msgDateFg);
 		if (const auto badge = Get<RightBadge>()) {
-			const auto badgeColor = (badge->role == BadgeRole::Creator)
+			if (badge->exdColor.isValid()) {
+				p.setPen(badge->exdColor);
+			}
+			const auto badgeColor = badge->exdColor.isValid()
+				? badge->exdColor
+				: (badge->role == BadgeRole::Creator)
 				? st::rankOwnerFg->c
 				: (badge->role == BadgeRole::Admin)
 				? st::rankAdminFg->c
@@ -2928,7 +2968,7 @@ void Message::paintFromName(
 						badge->ripple.reset();
 					}
 				}
-				p.setPen(st::rankUserFg);
+				p.setPen(badgeColor);
 				badge->tag.draw(p, {
 					.position = QPoint(badgeLeft, trect.top()),
 					.availableWidth = badge->tag.maxWidth(),
@@ -3364,11 +3404,32 @@ void Message::paintText(
 			.cache = &appearing->lineCache,
 		});
 	}
+	const auto historyEntry = (Message::context() == Context::History)
+		&& data()->isHistoryEntry();
+	const auto useLayoutCache = !linePostprocess
+		&& historyEntry
+		&& (height() <= context.area.height());
+	if (!useLayoutCache) {
+		const_cast<Message*>(this)->unloadTextLayout();
+	} else if (!_textLayoutCache) {
+		_textLayoutCache = std::make_unique<Ui::Text::LayoutCache>();
+		history()->owner().registerHeavyViewPart(const_cast<Message*>(this));
+	}
 
 	auto highlightRequest = context.computeHighlightCache();
+	const auto highlight = needRippleMask
+		? &rippleRequest
+		: (highlightRequest ? &*highlightRequest : nullptr);
+	const auto clipText = historyEntry
+		&& !highlight
+		&& (context.skipDrawingParts == PaintContext::SkipDrawingParts::None);
+	const auto margin = st::msgFont->height;
 	const auto textContext = Ui::Text::PaintContext{
 		.position = trect.topLeft(),
 		.availableWidth = std::max(textRealWidth(), trect.width()),
+		.clip = clipText
+			? context.clip.adjusted(0, -margin, 0, margin)
+			: QRect(),
 		.palette = &stm->textPalette,
 		.pre = stm->preCache.get(),
 		.blockquote = context.quoteCache(
@@ -3380,14 +3441,13 @@ void Message::paintText(
 		.pausedEmoji = context.paused || On(PowerSaving::kEmojiChat),
 		.pausedSpoiler = context.paused || On(PowerSaving::kChatSpoiler),
 		.selection = context.selection,
-		.highlight = needRippleMask
-			? &rippleRequest
-			: (highlightRequest ? &*highlightRequest : nullptr),
+		.highlight = highlight,
 		.useFullWidth = true,
 		.linePostprocess = linePostprocess ? &*linePostprocess : nullptr,
 		.repaintEmoji = text().hasCustomEmoji()
 			? delegate()->elementEmojiRepaint(this, p)
 			: nullptr,
+		.layoutCache = useLayoutCache ? _textLayoutCache.get() : nullptr,
 	};
 	text().draw(p, textContext);
 	if (needRippleMask && !ripplePath.isEmpty()) {
@@ -4097,6 +4157,7 @@ void Message::createTopicButtonRipple() {
 
 bool Message::hasHeavyPart() const {
 	return _comments
+		|| _textLayoutCache
 		|| _fromNameVerification
 		|| (_fromNameStatus && _fromNameStatus->custom)
 		|| (_exdBadgeStatus && _exdBadgeStatus->custom)
@@ -4107,6 +4168,7 @@ bool Message::hasHeavyPart() const {
 void Message::unloadHeavyPart() {
 	Element::unloadHeavyPart();
 	_comments = nullptr;
+	_textLayoutCache = nullptr;
 	_fromNameVerification = nullptr;
 	if (_fromNameStatus) {
 		_fromNameStatus->custom = nullptr;
@@ -4121,6 +4183,17 @@ void Message::unloadHeavyPart() {
 	if (const auto summaryHeader = Get<SummaryHeader>()) {
 		summaryHeader->unloadHeavyPart();
 	}
+}
+
+void Message::unloadTextLayout() {
+	if (_textLayoutCache) {
+		_textLayoutCache = nullptr;
+		checkHeavyPart();
+	}
+}
+
+bool Message::hasTextLayout() const {
+	return (_textLayoutCache != nullptr);
 }
 
 bool Message::hasFromPhoto() const {
@@ -5321,6 +5394,7 @@ SelectedQuote Message::selectedQuote(TextSelection selection) const {
 	const auto &original = item->originalText();
 	if (&translated != &original
 		|| unavailableReasonShown()
+		|| IsAnchoredEphemeral(item)
 		|| selection.empty()
 		|| selection == FullSelection) {
 		return {};

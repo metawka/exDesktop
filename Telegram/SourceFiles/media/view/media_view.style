@@ -128,6 +128,22 @@ mediaviewMore: icon {{ "title_menu_dots", mediaviewControlFg }};
 mediaviewRecognize: icon {{ "mediaview/recognize", mediaviewControlFg }};
 mediaviewDraw: icon {{ "mediaview/draw", mediaviewControlFg }};
 
+exdViewerZoomIn: icon {{ "menu/zoom_in", mediaviewControlFg }};
+exdViewerZoomOut: icon {{ "menu/zoom_out", mediaviewControlFg }};
+exdViewerForward: icon {{ "menu/forward", mediaviewControlFg }};
+exdViewerBack: icon {{ "exd/viewer_back", mediaviewControlFg }};
+exdViewerAhead: icon {{ "exd/viewer_ahead", mediaviewControlFg }};
+exdViewerLeft: icon {{ "exd/viewer_left", mediaviewControlFg }};
+exdViewerRight: icon {{ "exd/viewer_right", mediaviewControlFg }};
+exdViewerPlay: icon {{ "player/player_play_big", mediaviewControlFg }};
+exdViewerSlider: MediaSlider(mediaviewPlayback) {
+	activeFg: windowBgActive;
+	activeFgOver: windowBgActive;
+	inactiveFg: mediaviewPlaybackInactiveOver;
+	inactiveFgOver: mediaviewPlaybackInactiveOver;
+	seekSize: size(12px, 26px);
+}
+
 mediaviewVoteButton: RoundButton(defaultActiveButton) {
 	height: 36px;
 	radius: 18px;
@@ -424,6 +440,13 @@ mediaviewSpeedButton: MediaSpeedButton(mediaPlayerSpeedButton) {
 	menu: mediaviewSpeedMenu;
 	menuAlign: align(bottomright);
 	menuPosition: point(-2px, 31px);
+}
+exdViewerSpeedButton: MediaSpeedButton(mediaviewSpeedButton) {
+	size: size(112px, 34px);
+	font: semiboldFont;
+	fg: mediaviewControlFg;
+	overFg: mediaviewControlFg;
+	rippleRadius: 17px;
 }
 
 themePreviewSize: size(903px, 584px);

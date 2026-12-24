@@ -1,9 +1,11 @@
 #include "exd/exd_streamer.h"
+#include "exd/exd_plugins.h"
 
 #include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
 #include "data/data_peer.h"
+#include "data/data_chat_filters.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "exd/exd_config.h"
@@ -679,6 +681,7 @@ void Apply() {
 			});
 			NotifyChunk(base::make_weak(session), peers, 0, generation);
 			session->data().exdRefreshAllViews();
+			session->data().chatsFilters().exdRefreshTitles();
 			session->changes().peerUpdated(
 				session->user(),
 				Flag::Name
@@ -1093,10 +1096,17 @@ PhoneMode SelfPhone() {
 	return PhoneMode::Shown;
 }
 
+QString UnknownPhoneText() {
+	return Exd::Plugins::SiteValue(
+		u"phone_format"_q,
+		tr::lng_exd_unknown_number(tr::now),
+		{ { u"phone"_q, QString() } }).toString();
+}
+
 QString SelfPhoneText(const QString &formatted) {
 	switch (SelfPhone()) {
 	case PhoneMode::Unknown:
-		return tr::lng_exd_unknown_number(tr::now);
+		return UnknownPhoneText();
 	case PhoneMode::Spoiler: {
 		auto result = formatted;
 		auto digits = 0;
@@ -1213,6 +1223,10 @@ bool HideAvatarOf(not_null<const PeerData*> peer) {
 
 bool HideTextOf(not_null<const PeerData*> peer) {
 	return Everywhere() && ForPeer(const_cast<PeerData*>(peer.get())).text;
+}
+
+bool HideFolders() {
+	return HideName();
 }
 
 const QString &PlaceholderName() {

@@ -1988,20 +1988,24 @@ class ImageLoader(JavaObject):
         size._exd_path = path
         return size
 
-    def getImageFromMemory(self, *args):
-        return None
+    def getImageFromMemory(self, location=None, object=None, filter=None):
+        return self.__dict__.setdefault("_memory", {}).get(str(location if filter is None else filter))
 
-    def isInMemCache(self, *args):
-        return False
+    def isInMemCache(self, key=None, *args):
+        return str(key) in self.__dict__.setdefault("_memory", {})
 
-    def putImageToCache(self, *args):
-        return None
+    def putImageToCache(self, drawable=None, key=None, *args):
+        memory = self.__dict__.setdefault("_memory", {})
+        memory.pop(str(key), None)
+        memory[str(key)] = drawable
+        while len(memory) > 64:
+            memory.pop(next(iter(memory)))
 
-    def removeImage(self, *args):
-        return None
+    def removeImage(self, key=None):
+        self.__dict__.setdefault("_memory", {}).pop(str(key), None)
 
     def clearMemory(self):
-        return None
+        self.__dict__.setdefault("_memory", {}).clear()
 
 
 class ImageReceiver(JavaObject):

@@ -86,6 +86,7 @@ class Hook:
         self.kind = "site_%s_%s" % (cls, method)
 
 
+KEEP = object()
 SITES = {}
 CUSTOM = {}
 NOTIFY = set()
@@ -159,19 +160,19 @@ VISUAL = frozenset(("message_time", "message_touch", "share_button", "forward_al
 PRIVATE = ("message", "messages", "query", "phone", "caption", "path")
 
 
-def run(args, records=None):
+def run(args, records=None, redacted=False):
     name = str(args.get("site") or "")
     context = Context(args)
     host = _host()
     records = [r for r in (list(host._records.values()) if records is None else records) if r.instance]
-    if any(args.get(key) for key in PRIVATE):
+    if not redacted and any(args.get(key) for key in PRIVATE):
         closed = [r for r in records if not host._perm(r.id, "messages.read")]
         records = [r for r in records if r not in closed]
         if closed and name in VISUAL:
             import exd_groups
             safe = {key: value for key, value in args.items() if key not in PRIVATE}
             safe["message"] = exd_groups.redact(args.get("message"))
-            first = run(safe, closed)
+            first = run(safe, closed, True)
             if first.get("cancel"):
                 return first
             if first.get("changed"):
@@ -208,7 +209,7 @@ def run(args, records=None):
             continue
         if hook.out is not None:
             result = hook.out(param) if getattr(hook.out, "param", False) else hook.out(param.getResult())
-            if result != context.default:
+            if result is not KEEP and result != context.default:
                 context.default = result
                 changed = True
         elif early:
@@ -442,9 +443,14 @@ site("webapp_close",
      Hook("BotWebViewSheet", "dismiss", lambda c: (instance("BotWebViewSheet"), [False])),
      Hook("ChatAttachAlertBotWebViewLayout", "onHide", lambda c: (instance("ChatAttachAlertBotWebViewLayout"), [])),
      notify=True)
+site("webapp_loaded",
+     Hook("WebViewClient", "onPageFinished",
+          lambda c: (instance("WebViewClient"), [instance("WebView"), c.str("url")])), notify=True)
 site("webapp_url",
      Hook("BotWebViewContainer", "onURLChanged",
-          lambda c: (instance("BotWebViewContainer"), [c.str("url"), False, False])), notify=True)
+          lambda c: (instance("BotWebViewContainer"), [c.str("url"), False, False])),
+     Hook("WebViewClient", "onPageFinished",
+          lambda c: (instance("WebViewClient"), [instance("WebView"), c.str("url")])), notify=True)
 
 
 # Calls
@@ -1021,11 +1027,41 @@ _field_menu = []
 
 def _field_items(c, call):
     menu = Menu()
+    first = []
+    for row in c.get("native", ()):
+        item = MenuItem(_field_id(row["text"], row["native"]), row["text"])
+        item._native = row["native"]
+        menu._items.append(item)
+        first.append((item._native, str(item._title)))
     call("ChatActivity", "fillActionModeMenu", None, [menu, None, True, False, False, False])
     _field_menu[:] = menu._items
-    items = [{"index": index, "text": str(item._title)} for index, item in enumerate(menu._items)
-             if item._visible and item._title]
-    return {"changed": True, "value": items} if items else {}
+    items = []
+    for index, item in enumerate(menu._items):
+        if not item._visible or not item._title:
+            continue
+        native = item.__dict__.get("_native")
+        items.append({"text": str(item._title), **({"index": index} if native is None else {"native": native})})
+    if [(item.get("native"), item["text"]) for item in items] == first:
+        return {}
+    return {"changed": True, "value": items}
+
+
+_FIELD_IDS = {"lng_mac_menu_cut": 16908320, "lng_mac_menu_copy": 16908321, "lng_mac_menu_paste": 16908322,
+              "lng_mac_menu_select_all": 16908319}
+_FIELD_NAMES = {"Cut": 16908320, "Copy": 16908321, "Paste": 16908322, "Select All": 16908319, "Undo": 16908338,
+                "Redo": 16908339}
+
+
+def _field_id(text, index):
+    import _extera
+    import json
+    if text in _FIELD_NAMES:
+        return _FIELD_NAMES[text]
+    for key, value in _FIELD_IDS.items():
+        shown = json.loads(_extera.ui_command(json.dumps({"op": "lang_get", "key": key, "owner": ""})) or "{}").get("text")
+        if shown and shown.replace("&", "") == text:
+            return value
+    return 100000 + int(index)
 
 
 def field_click(args):
@@ -1074,8 +1110,20 @@ def _delegate(build):
     return lambda c: (instance("ChatMessageCellDelegate"), [_message_cell(c), *build(c)])
 
 
-site("message_time", Hook("ChatMessageCell", "measureTime", _time_cell, _time_result))
-site("message_touch", Hook("ChatMessageCell", "onTouchEvent", _touch))
+@by_param
+def _keep_default(param):
+    return KEEP
+
+
+site("message_time",
+     Hook("ChatMessageCell", "measureTime", _time_cell, _time_result),
+     Hook("ChatMessageCell", "timeString",
+          lambda c: (_message_cell(c), [c.message, True], c.str("default")),
+          lambda value: "" if value is None else str(value)))
+site("message_touch",
+     Hook("ChatMessageCell", "onTouchEvent", _touch),
+     Hook("ChatMessageCell", "checkAdminTouchEvent", _touch, _keep_default),
+     Hook("ChatMessageCell", "checkAdminMotionEvent", _touch, _keep_default))
 site("avatar_menu",
      Hook("ChatMessageCellDelegate", "didLongPressUserAvatar",
           _delegate(lambda c: [c.peer(c.int("sender_id")), 0.0, 0.0, False]), only=lambda c: c.int("sender_id") > 0),
@@ -1340,6 +1388,131 @@ site("plugin_file",
      Hook("PythonPluginsEngine", "isPlugin", lambda c: (instance("PythonPluginsEngine"), [_file(c), c.message], c.default),
           _truthy))
 
+
+
+def _round_info(c):
+    import exd_java
+    info = exd_java.lookup("org.telegram.messenger.VideoEditedInfo")()
+    info.roundVideo = False
+    info.originalPath = c.str("path")
+    return instance("PhotoViewer"), [], info
+
+
+def _flat(value):
+    try:
+        return bool(value.roundVideo)
+    except Exception:
+        return False
+
+
+def _status_drawable(c):
+    import exd_java_more5
+    drawable = exd_java_more5.AnimatedEmojiDrawable
+    receiver = type("StatusReceiver", (__import__("exd_java").JavaObject,), {})()
+    receiver.count = c.default
+    receiver.setAutoRepeatCount = lambda count: setattr(receiver, "count", int(count))
+    receiver.setAutoRepeat = lambda mode: None
+    view = drawable.__new__(drawable)
+    view.cacheType = 7
+    return view, [receiver]
+
+
+def _frame(c):
+    import base64
+    import exd_java
+    raw = base64.b64decode(c.str("default"))
+    buffer = exd_java.ByteBuffer(raw)
+    buffer.order(exd_java.ByteOrder.LITTLE_ENDIAN)
+    return c.controller("MediaController"), [buffer, len(raw)]
+
+
+@by_param
+def _frame_out(param):
+    import base64
+    return base64.b64encode(bytes(param.args[0]._data)).decode()
+
+
+def _mention(c):
+    import android_views
+    cell = type("MentionCell", (android_views.LinearLayout,), {"_java_name": "org.telegram.ui.Cells.MentionCell"})(None)
+    cell.nameTextView, cell.usernameTextView = android_views.TextView(None), android_views.TextView(None)
+    cell.imageView = android_views.ImageView(None)
+    cell.nameTextView.setText(c.str("default"))
+    return cell
+
+
+def _command_cell(c):
+    cell = _mention(c)
+    cell.usernameTextView.setText(c.str("default"))
+    return cell, [c.str("command"), c.str("default"), c.peer()]
+
+
+@by_param
+def _command_text(param):
+    return str(param.thisObject.usernameTextView.getText() or "")
+
+
+site("mention_user", Hook("MentionCell", "setUser", lambda c: (_mention(c), [c.peer()]), _cell_text))
+site("mention_command", Hook("MentionCell", "setBotCommand", _command_cell, _command_text))
+site("dialog_pinned",
+     Hook("DialogsActivity", "isDialogPinned", lambda c: (c.root, [_dialog_object(c.dialog)], c.default), _truthy))
+
+
+def _dialog_object(ident):
+    import tgnet_bridge
+    return tgnet_bridge.MessagesController.getInstance(0).dialogs_dict.get(int(ident))
+
+
+def _settings_click(c, call):
+    import android_views
+    import exd_java_more2
+    item = exd_java_more2.UItem("button", 0, 0, c.str("title"))
+    item.link = c.str("id")
+    param, early = _host()._run_virtual("settings_main_click", instance("SettingsActivity"), "SettingsActivity.onClick",
+                                        [item, android_views.View(None), 0, 0.0, 0.0])
+    return {"cancel": True} if early else {}
+
+
+CUSTOM["settings_click"] = _settings_click
+site("emoji_tab_title",
+     Hook("EmojiPagesAdapter", "getPageTitle",
+          lambda c: (instance("EmojiPagesAdapter"), [c.int("index")], c.str("default")),
+          lambda value: "" if value is None else str(value)))
+site("media_spoiler",
+     Hook("MessageObject", "hasMediaSpoilers", lambda c: (c.message, [], c.default), _truthy))
+site("emoji_columns",
+     Hook("GridLayoutManager", "setSpanCount", lambda c: (instance("GridLayoutManager"), [c.int("default")]),
+          argument(0, _number)))
+site("status_loops",
+     Hook("AnimatedEmojiDrawable", "updateAutoRepeat", _status_drawable, by_param(lambda p: p.args[0].count)))
+site("artwork_small",
+     Hook("MessageObject", "getArtworkUrl", lambda c: (None, [None, True]), by_param(lambda p: bool(p.args[1]))))
+site("user_info_row",
+     Hook("UserInfoCell", "addRow",
+          lambda c: (instance("UserInfoCell"), [c.str("label"), c.str("default"), False]), argument(1)))
+site("title_icons",
+     Hook("ChatAvatarContainer", "setTitleIcons",
+          lambda c: (c.chat.avatarContainer if c.chat else None, [drawable(), drawable()]),
+          by_param(lambda p: any(value is not None for value in p.args[:2]) and not p.returnEarly)))
+site("video_round", Hook("PhotoViewer", "getCurrentVideoEditedInfo", _round_info, _flat))
+site("round_send",
+     Hook("Delegate", "sendMedia", lambda c: (instance("Delegate"), [None, None, True, 0, 0, False, 0])))
+site("record_frame", Hook("MediaController", "writeFrame", _frame, _frame_out))
+site("send_video",
+     Hook("SendMessagesHelper", "fillVideoAttribute",
+          lambda c: (None, [c.str("path"), _round_attribute(), None]), _keep_default),
+     Hook("MediaController", "scheduleVideoConvert",
+          lambda c: (c.controller("MediaController"), [c.message, False, False, False], True), _keep_default))
+site("send_photo",
+     Hook("ChatActivity", "lambda$sendMedia$383",
+          lambda c: (c.chat, [None, c.str("path"), c.str("path"), None, None, c.dialog]), _keep_default))
+
+
+def _round_attribute():
+    from org.telegram.tgnet import TLRPC
+    return TLRPC.TL_documentAttributeVideo()
+
+
 LOCAL = {"plugin_delete", "plugin_setting", "center_event", "messages_stored", "player_layout",
          "player_track", "dialogs_items", "base_onFragmentDestroy", "base_onFragmentCreate"}
 
@@ -1360,6 +1533,8 @@ def local(name, **data):
 # Register
 
 def register(base):
+    known = base._HOST_KINDS.get("settings_main_click")
+    base._HOST_KINDS["settings_main_click"] = {"settings_click", *((known,) if isinstance(known, str) else known or ())}
     for name, hooks in SITES.items():
         for hook in hooks:
             base._VIRTUAL_HOOKS[(hook.cls, hook.method)] = hook.kind

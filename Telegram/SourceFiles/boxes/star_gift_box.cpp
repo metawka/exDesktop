@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "chat_helpers/stickers_lottie.h"
 #include "chat_helpers/tabbed_panel.h"
 #include "chat_helpers/tabbed_selector.h"
+#include "core/application.h"
 #include "core/ui_integration.h"
 #include "data/components/gift_auctions.h"
 #include "data/components/promo_suggestions.h"
@@ -1254,9 +1255,11 @@ void SendStarsFormRequest(
 		MTPInputInvoice invoice,
 		Fn<void(Payments::CheckoutResult, const MTPUpdates *)> done) {
 	using BalanceResult = Settings::SmallBalanceResult;
-	const auto session = &show->session();
-	if (result == BalanceResult::Success
+	if (result == BalanceResult::Cancelled || !show->valid()) {
+		done(Payments::CheckoutResult::Cancelled, nullptr);
+	} else if (result == BalanceResult::Success
 		|| result == BalanceResult::Already) {
+		const auto session = &show->session();
 		session->api().request(MTPpayments_SendStarsForm(
 			MTP_long(formId),
 			invoice
@@ -1275,8 +1278,6 @@ void SendStarsFormRequest(
 			}
 			done(Payments::CheckoutResult::Failed, nullptr);
 		}).send();
-	} else if (result == BalanceResult::Cancelled) {
-		done(Payments::CheckoutResult::Cancelled, nullptr);
 	} else {
 		done(Payments::CheckoutResult::Failed, nullptr);
 	}
@@ -2276,6 +2277,7 @@ not_null<InputField*> AddStarGiftMessageField(
 			std::move(placeholder),
 			current),
 		st::giftBoxTextPadding);
+	SetupGroupedRowBackground(field, st::giftBoxTextPadding);
 	field->setMaxLength(limit);
 	AddLengthLimitLabel(field, limit, {
 		.limitLabelTop = st::giftBoxLimitTop,
@@ -2445,7 +2447,10 @@ std::vector<not_null<UserData*>> CollectGiftFrequentUsers(
 void ChooseStarGiftRecipient(
 		not_null<Window::SessionController*> window) {
 	const auto session = &window->session();
-	session->promoSuggestions().requestContactBirthdays([=] {
+	session->promoSuggestions().requestContactBirthdays(crl::guard(window, [=] {
+		if (Core::App().passcodeLocked()) {
+			return;
+		}
 		auto controller = std::make_unique<Controller>(
 			session,
 			[=](not_null<PeerData*> peer, PickType type) {
@@ -2470,7 +2475,7 @@ void ChooseStarGiftRecipient(
 		window->show(
 			Box<PeerListBox>(std::move(controller), std::move(initBox)),
 			LayerOption::KeepOther);
-	});
+	}));
 }
 
 bool CanSendStarGiftTo(not_null<PeerData*> peer) {
@@ -2540,6 +2545,9 @@ void ShowStarGiftBox(
 		}
 		auto was = std::move(entry);
 		entry = Session();
+		if (Core::App().passcodeLocked()) {
+			return;
+		}
 		if (const auto strong = weak.get()) {
 			if (const auto user = peer->asUser(); user && !user->isSelf()) {
 				using Type = Api::DisallowedGiftType;
@@ -3055,6 +3063,7 @@ void UpdateGiftSellPrice(
 			.slug = unique->slug,
 			.action = Data::GiftUpdate::Action::ResaleChange,
 			.listingChanged = (wasOnResale != bool(price)),
+			.offSale = !price,
 		});
 	}).fail([=](const MTP::Error &error) {
 		const auto earlyPrefix = u"STARGIFT_RESELL_TOO_EARLY_"_q;
@@ -4529,7 +4538,8 @@ void RequestOurForm(
 	const auto fail = [=](Payments::CheckoutResult failure) {
 		done(0, {}, failure);
 	};
-	show->session().api().request(MTPpayments_GetPaymentForm(
+	const auto session = &show->session();
+	session->api().request(MTPpayments_GetPaymentForm(
 		MTP_flags(0),
 		invoice,
 		MTPDataJSON() // theme_params
@@ -4557,10 +4567,10 @@ void RequestOurForm(
 				fail(Payments::CheckoutResult::Failed);
 			}
 		}, [&](const MTPDpayments_paymentFormStars &data) {
-			show->session().data().processUsers(data.vusers());
+			session->data().processUsers(data.vusers());
 			const auto currency = qs(data.vinvoice().data().vcurrency());
 			const auto &prices = data.vinvoice().data().vprices().v;
-			if (!prices.empty()) {
+			if (show->valid() && !prices.empty()) {
 				const auto price = prices.front().data().vamount().v;
 				const auto amount = (currency == Ui::kCreditsCurrency)
 					? CreditsAmount(price)
@@ -4734,10 +4744,10 @@ void DefaultGiftHandler(
 		if (ShowTransferGiftLater(window->uiShow(), unique)) {
 			return;
 		}
-		const auto done = [=] {
+		const auto done = crl::guard(window, [=] {
 			window->session().credits().load(true);
 			window->showPeerHistory(peer);
-		};
+		});
 		if (state->transferRequested == unique) {
 			return;
 		}
@@ -5127,12 +5137,17 @@ void SendGiftBox(
 	}
 
 	const auto container = box->verticalLayout();
-	container->add(object_ptr<PreviewWrap>(
-		container,
-		peer->owner().history(peer->session().userPeerId()),
-		state->details.value() | rpl::map([=](GiftSendDetails details) {
-			return GiftPreviewContent(peer, details);
-		})));
+	Ui::VerticalLayout::SetColumnRole(
+		container->add(object_ptr<PreviewWrap>(
+			container,
+			peer->owner().history(peer->session().userPeerId()),
+			state->details.value() | rpl::map([=](GiftSendDetails details) {
+				return GiftPreviewContent(peer, details);
+			}))),
+		Ui::VerticalLayout::ColumnRole::Skip);
+	if (style::Md3Grouped()) {
+		AddSkip(container, style::ConvertScale(6));
+	}
 
 	const auto messageWrap = container->add(
 		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
@@ -5183,10 +5198,12 @@ void SendGiftBox(
 					.cost = int(costToUpgrade),
 				});
 			});
-		} else {
+		} else if (!style::Md3Grouped()) {
 			AddDivider(container);
 		}
-		AddSkip(container);
+		if (!style::Md3Grouped()) {
+			AddSkip(container);
+		}
 		container->add(
 			object_ptr<SettingsButton>(
 				container,

@@ -7,7 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #pragma once
 
+#include "base/flat_set.h"
 #include "base/object_ptr.h"
+#include "base/unique_qptr.h"
 #include "media/media_common.h"
 #include "ui/rp_widget.h"
 
@@ -19,6 +21,12 @@ class IconButton;
 class MediaSlider;
 class PopupMenu;
 } // namespace Ui
+
+namespace Exd::Viewer {
+enum class Action;
+class Button;
+class PlayButton;
+} // namespace Exd::Viewer
 
 namespace Media::Player {
 struct TrackState;
@@ -55,6 +63,12 @@ public:
 		virtual void playbackControlsFromFullScreen() = 0;
 		virtual void playbackControlsToPictureInPicture() = 0;
 		virtual void playbackControlsRotate() = 0;
+		virtual void playbackControlsExdAction(Exd::Viewer::Action action) {
+		}
+		[[nodiscard]] virtual bool playbackControlsExdShown(
+				Exd::Viewer::Action action) {
+			return false;
+		}
 	};
 
 	struct TimestampData {
@@ -72,6 +86,9 @@ public:
 	void setLoadingProgress(int64 ready, int64 total);
 	void setTimestamps(std::vector<TimestampData> timestamps);
 	void setInFullScreen(bool inFullScreen);
+	void refreshExdActions();
+	[[nodiscard]] QRect exdGeometry(Exd::Viewer::Action action) const;
+	[[nodiscard]] static QSize ExdSize();
 	void updatePlaybackSpeed(float64 speed);
 	void updatePlaybackVolume(float64 volume);
 	void updateSpeedToggleQuality();
@@ -89,6 +106,9 @@ protected:
 	void mousePressEvent(QMouseEvent *e) override;
 
 private:
+	void setupExd();
+	void layoutExd();
+	void updateExdTip(std::optional<int> x);
 	void handleSeekProgress(float64 progress);
 	void handleSeekFinished(float64 progress);
 
@@ -114,6 +134,12 @@ private:
 	void updateTimestampLabel();
 
 	const not_null<Delegate*> _delegate;
+	const bool _exd = false;
+	Exd::Viewer::PlayButton *_exdPlay = nullptr;
+	std::vector<not_null<Exd::Viewer::Button*>> _exdButtons;
+	base::flat_set<Exd::Viewer::Action> _exdShown;
+	base::unique_qptr<Ui::RpWidget> _exdTip;
+	QString _exdTipText;
 
 	bool _speedControllable = false;
 	std::vector<Media::VideoQuality> _qualitiesList;

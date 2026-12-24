@@ -703,6 +703,10 @@ object_ptr<Ui::RpWidget> Controller::createPhotoAndTitleEdit() {
 		titleEdit->resizeToWidth(width - left);
 		titleEdit->moveToLeft(left, 0, width);
 	}, titleEdit->lifetime());
+	if (style::Md3Grouped()) {
+		_controls.title->setProperty("exdMd3Plain", true);
+		Ui::SetupGroupedRowBackground(container);
+	}
 
 	return result;
 }
@@ -820,7 +824,8 @@ object_ptr<Ui::RpWidget> Controller::createTitleEdit() {
 
 		field->widthValue() | rpl::on_next([=](int width) {
 			const auto &p = st::editPeerTitleEmojiPosition;
-			emojiToggle->moveToRight(p.x(), p.y(), width);
+			const auto lift = style::Md3Grouped() ? style::ConvertScale(10) : 0;
+			emojiToggle->moveToRight(p.x(), p.y() - lift, width);
 			updateEmojiPanelGeometry();
 		}, emojiToggle->lifetime());
 
@@ -883,6 +888,7 @@ object_ptr<Ui::RpWidget> Controller::createDescriptionEdit() {
 				Data::PeerUpdate::Flag::About
 			) | rpl::map([=] { return _peer->about(); }));
 	}
+	Ui::SetupGroupedRowBackground(result.data());
 	return result;
 }
 

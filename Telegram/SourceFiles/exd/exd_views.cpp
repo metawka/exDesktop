@@ -1,4 +1,5 @@
 #include "exd/exd_views.h"
+#include "exd/exd_widgets.h"
 #include "exd/exd_view_kit.h"
 #include "ffmpeg/ffmpeg_frame_generator.h"
 #include "lottie/lottie_frame_generator.h"
@@ -20,6 +21,7 @@
 #include "mainwindow.h"
 #include "ui/ui_utility.h"
 #include "ui/style/style_core_palette.h"
+#include "styles/style_boxes.h"
 #include "styles/palette.h"
 #include "styles/style_layers.h"
 #include "styles/style_window.h"
@@ -163,12 +165,15 @@ void SetTranslation(
 	group->addAnimation(shift);
 }
 
+void RemeasureAll();
+
 class SheetHolder : public Ui::RpWidget {
 public:
 	using Ui::RpWidget::RpWidget;
 
 	void setContent(not_null<QWidget*> widget) {
 		content = widget;
+		setProperty("exdSheet", true);
 		widget->setParent(this);
 		widget->show();
 	}
@@ -832,7 +837,7 @@ private:
 	}
 	[[nodiscard]] bool ownClick(QWidget *widget) const {
 		return qobject_cast<QAbstractButton*>(widget)
-			|| qobject_cast<QLineEdit*>(widget);
+			|| dynamic_cast<Kit::Field*>(widget);
 	}
 	bool fire(const QString &kind, QJsonObject data = {}) {
 		data.insert(u"id"_q, double(_id));
@@ -1184,13 +1189,15 @@ void RefreshStyle(QWidget *widget) {
 	} else if (button) {
 		parts << u"color: "_q + st::activeButtonFg->c.name(QColor::HexArgb);
 	} else if (qobject_cast<QLabel*>(widget)
-		|| qobject_cast<QLineEdit*>(widget)
 		|| qobject_cast<QAbstractButton*>(widget)) {
 		parts << u"color: "_q + st::windowFg->c.name(QColor::HexArgb);
 	}
 	widget->setStyleSheet(u"#%1 { %2 }"_q.arg(
 		widget->objectName(),
 		parts.join(u"; "_q)));
+	if (const auto field = dynamic_cast<Kit::Field*>(widget)) {
+		field->refreshColors();
+	}
 }
 
 void ApplyBackground(QWidget *widget, const QJsonObject &data) {
@@ -1216,7 +1223,7 @@ void ApplyFont(QWidget *widget, Fn<void(QFont&)> change) {
 		const QJsonValue &value) {
 	const auto label = dynamic_cast<TextLabel*>(widget);
 	const auto image = dynamic_cast<ImageLabel*>(widget);
-	const auto edit = qobject_cast<QLineEdit*>(widget);
+	const auto edit = dynamic_cast<Kit::Field*>(widget);
 	if (name == u"alpha"_q
 		|| name == u"scale_x"_q
 		|| name == u"scale_y"_q
@@ -1414,9 +1421,7 @@ void ApplyFont(QWidget *widget, Fn<void(QFont&)> change) {
 		}
 	} else if (name == u"password"_q) {
 		if (edit) {
-			edit->setEchoMode(value.toBool()
-				? QLineEdit::Password
-				: QLineEdit::Normal);
+			edit->setPassword(value.toBool());
 		}
 	} else if (name == u"max_length"_q) {
 		if (edit) {
@@ -1425,13 +1430,7 @@ void ApplyFont(QWidget *widget, Fn<void(QFont&)> change) {
 	} else if (name == u"selection"_q) {
 		const auto range = value.toArray();
 		if (edit && range.size() == 2) {
-			const auto from = range[0].toInt();
-			const auto till = range[1].toInt();
-			if (from == till) {
-				edit->setCursorPosition(from);
-			} else {
-				edit->setSelection(from, till - from);
-			}
+			edit->setRange(range[0].toInt(), range[1].toInt());
 		}
 	} else if (name == u"focus"_q) {
 		if (value.toBool()) {
@@ -1629,9 +1628,21 @@ void ApplyCommon(QWidget *widget, const QJsonObject &node) {
 	}
 	if (type == u"textview"_q || type == u"edittext"_q) {
 		if (type == u"edittext"_q) {
-			auto edit = new QLineEdit(parent);
-			edit->setText(node.value(u"text"_q).toString());
-			edit->setPlaceholderText(node.value(u"hint"_q).toString());
+			auto edit = new Kit::Field(parent, [=](const QString &text) {
+				Exd::Plugins::Call(u"text_changed"_q, QJsonObject{
+					{ u"id"_q, double(id) },
+					{ u"text"_q, text },
+				});
+			}, [] {
+				QTimer::singleShot(0, qApp, [] { RemeasureAll(); });
+			});
+			edit->setSingle(node.value(u"single_line"_q).toBool(false));
+			if (const auto lines = node.value(u"max_lines"_q).toInt(0)
+				; lines > 0) {
+				edit->setMaxLines(lines);
+			}
+			edit->setInitial(node.value(u"text"_q).toString());
+			edit->setPlaceholder(node.value(u"hint"_q).toString());
 			edit->setObjectName(u"exd%1"_q.arg(id));
 			if (const auto size = node.value(u"size"_q); size.isDouble()) {
 				ApplyFont(edit, [&](QFont &font) {
@@ -1641,12 +1652,6 @@ void ApplyCommon(QWidget *widget, const QJsonObject &node) {
 			if (const auto color = node.value(u"color"_q); color.isDouble()) {
 				edit->setProperty("exdColor", color.toInteger());
 			}
-		QObject::connect(edit, &QLineEdit::textChanged, [=](const QString &text) {
-			Exd::Plugins::Call(u"text_changed"_q, QJsonObject{
-				{ u"id"_q, double(id) },
-				{ u"text"_q, text },
-			});
-		});
 			ApplySize(edit, QJsonObject());
 			ApplyBackground(edit, node.value(u"bg"_q).toObject());
 			Widgets[id] = edit;
@@ -2061,7 +2066,7 @@ void ApplyUpdate(const QJsonObject &payload) {
 	} else if (op == u"text"_q) {
 		if (const auto label = dynamic_cast<TextLabel*>(widget.data())) {
 			label->setSource(payload.value(u"value"_q).toString());
-		} else if (auto edit = qobject_cast<QLineEdit*>(widget)) {
+		} else if (const auto edit = dynamic_cast<Kit::Field*>(widget.data())) {
 			edit->setText(payload.value(u"value"_q).toString());
 		} else if (auto button = qobject_cast<QAbstractButton*>(widget)) {
 			button->setText(payload.value(u"value"_q).toString());
@@ -2082,11 +2087,15 @@ void ApplyUpdate(const QJsonObject &payload) {
 			label->setAlignment(AlignmentFromGravity(payload.value(u"value"_q).toInt()));
 		}
 	} else if (op == u"single_line"_q) {
-		if (auto label = qobject_cast<QLabel*>(widget)) {
+		if (const auto edit = dynamic_cast<Kit::Field*>(widget.data())) {
+			edit->setSingle(payload.value(u"value"_q).toBool());
+		} else if (auto label = qobject_cast<QLabel*>(widget)) {
 			label->setWordWrap(!payload.value(u"value"_q).toBool());
 		}
 	} else if (op == u"max_lines"_q) {
-		if (auto label = qobject_cast<QLabel*>(widget)) {
+		if (const auto edit = dynamic_cast<Kit::Field*>(widget.data())) {
+			edit->setMaxLines(payload.value(u"value"_q).toInt());
+		} else if (auto label = qobject_cast<QLabel*>(widget)) {
 			const auto lines = payload.value(u"value"_q).toInt();
 			const auto margins = label->contentsMargins();
 			label->setWordWrap(lines != 1);
@@ -2097,8 +2106,8 @@ void ApplyUpdate(const QJsonObject &payload) {
 				: QWIDGETSIZE_MAX);
 		}
 	} else if (op == u"hint"_q) {
-		if (auto edit = qobject_cast<QLineEdit*>(widget)) {
-			edit->setPlaceholderText(payload.value(u"value"_q).toString());
+		if (const auto edit = dynamic_cast<Kit::Field*>(widget.data())) {
+			edit->setPlaceholder(payload.value(u"value"_q).toString());
 		}
 	} else if (op == u"bitmap"_q) {
 		if (const auto image = dynamic_cast<ImageLabel*>(widget.data())) {
@@ -2624,6 +2633,17 @@ void PlaceOverlay(OverlayEntry &entry) {
 	frame->raise();
 }
 
+void RemeasureAll() {
+	for (auto &pair : Sheets) {
+		if (pair.second.holder && pair.second.root) {
+			pair.second.holder->remeasure();
+		}
+	}
+	for (auto &pair : Overlays) {
+		PlaceOverlay(pair.second);
+	}
+}
+
 void ReadOverlayGeometry(OverlayEntry &entry, const QJsonObject &data) {
 	entry.x = int(data.value(u"x"_q).toDouble());
 	entry.y = int(data.value(u"y"_q).toDouble());
@@ -2655,6 +2675,7 @@ void AddSiteViews(
 		not_null<Ui::GenericBox*> box,
 		const QString &site,
 		QJsonObject args) {
+	args.insert(u"element"_q, double(Exd::Widgets::WidgetId(box.get())));
 	const auto result = Exd::Plugins::RunSite(site, std::move(args));
 	for (const auto &value : result.value(u"views"_q).toArray()) {
 		const auto root = Build(value.toObject(), nullptr);
@@ -2787,6 +2808,7 @@ void ShowSheet(const QString &payload) {
 		Sheets[id].root = root;
 		const auto width = SheetWidth();
 		controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+			box->setStyle(st::localAutomationBox);
 			box->setNoContentMargin(true);
 			box->setWidth(width);
 			if (!title.isEmpty()) {
@@ -2835,14 +2857,7 @@ void Update(const QString &payload) {
 	const auto data = QJsonDocument::fromJson(payload.toUtf8()).object();
 	crl::on_main([=] {
 		ApplyUpdate(data);
-		for (auto &pair : Sheets) {
-			if (pair.second.holder && pair.second.root) {
-				pair.second.holder->remeasure();
-			}
-		}
-		for (auto &pair : Overlays) {
-			PlaceOverlay(pair.second);
-		}
+		RemeasureAll();
 	});
 }
 

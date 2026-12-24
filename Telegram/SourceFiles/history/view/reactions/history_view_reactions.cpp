@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/reactions/history_view_reactions.h"
 #include "exd/exd_plugins.h"
+#include "exd/exd_widgets.h"
 
 #include "core/click_handler_types.h"
 #include "data/stickers/data_custom_emoji.h"
@@ -625,7 +626,18 @@ void InlineList::paint(
 			const auto font = tags
 				? st::reactionInlineTagFont
 				: st::semiboldFont;
-			p.drawText(textLeft, textTop + font->ascent, button.text);
+			const auto look = Exd::Widgets::PartsActive("message.reaction")
+				? Exd::Widgets::Part("message.reaction", button.text, {
+					{ u"emoji"_q, button.id.emoji() },
+					{ u"custom_id"_q, QString::number(button.id.custom()) },
+				})
+				: Exd::Widgets::PartLook{ .text = button.text };
+			if (look.color.isValid()) {
+				p.setPen(look.color);
+			}
+			if (!look.hidden) {
+				p.drawText(textLeft, textTop + font->ascent, look.text);
+			}
 		}
 		if (!bubbleReady) {
 			p.setOpacity(1.);

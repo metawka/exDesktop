@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "editor/photo_editor_controls.h"
 
+#include "exd/exd_md3.h"
+
 #include "editor/controllers/controllers.h"
 #include "editor/audio_track_timeline.h"
 #include "editor/editor_keys_legend.h"
@@ -343,13 +345,24 @@ void EdgeButton::init() {
 	) | rpl::on_next([=] {
 		auto p = QPainter(this);
 
-		if (isOver()) {
+		const auto md3 = Exd::Md3::Enabled();
+		const auto primary = md3
+			&& (_fg.get() == st::mediaviewTextLinkFg.get());
+		if (md3) {
+			auto hq = PainterHighQualityEnabler(p);
+			const auto radius = _rippleRect.height() / 2.;
+			p.setPen(Qt::NoPen);
+			p.setBrush(primary
+				? (isOver() ? st::activeButtonBgOver : st::activeButtonBg)->c
+				: QColor(255, 255, 255, isOver() ? 46 : 28));
+			p.drawRoundedRect(_rippleRect, radius, radius);
+		} else if (isOver()) {
 			p.drawImage(_rippleRect.topLeft(), bg);
 		}
 
 		paintRipple(p, _rippleRect.x(), _rippleRect.y());
 
-		p.setPen(_fg);
+		p.setPen(primary ? st::activeButtonFg : _fg);
 		const auto textTop = _rippleRect.y()
 			+ (_rippleRect.height() - _text.minHeight()) / 2;
 		_text.draw(

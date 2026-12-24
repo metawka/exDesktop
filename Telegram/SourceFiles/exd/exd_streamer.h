@@ -59,6 +59,7 @@ enum class Exception {
 [[nodiscard]] PhoneMode Phone();
 [[nodiscard]] PhoneMode SelfPhone();
 [[nodiscard]] QString SelfPhoneText(const QString &formatted);
+[[nodiscard]] QString UnknownPhoneText();
 [[nodiscard]] UsernameMode Username();
 [[nodiscard]] IdMode Id();
 
@@ -72,6 +73,7 @@ void SetException(not_null<PeerData*> peer, Exception exception);
 [[nodiscard]] bool HideAvatarOf(not_null<const PeerData*> peer);
 [[nodiscard]] bool HideTextOf(not_null<const PeerData*> peer);
 [[nodiscard]] const QString &PlaceholderName();
+[[nodiscard]] bool HideFolders();
 void ShowMenu(not_null<Window::SessionController*> controller);
 
 [[nodiscard]] QString Name();

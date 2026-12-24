@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "storage/download_manager_mtproto.h"
 
+#include "exd/exd_plugins.h"
 #include "exd/exd_config.h"
 #include "apiwrap.h"
 #include "base/openssl_help.h"
@@ -617,9 +618,15 @@ mtpRequestId DownloadMtprotoTask::sendRequest(
 	}, [&](const AudioAlbumThumbLocation &location) {
 		using Flag = MTPDinputWebFileAudioAlbumThumbLocation::Flag;
 		const auto owner = &api().session().data();
+		const auto small = Exd::Plugins::SiteValue(
+			u"artwork_small"_q,
+			true,
+			{ { u"document_id"_q, QString::number(location.documentId) } }
+		).toBool(true);
 		return api().request(MTPupload_GetWebFile(
 			MTP_inputWebFileAudioAlbumThumbLocation(
-				MTP_flags(Flag::f_document | Flag::f_small),
+				MTP_flags(Flag::f_document
+					| (small ? Flag::f_small : Flag())),
 				owner->document(location.documentId)->mtpInput(),
 				MTPstring(),
 				MTPstring()),

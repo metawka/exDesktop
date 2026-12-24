@@ -404,7 +404,8 @@ void ConfirmSubscriptionBox(
 		state->api.emplace(&session->mtp());
 		state->loading.force_assign(true);
 
-		const auto done = [=](Settings::SmallBalanceResult result) {
+		const auto done = crl::guard(box, [=](
+				Settings::SmallBalanceResult result) {
 			if (result == Settings::SmallBalanceResult::Success
 				|| result == Settings::SmallBalanceResult::Already) {
 				sendCredits();
@@ -412,7 +413,7 @@ void ConfirmSubscriptionBox(
 				state->api = std::nullopt;
 				state->loading.force_assign(false);
 			}
-		};
+		});
 		Settings::MaybeRequestBalanceIncrease(
 			Main::MakeSessionShow(box->uiShow(), session),
 			amount,

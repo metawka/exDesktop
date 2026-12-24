@@ -65,10 +65,16 @@ void TopBarAbstract::setRoundEdges(bool value) {
 }
 
 void TopBarAbstract::paintEdges(QPainter &p, const QBrush &brush) const {
-	const auto r = rect();
+	auto r = rect();
 	if (_roundEdges) {
 		auto hq = PainterHighQualityEnabler(p);
 		const auto radius = st::boxRadius;
+		for (auto i = parentWidget(); i; i = i->parentWidget()) {
+			if (i->property("exdWide").toBool()) {
+				r.setLeft(r.left() - radius - 1);
+				break;
+			}
+		}
 		p.setPen(Qt::NoPen);
 		p.setBrush(brush);
 		p.drawRoundedRect(
@@ -81,6 +87,10 @@ void TopBarAbstract::paintEdges(QPainter &p, const QBrush &brush) const {
 }
 
 void TopBarAbstract::paintEdges(QPainter &p) const {
+	if (style::Md3Grouped()) {
+		paintEdges(p, st::windowBg);
+		return;
+	}
 	paintEdges(p, st().bg);
 	if (isDark() && st().additionalShadowForDarkThemes) {
 		paintEdges(p, st::shadowFg);

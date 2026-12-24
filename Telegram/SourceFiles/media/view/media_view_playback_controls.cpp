@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/view/media_view_playback_controls.h"
 
+#include "exd/exd_viewer_panels.h"
+#include "lang/lang_keys.h"
 #include "media/audio/media_audio.h"
 #include "media/player/media_player_button.h"
 #include "media/player/media_player_dropdown.h"
@@ -18,8 +20,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/cross_fade_label.h"
 #include "ui/widgets/labels.h"
 #include "ui/cached_round_corners.h"
+#include "ui/painter.h"
 
 #include "styles/style_media_view.h"
+#include "styles/style_widgets.h"
 
 namespace Media {
 namespace View {
@@ -34,15 +38,22 @@ PlaybackControls::PlaybackControls(
 	not_null<Delegate*> delegate)
 : RpWidget(parent)
 , _delegate(delegate)
+, _exd(Exd::Viewer::Enabled())
 , _speedControllable(Media::Audio::SupportsSpeedControl())
 , _qualitiesList(_delegate->playbackControlsQualities())
 , _playPauseResume(this, st::mediaviewPlayButton)
-, _playbackSlider(this, st::mediaviewPlayback)
+, _playbackSlider(
+	this,
+	_exd ? st::exdViewerSlider : st::mediaviewPlayback)
 , _playbackProgress(std::make_unique<PlaybackProgress>())
 , _volumeToggle(this, st::mediaviewVolumeToggle)
-, _volumeController(this, st::mediaviewPlayback)
+, _volumeController(
+	this,
+	_exd ? st::exdViewerSlider : st::mediaviewPlayback)
 , _speedToggle((_speedControllable || !_qualitiesList.empty())
-	? object_ptr<Player::SettingsButton>(this, st::mediaviewSpeedButton)
+	? object_ptr<Player::SettingsButton>(
+		this,
+		_exd ? st::exdViewerSpeedButton : st::mediaviewSpeedButton)
 	: nullptr)
 , _fullScreenToggle(this, st::mediaviewFullScreenButton)
 , _pictureInPicture(this, st::mediaviewPipButton)
@@ -136,6 +147,212 @@ PlaybackControls::PlaybackControls(
 		_playbackProgress->setValue(value, false);
 		handleSeekFinished(value);
 	});
+	if (_exd) {
+		setupExd();
+	}
+}
+
+// Expressive
+QSize PlaybackControls::ExdSize() {
+	return QSize(style::ConvertScale(820), style::ConvertScale(94));
+}
+
+void PlaybackControls::setupExd() {
+	using Action = Exd::Viewer::Action;
+	if (_speedToggle) {
+		_speedToggle->setExdChip();
+	}
+	_playPauseResume->resize(0, 0);
+	_exdPlay = Ui::CreateChild<Exd::Viewer::PlayButton>(this);
+	_exdPlay->show();
+	_exdPlay->setAccessibleName(tr::lng_exd_viewer_play(tr::now));
+	_exdPlay->setClickedCallback([=] {
+		if (_showPause) {
+			_delegate->playbackControlsPause();
+		} else {
+			_delegate->playbackControlsPlay();
+		}
+	});
+	const auto size = QSize(style::ConvertScale(40), style::ConvertScale(40));
+	for (const auto action : {
+			Action::Back,
+			Action::Ahead,
+			Action::Rotate,
+			Action::Forward,
+			Action::Save,
+			Action::More }) {
+		const auto button = Ui::CreateChild<Exd::Viewer::Button>(
+			this,
+			action,
+			size);
+		button->show();
+		button->setClickedCallback([=] {
+			_delegate->playbackControlsExdAction(action);
+		});
+		_exdButtons.push_back(button);
+	}
+	_playbackSlider->setMouseTracking(true);
+	_playbackSlider->events(
+	) | rpl::on_next([=](not_null<QEvent*> e) {
+		if (e->type() == QEvent::MouseMove) {
+			updateExdTip(static_cast<QMouseEvent*>(e.get())->pos().x());
+		} else if (e->type() == QEvent::Leave || e->type() == QEvent::Hide) {
+			updateExdTip({});
+		}
+	}, _playbackSlider->lifetime());
+	refreshExdActions();
+}
+
+void PlaybackControls::refreshExdActions() {
+	if (!_exd) {
+		return;
+	}
+	auto shown = base::flat_set<Exd::Viewer::Action>();
+	for (const auto button : _exdButtons) {
+		if (_delegate->playbackControlsExdShown(button->action())) {
+			shown.emplace(button->action());
+		}
+	}
+	if (_exdShown != shown) {
+		_exdShown = std::move(shown);
+		layoutExd();
+	}
+}
+
+QRect PlaybackControls::exdGeometry(Exd::Viewer::Action action) const {
+	for (const auto button : _exdButtons) {
+		if (button->action() == action) {
+			return button->geometry().translated(pos());
+		}
+	}
+	return geometry();
+}
+
+void PlaybackControls::updateExdTip(std::optional<int> x) {
+	if (!x || !_lastDurationMs || !parentWidget()) {
+		_exdTip = nullptr;
+		return;
+	}
+	const auto width = std::max(_playbackSlider->width(), 1);
+	const auto part = std::clamp(*x / float64(width), 0., 1.);
+	_exdTipText = Ui::FormatDurationText(
+		qint64(part * _lastDurationMs) / 1000);
+	if (!_exdTip) {
+		_exdTip = base::make_unique_q<Ui::RpWidget>(parentWidget());
+		const auto raw = _exdTip.get();
+		raw->setAttribute(Qt::WA_TransparentForMouseEvents);
+		raw->paintRequest(
+		) | rpl::on_next([=] {
+			auto p = QPainter(raw);
+			auto hq = PainterHighQualityEnabler(p);
+			p.setPen(Qt::NoPen);
+			p.setBrush(Exd::Viewer::PanelBg());
+			const auto radius = raw->height() / 2.;
+			p.drawRoundedRect(raw->rect(), radius, radius);
+			p.setFont(st::normalFont);
+			p.setPen(st::mediaviewControlFg);
+			p.drawText(raw->rect(), _exdTipText, style::al_center);
+		}, raw->lifetime());
+		raw->show();
+		raw->raise();
+	}
+	const auto tip = QSize(
+		st::normalFont->width(_exdTipText) + style::ConvertScale(20),
+		style::ConvertScale(26));
+	const auto point = pos()
+		+ _playbackSlider->pos()
+		+ QPoint(int(part * width), 0);
+	_exdTip->setGeometry(QRect(
+		QPoint(
+			point.x() - tip.width() / 2,
+			y() - tip.height() - style::ConvertScale(6)),
+		tip));
+	_exdTip->update();
+}
+
+void PlaybackControls::layoutExd() {
+	using Action = Exd::Viewer::Action;
+	const auto s = [](int value) { return style::ConvertScale(value); };
+	const auto padding = s(14);
+	_playbackSlider->resize(width() - 2 * padding - s(6), s(26));
+	_playbackSlider->moveToLeft(padding + s(3), s(8));
+	auto rowTop = s(8 + 26 + 4);
+	if (_timestampLabel) {
+		_timestampLabel->resize(
+			_playbackSlider->width(),
+			_timestampLabel->height());
+		_timestampLabel->moveToLeft(_playbackSlider->x(), rowTop - s(4));
+		rowTop += st::mediaviewTimestampLabelHeight;
+	}
+	const auto middle = rowTop + s(21);
+	const auto place = [&](not_null<QWidget*> widget, int x) {
+		widget->move(x, middle - widget->height() / 2);
+		return x + widget->width();
+	};
+	const auto find = [&](Action action) -> Exd::Viewer::Button* {
+		for (const auto button : _exdButtons) {
+			if (button->action() == action) {
+				return button;
+			}
+		}
+		return nullptr;
+	};
+	const auto off = QPoint(-s(1000), -s(1000));
+	auto left = padding - s(4);
+	left = place(find(Action::Back), left) + s(6);
+	left = place(_exdPlay, left) + s(6);
+	left = place(find(Action::Ahead), left) + s(8);
+
+	auto right = width() - padding + s(4);
+	const auto placeRight = [&](QWidget *widget) {
+		if (!widget) {
+			return;
+		}
+		right -= widget->width();
+		place(widget, right);
+		right -= s(3);
+	};
+	placeRight(_fullScreenToggle.data());
+	for (const auto action : {
+			Action::More,
+			Action::Save,
+			Action::Forward,
+			Action::Rotate }) {
+		const auto button = find(action);
+		const auto fits = (action == Action::More)
+			|| (right - left > s(260));
+		if (_exdShown.contains(action) && fits) {
+			placeRight(button);
+		} else {
+			button->move(off);
+		}
+	}
+	placeRight(_pictureInPicture.data());
+	if (_speedToggle) {
+		placeRight(_speedToggle.data());
+	}
+	const auto time = _playedAlready->width();
+	if (right - left > time + s(8)) {
+		left = place(_playedAlready.data(), left) + s(8);
+	} else {
+		_playedAlready->move(off);
+	}
+	_toPlayLeft->move(off);
+	if (right - left > _volumeToggle->width() + s(104)) {
+		left = place(_volumeToggle.data(), left) + s(4);
+		_volumeController->resize(s(92), s(26));
+		left = place(_volumeController.data(), left) + s(8);
+	} else {
+		_volumeToggle->move(off);
+		_volumeController->move(off);
+	}
+	if (_downloadProgress) {
+		if (right - left > _downloadProgress->width()) {
+			place(_downloadProgress.data(), left);
+		} else {
+			_downloadProgress->move(off);
+		}
+	}
 }
 
 void PlaybackControls::handleSeekProgress(float64 progress) {
@@ -410,6 +627,12 @@ void PlaybackControls::updatePlayPauseResumeState(const Player::TrackState &stat
 	auto showPause = ShowPauseIcon(state.state) || (_seekPositionMs >= 0);
 	if (showPause != _showPause) {
 		_showPause = showPause;
+		if (_exdPlay) {
+			_exdPlay->setPlaying(showPause);
+			_exdPlay->setAccessibleName(showPause
+				? tr::lng_exd_viewer_pause(tr::now)
+				: tr::lng_exd_viewer_play(tr::now));
+		}
 		_playPauseResume->setIconOverride(_showPause ? &st::mediaviewPauseIcon : nullptr, _showPause ? &st::mediaviewPauseIconOver : nullptr);
 	}
 }
@@ -452,6 +675,10 @@ void PlaybackControls::refreshTimeTexts() {
 		timeLeft = minus + Ui::FormatDurationText(playLeft);
 	}
 
+	if (_exd) {
+		timeAlready += u" / "_q + Ui::FormatDurationText(
+			_lastDurationMs / crl::time(1000));
+	}
 	_playedAlready->setText(timeAlready, &alreadyChanged);
 	_toPlayLeft->setText(timeLeft, &leftChanged);
 	if (alreadyChanged || leftChanged) {
@@ -470,6 +697,12 @@ void PlaybackControls::setInFullScreen(bool inFullScreen) {
 }
 
 void PlaybackControls::resizeEvent(QResizeEvent *e) {
+	if (_exd) {
+		if (_exdPlay) {
+			layoutExd();
+		}
+		return;
+	}
 	const auto textSkip = st::mediaviewPlayProgressSkip;
 	const auto textLeft = st::mediaviewPlayProgressLeft;
 	const auto textTop = st::mediaviewPlayProgressTop;
@@ -516,6 +749,11 @@ void PlaybackControls::resizeEvent(QResizeEvent *e) {
 void PlaybackControls::updateDownloadProgressPosition() {
 	if (!_downloadProgress) {
 		return;
+	} else if (_exd) {
+		if (_exdPlay) {
+			layoutExd();
+		}
+		return;
 	}
 	const auto left = _playPauseResume->x() + _playPauseResume->width();
 	const auto right = _fullScreenToggle->x();
@@ -537,6 +775,16 @@ void PlaybackControls::paintEvent(QPaintEvent *e) {
 		_volumeController->setFadeOpacity(1.);
 		_childrenHidden = false;
 	}
+	if (_exd) {
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(Exd::Viewer::PanelBg());
+		const auto radius = std::min(
+			style::ConvertScale(28) * 1.,
+			height() / 2.);
+		p.drawRoundedRect(rect(), radius, radius);
+		return;
+	}
 	Ui::FillRoundRect(p, rect(), st::mediaviewSaveMsgBg, Ui::MediaviewSaveCorners);
 }
 
@@ -556,6 +804,10 @@ bool PlaybackControls::dragging() const {
 		|| (_speedToggle && _speedToggle->isOver())
 		|| _fullScreenToggle->isOver()
 		|| _pictureInPicture->isOver()
+		|| (_exdPlay && _exdPlay->isOver())
+		|| ranges::any_of(_exdButtons, [](const auto &button) {
+			return button->isOver();
+		})
 		|| hasMenu();
 }
 

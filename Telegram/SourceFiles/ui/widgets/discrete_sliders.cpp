@@ -68,6 +68,7 @@ void DiscreteSlider::selectSection(int index) {
 				other.ripple->lastStop();
 			}
 		}
+		_pressed = -1;
 		return;
 	}
 	const auto &section = _sections[index];
@@ -461,7 +462,10 @@ void SettingsSlider::paintEvent(QPaintEvent *e) {
 	};
 	const auto exdPill = _st.barSnapToLabel && style::Md3Enabled();
 	if (exdPill && range.width > 0) {
-		const auto padH = style::ConvertScale(12);
+		const auto padH = std::clamp(
+			std::min(range.left, width() - range.left - range.width),
+			style::ConvertScale(4),
+			style::ConvertScale(12));
 		const auto padV = style::ConvertScale(5);
 		const auto height = _st.labelStyle.font->height + 2 * padV;
 		const auto pill = QRect(

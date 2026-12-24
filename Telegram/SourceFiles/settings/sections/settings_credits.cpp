@@ -406,7 +406,10 @@ void Credits::setupHistory(not_null<Ui::VerticalLayout*> container) {
 				+ st.labelStyle.font->width(fullTabText)
 				+ (hasIn ? st.labelStyle.font->width(inTabText) : 0)
 				+ (hasOut ? st.labelStyle.font->width(outTabText) : 0)
-				+ rect::m::sum::h(st::creditsHistoryTabsSliderPadding));
+				+ rect::m::sum::h(st::creditsHistoryTabsSliderPadding)
+				+ (style::Md3Enabled()
+					? (3 * 2 * style::ConvertScale(12))
+					: 0));
 		}
 
 		const auto tabs = inner->add(

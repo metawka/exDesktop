@@ -1092,6 +1092,8 @@ class _Edit:
         hidden = (int(value) & 15) == 1 and variation in (0x80, 0xE0) or (int(value) & 15) == 2 and variation == 0x10
         if hidden or _read(self, "password", False):
             _state(self, "password", bool(hidden))
+        if int(value) & 15 == 1:
+            self.setSingleLine(not int(value) & 0x20000)
 
     setRawInputType = setInputType
 

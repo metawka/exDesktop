@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ui/effects/animations.h"
+
 #include "base/event_filter.h"
 #include "exd/exd_grouped_row.h"
 #include "ui/layers/generic_box.h"
@@ -71,33 +73,61 @@ inline void OnWindowResize(
 	});
 }
 
-// Columns
-[[nodiscard]] inline Parts Setup(
+// Size
+inline void Apply(
+		not_null<Ui::GenericBox*> box,
+		not_null<Ui::RpWidget*> root,
+		QSize updated) {
+	root->resize(updated);
+	box->exdResize(updated.width(), updated.height());
+	for (auto w = root->parentWidget(); w; w = w->parentWidget()) {
+		const auto viewport = w->parentWidget();
+		const auto area = viewport
+			? dynamic_cast<Ui::ScrollArea*>(viewport->parentWidget())
+			: nullptr;
+		if (area && area->widget() == w) {
+			if (const auto wrap = dynamic_cast<Ui::RpWidget*>(w)) {
+				wrap->resizeToWidth(updated.width());
+			}
+			break;
+		}
+	}
+	root->resize(updated);
+}
+
+[[nodiscard]] inline not_null<Ui::RpWidget*> SetupRoot(
 		not_null<Ui::GenericBox*> box,
 		not_null<QWidget*> outer) {
 	const auto size = Size(outer->size());
-	auto result = Parts();
-	result.narrow = Narrow(outer->size());
 	box->setStyle(st::exdInstallBox);
 	box->setNoContentMargin(true);
 	box->setWidth(size.width());
 	box->setMaxHeight(size.height());
-
 	const auto root = box->addRow(
 		object_ptr<Ui::RpWidget>(box),
 		style::margins());
 	root->resize(size);
-	result.root = root;
+	OnWindowResize(root, outer, [=] {
+		const auto updated = Size(outer->size());
+		if (updated != root->size()) {
+			Apply(box, root, updated);
+		}
+	});
+	return root;
+}
 
+// Columns
+inline void FillRoot(not_null<Ui::RpWidget*> root, Parts &result) {
+	result.root = root;
 	const auto panel = Ui::CreateChild<Ui::RpWidget>(root);
 	const auto scroll = Ui::CreateChild<Ui::ScrollArea>(
 		root,
-		st::defaultSolidScroll);
+		st::defaultScrollArea);
 	result.scroll = scroll;
 	const auto inner = scroll->setOwnedWidget(
 		object_ptr<Ui::VerticalLayout>(scroll));
 	const auto foot = Ui::CreateChild<Ui::VerticalLayout>(
-		result.narrow ? root : panel);
+		result.narrow ? root.get() : panel);
 	result.foot = foot;
 
 	auto sideScroll = (Ui::ScrollArea*)nullptr;
@@ -107,7 +137,7 @@ inline void OnWindowResize(
 	} else {
 		sideScroll = Ui::CreateChild<Ui::ScrollArea>(
 			panel,
-			st::defaultSolidScroll);
+			st::defaultScrollArea);
 		result.side = sideScroll->setOwnedWidget(
 			object_ptr<Ui::VerticalLayout>(sideScroll));
 		panel->paintRequest() | rpl::on_next([=] {
@@ -157,6 +187,27 @@ inline void OnWindowResize(
 		root->sizeValue() | rpl::to_empty,
 		foot->heightValue() | rpl::to_empty
 	) | rpl::on_next(layout, root->lifetime());
+}
+
+[[nodiscard]] inline Parts Setup(
+		not_null<Ui::GenericBox*> box,
+		not_null<QWidget*> outer) {
+	const auto size = Size(outer->size());
+	auto result = Parts();
+	result.narrow = Narrow(outer->size());
+	box->setStyle(st::exdInstallBox);
+	box->setNoContentMargin(true);
+	box->setWidth(size.width());
+	box->setMaxHeight(size.height());
+
+	const auto root = box->addRow(
+		object_ptr<Ui::RpWidget>(box),
+		style::margins());
+	root->resize(size);
+	result.root = root;
+
+	FillRoot(root, result);
+	const auto narrow = result.narrow;
 
 	OnWindowResize(root, outer, [=] {
 		auto now = outer->size();
@@ -169,21 +220,7 @@ inline void OnWindowResize(
 		if (updated == root->size()) {
 			return;
 		}
-		root->resize(updated);
-		box->exdResize(updated.width(), updated.height());
-		for (auto w = root->parentWidget(); w; w = w->parentWidget()) {
-			const auto viewport = w->parentWidget();
-			const auto area = viewport
-				? dynamic_cast<Ui::ScrollArea*>(viewport->parentWidget())
-				: nullptr;
-			if (area && area->widget() == w) {
-				if (const auto wrap = dynamic_cast<Ui::RpWidget*>(w)) {
-					wrap->resizeToWidth(updated.width());
-				}
-				break;
-			}
-		}
-		root->resize(updated);
+		Apply(box, root, updated);
 	});
 	return result;
 }
@@ -243,7 +280,9 @@ public:
 
 protected:
 	int resizeGetHeight(int width) override {
-		return st::boxTextFont->height + aboutHeight(width) + Px(26);
+		return _about.isEmpty()
+			? (st::boxTextFont->height + Px(24))
+			: (st::boxTextFont->height + aboutHeight(width) + Px(26));
 	}
 	void paintEvent(QPaintEvent *e) override {
 		auto p = QPainter(this);
@@ -296,6 +335,140 @@ private:
 	Fn<void(bool)> _changed;
 	bool _first = false;
 	bool _last = false;
+
+};
+
+// Selector
+class ModeSelector final : public Ui::RpWidget {
+public:
+	ModeSelector(
+		QWidget *parent,
+		std::vector<QString> labels,
+		int selected,
+		Fn<void(int)> changed)
+	: RpWidget(parent)
+	, _labels(std::move(labels))
+	, _selected(selected)
+	, _changed(std::move(changed))
+	, _hovers(_labels.size()) {
+		setMouseTracking(true);
+		setCursor(style::cur_pointer);
+		resize(width(), st::exdUpdateModeHeight);
+	}
+
+protected:
+	void paintEvent(QPaintEvent *e) override {
+		auto p = QPainter(this);
+		auto hq = PainterHighQualityEnabler(p);
+		const auto count = int(_labels.size());
+		if (!count) {
+			return;
+		}
+		const auto full = QRectF(rect());
+		const auto radius = full.height() / 2.;
+		p.setPen(Qt::NoPen);
+		p.setBrush(SideFill());
+		p.drawRoundedRect(full, radius, radius);
+
+		const auto inner = full.marginsRemoved({ 4., 4., 4., 4. });
+		const auto each = inner.width() / count;
+		const auto position = _move.value(_selected);
+		const auto pill = QRectF(
+			inner.x() + each * position,
+			inner.y(),
+			each,
+			inner.height());
+		for (auto i = 0; i != count; ++i) {
+			const auto hover = _hovers[i].value((i == _over) ? 1. : 0.);
+			if (hover > 0. && i != _selected) {
+				auto color = st::windowFg->c;
+				color.setAlphaF(0.06 * hover);
+				p.setBrush(color);
+				p.drawRoundedRect(
+					QRectF(inner.x() + each * i, inner.y(), each, inner.height()),
+					inner.height() / 2.,
+					inner.height() / 2.);
+			}
+		}
+		p.setBrush(st::activeButtonBg);
+		p.drawRoundedRect(pill, inner.height() / 2., inner.height() / 2.);
+		p.setFont(st::normalFont);
+		for (auto i = 0; i != count; ++i) {
+			const auto segment = QRectF(
+				inner.x() + each * i,
+				inner.y(),
+				each,
+				inner.height());
+			const auto active = 1. - std::min(std::abs(position - i), 1.);
+			p.setPen(anim::color(
+				st::windowFg,
+				st::activeButtonFg,
+				active));
+			p.drawText(
+				segment,
+				st::normalFont->elided(_labels[i], int(each) - 8),
+				style::al_center);
+		}
+	}
+
+	void mouseMoveEvent(QMouseEvent *e) override {
+		setOver(indexAt(e->pos()));
+	}
+
+	void leaveEventHook(QEvent *e) override {
+		setOver(-1);
+	}
+
+	void mousePressEvent(QMouseEvent *e) override {
+		const auto index = indexAt(e->pos());
+		if (index < 0 || index == _selected) {
+			return;
+		}
+		_move.start(
+			[=] { update(); },
+			_selected,
+			index,
+			st::exdUpdateModeDuration,
+			anim::easeOutCubic);
+		_selected = index;
+		update();
+		if (_changed) {
+			_changed(index);
+		}
+	}
+
+private:
+	[[nodiscard]] int indexAt(QPoint point) const {
+		const auto count = int(_labels.size());
+		if (!count || !rect().contains(point)) {
+			return -1;
+		}
+		return std::clamp(point.x() * count / std::max(width(), 1), 0, count - 1);
+	}
+
+	void setOver(int index) {
+		if (_over == index) {
+			return;
+		}
+		const auto was = _over;
+		_over = index;
+		for (const auto i : { was, index }) {
+			if (i >= 0) {
+				_hovers[i].start(
+					[=] { update(); },
+					(i == index) ? 0. : 1.,
+					(i == index) ? 1. : 0.,
+					st::exdUpdateModeDuration);
+			}
+		}
+	}
+
+	std::vector<QString> _labels;
+	int _selected = 0;
+	int _over = -1;
+	Fn<void(int)> _changed;
+	Ui::Animations::Simple _move;
+	std::vector<Ui::Animations::Simple> _hovers;
 
 };
 

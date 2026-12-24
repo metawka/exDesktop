@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_media_types.h"
 
+#include "exd/exd_plugins.h"
 #include "api/api_sending.h"
 #include "api/api_transcribes.h"
 #include "apiwrap.h"
@@ -1013,7 +1014,12 @@ bool MediaPhoto::allowsEditMedia() const {
 }
 
 bool MediaPhoto::hasSpoiler() const {
-	return _spoiler;
+	return _spoiler
+		&& Exd::Plugins::SiteValue(
+			u"media_spoiler"_q,
+			true,
+			{},
+			parent()).toBool(true);
 }
 
 crl::time MediaPhoto::ttlSeconds() const {
@@ -1429,7 +1435,12 @@ bool MediaFile::dropForwardedInfo() const {
 }
 
 bool MediaFile::hasSpoiler() const {
-	return _spoiler;
+	return _spoiler
+		&& Exd::Plugins::SiteValue(
+			u"media_spoiler"_q,
+			true,
+			{},
+			parent()).toBool(true);
 }
 
 crl::time MediaFile::ttlSeconds() const {
@@ -1475,11 +1486,12 @@ bool MediaFile::updateSentMedia(const MTPMessageMedia &media) {
 		return false;
 	}
 	const auto owner = &parent()->history()->owner();
+	const auto previousType = _document->type;
 	owner->documentConvert(_document, *content);
 	if (const auto cover = _videoCover ? data.vvideo_cover() : nullptr) {
 		owner->photoConvert(_videoCover, *cover);
 	}
-	return true;
+	return _document->type == previousType;
 }
 
 std::unique_ptr<HistoryView::Media> MediaFile::createView(

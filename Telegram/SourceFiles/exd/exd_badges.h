@@ -2,6 +2,10 @@
 
 class PeerData;
 
+namespace Dialogs {
+class Entry;
+} // namespace Dialogs
+
 namespace Ui::Text {
 class CustomEmoji;
 struct CustomEmojiPaintContext;
@@ -30,6 +34,8 @@ struct TrustedSource {
 void StartBadges();
 void RefreshBadges(Fn<void(bool)> done = nullptr);
 [[nodiscard]] rpl::producer<> BadgesChanges();
+void RequestBadgeRepaint(not_null<Dialogs::Entry*> entry);
+[[nodiscard]] rpl::producer<not_null<Dialogs::Entry*>> BadgeRepaints();
 void PaintBadgeEmoji(
 	QPainter &p,
 	not_null<Ui::Text::CustomEmoji*> emoji,

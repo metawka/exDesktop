@@ -848,10 +848,46 @@ QString GetNonDefaultValue(const QByteArray &key) {
 	return GetInstance().getNonDefaultValue(key);
 }
 
+[[nodiscard]] base::flat_map<ushort, QString> &Overrides() {
+	static auto result = base::flat_map<ushort, QString>();
+	return result;
+}
+
+int FindKey(const QString &key) {
+	const auto latin = key.toLatin1();
+	const auto index = GetKeyIndex(QLatin1String(latin));
+	return (index != kKeysCount) ? int(index) : -1;
+}
+
+QString ShownValue(int key) {
+	return (key >= 0 && key < int(kKeysCount))
+		? GetInstance().getValue(ushort(key))
+		: QString();
+}
+
+void SetOverrides(const std::map<QByteArray, QByteArray> &values) {
+	auto now = base::flat_map<ushort, QString>();
+	for (const auto &[key, value] : values) {
+		ParseKeyValue(key, value, [&](ushort index, QString &&parsed) {
+			now[index] = std::move(parsed);
+		});
+	}
+	if (Overrides() != now) {
+		Overrides() = std::move(now);
+		GetInstance().notifyUpdated();
+	}
+}
+
 namespace details {
 
 QString Current(ushort key) {
 	Test::NoteLangRead(key);
+	if (const auto &overrides = Overrides(); !overrides.empty()) {
+		const auto i = overrides.find(key);
+		if (i != end(overrides)) {
+			return i->second;
+		}
+	}
 	return GetInstance().getValue(key);
 }
 

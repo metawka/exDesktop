@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "ui/widgets/chat_filters_tabs_strip.h"
 
+#include "exd/exd_streamer.h"
+
 #include "api/api_chat_filters_remove_manager.h"
 #include "boxes/filters/edit_filter_box.h"
 #include "boxes/choose_filter_box.h"
@@ -53,6 +55,7 @@ struct State final {
 	rpl::lifetime rebuildLifetime;
 	rpl::lifetime titleIconsLifetime;
 	rpl::lifetime reorderLifetime;
+	std::vector<FilterId> unreadFilterIds;
 	rpl::event_stream<> titleIconResolved;
 	base::unique_qptr<Ui::PopupMenu> menu;
 
@@ -156,7 +159,10 @@ void ShowFiltersListMenu(
 	const auto premiumFrom = (reorderAll ? 0 : 1) + maxLimit;
 
 	for (auto i = 0; i < list.size(); ++i) {
-		const auto title = list[i].title();
+		auto title = list[i].title();
+		if (!title.text.empty() && Exd::Streamer::HideFolders()) {
+			title.text = { Exd::Streamer::PlaceholderName() };
+		}
 		const auto text = title.text.empty()
 			? tr::lng_filters_all_short(tr::now)
 			: title.text.text;
@@ -233,11 +239,14 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 	const auto reassignUnreadValue = [=] {
 		state->reorderLifetime.destroy();
 		const auto &list = session->data().chatsFilters().list();
+		state->unreadFilterIds.clear();
+		state->unreadFilterIds.reserve(list.size());
 		auto includeMuted = Data::IncludeMutedCounterFoldersValue();
 		for (auto i = 0; i < list.size(); i++) {
-			const auto filterId = list[i].id();
+			const auto id = list[i].id();
+			state->unreadFilterIds.push_back(id);
 			rpl::combine(
-				Data::UnreadStateValue(session, filterId),
+				Data::UnreadStateValue(session, id),
 				rpl::duplicate(includeMuted)
 			) | rpl::on_next([=](
 					const Dialogs::UnreadState &state,
@@ -251,7 +260,7 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				auto displayed = count;
 				if (Exd::Plugins::HasUiHook(u"filter_tab"_q)) {
 					const auto result = Exd::Plugins::FilterTabsEvent(QJsonObject{
-						{ u"id"_q, double(filterId) },
+						{ u"id"_q, double(id) },
 						{ u"count"_q, count },
 					});
 					displayed = std::max(0, result.value(u"count"_q).toInt(count));
@@ -273,11 +282,6 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 
 			const auto filters = &session->data().chatsFilters();
 			const auto &list = filters->list();
-			if (!session->user()->isPremium()) {
-				if (list[0].id() != FilterId()) {
-					filters->moveAllToFront();
-				}
-			}
 			Assert(oldPosition >= 0 && oldPosition < list.size());
 			Assert(newPosition >= 0 && newPosition < list.size());
 
@@ -385,10 +389,18 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 		return list[index];
 	};
 
+	slider->lockedClicked() | rpl::on_next([=] {
+		controller->show(Box(FiltersLimitBox, session, std::nullopt));
+	}, slider->lifetime());
+
 	const auto rebuild = [=] {
 		const auto &list = session->data().chatsFilters().list();
 		if ((list.size() <= 1 && !slider->width()) || state->ignoreRefresh) {
 			return;
+		}
+		const auto reorderAll = session->user()->isPremium();
+		if (!reorderAll) {
+			session->data().chatsFilters().moveAllToFront();
 		}
 		const auto context = Core::TextContext({ .session = session });
 		const auto paused = [=] {
@@ -414,6 +426,9 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 		using Data::ForceCustomEmojiStatic;
 		for (const auto &filter : list) {
 			auto title = filter.title();
+			if (!title.empty() && Exd::Streamer::HideFolders()) {
+				title.text = { Exd::Streamer::PlaceholderName() };
+			}
 			const auto titleIcon = (withIcons && filter.id())
 				? ResolveFilterTitleIcon(
 					session,
@@ -453,32 +468,37 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 				context,
 				paused);
 		slider->setSectionIcons(std::move(icons));
-		if (!sectionsChanged) {
+		const auto maxLimit = (reorderAll ? 1 : 0)
+			+ Data::PremiumLimits(session).dialogFiltersCurrent();
+		const auto premiumFrom = (reorderAll ? 0 : 1) + maxLimit;
+		slider->setLockedFrom((premiumFrom >= list.size())
+			? 0
+			: premiumFrom);
+		if (state->reorder) {
+			state->reorder->clearPinnedIntervals();
+			if (!reorderAll) {
+				state->reorder->addPinnedInterval(0, 1);
+			}
+			state->reorder->addPinnedInterval(
+				premiumFrom,
+				std::max(1, int(list.size()) - maxLimit));
+		}
+		const auto orderChanged = [=](
+				const std::vector<Data::ChatFilter> &list) {
+			return trackActiveFilterAndUnreadAndReorder
+				&& !ranges::equal(
+					list,
+					state->unreadFilterIds,
+					ranges::equal_to(),
+					&Data::ChatFilter::id);
+		};
+		if (!sectionsChanged && !orderChanged(list)) {
 			return;
 		}
 		state->rebuildLifetime.destroy();
 		slider->fitWidthToSections();
-		{
-			const auto reorderAll = session->user()->isPremium();
-			const auto maxLimit = (reorderAll ? 1 : 0)
-				+ Data::PremiumLimits(session).dialogFiltersCurrent();
-			const auto premiumFrom = (reorderAll ? 0 : 1) + maxLimit;
-			slider->setLockedFrom((premiumFrom >= list.size())
-				? 0
-				: premiumFrom);
-			slider->lockedClicked() | rpl::on_next([=] {
-				controller->show(Box(FiltersLimitBox, session, std::nullopt));
-			}, state->rebuildLifetime);
-			if (state->reorder) {
-				state->reorder->cancel();
-				state->reorder->clearPinnedIntervals();
-				if (!reorderAll) {
-					state->reorder->addPinnedInterval(0, 1);
-				}
-				state->reorder->addPinnedInterval(
-					premiumFrom,
-					std::max(1, int(list.size()) - maxLimit));
-			}
+		if (state->reorder) {
+			state->reorder->cancel();
 		}
 		if (trackActiveFilterAndUnreadAndReorder) {
 			reassignUnreadValue();
@@ -525,6 +545,11 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 						break;
 					}
 				}
+				if (slider->reordering() && orderChanged(list)) {
+					state->lastFilterId = id;
+					slider->selectSection(-1);
+					state->reorder->cancel();
+				}
 				state->reorder->finishReordering();
 			}, state->rebuildLifetime);
 		}
@@ -562,10 +587,6 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 			state->reorder->start();
 		}
 	};
-	rpl::combine(
-		session->data().chatsFilters().changed(),
-		Data::AmPremiumValue(session) | rpl::to_empty
-	) | rpl::on_next(rebuild, wrap->lifetime());
 	Exd::Plugins::FilterTabsChanges(
 	) | rpl::on_next(rebuild, wrap->lifetime());
 	state->titleIconResolved.events(
@@ -576,7 +597,11 @@ not_null<Ui::RpWidget*> AddChatFiltersTabsStrip(
 		rebuild();
 		scrollToIndex(slider->activeSection(), anim::type::instant);
 	}, wrap->lifetime());
-	rebuild();
+	rpl::combine(
+		rpl::single(rpl::empty) | rpl::then(
+			session->data().chatsFilters().changed()),
+		Data::AmPremiumValue(session) | rpl::to_empty
+	) | rpl::on_next(rebuild, wrap->lifetime());
 
 	session->data().chatsFilters().isChatlistChanged(
 	) | rpl::on_next([=](FilterId id) {

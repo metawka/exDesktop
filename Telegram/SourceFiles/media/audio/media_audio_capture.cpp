@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "media/audio/media_audio_capture.h"
 
+#include "exd/exd_plugins.h"
 #include "base/timer.h"
 #include "ffmpeg/ffmpeg_utility.h"
 #include "media/audio/media_audio_capture_common.h"
@@ -745,6 +746,9 @@ void Instance::Inner::process() {
 			});
 			return;
 		}
+		Exd::Plugins::EditRecordedFrame(
+			reinterpret_cast<int16*>(_captured.data() + s),
+			samples);
 		if (_tap) {
 			_tap(gsl::make_span(
 				reinterpret_cast<const int16*>(_captured.constData() + s),

@@ -70,6 +70,8 @@ private:
 	void setupStreaming();
 	void setupControls();
 	void setupGifButton();
+	void setupSoundButton();
+	void refreshSound();
 	void showGifTooltip();
 	void hideGifTooltip();
 	void setupTimeline();
@@ -135,6 +137,7 @@ private:
 	base::unique_qptr<Ui::IconButton> _rotate;
 	base::unique_qptr<Ui::IconButton> _flip;
 	base::unique_qptr<Ui::IconButton> _gifButton;
+	base::unique_qptr<Ui::IconButton> _soundButton;
 	base::unique_qptr<Ui::ImportantTooltip> _gifTooltip;
 	base::unique_qptr<Ui::RippleButton> _confirm;
 	base::unique_qptr<Ui::RippleButton> _cancelButton;

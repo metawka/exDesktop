@@ -93,6 +93,9 @@ public:
 		return _values[key];
 	}
 	QString getNonDefaultValue(const QByteArray &key) const;
+	void notifyUpdated() {
+		_updated.fire({});
+	}
 	bool isNonDefaultPlural(ushort key) const {
 		Expects(key + 5 < _nonDefaultSet.size());
 
@@ -151,6 +154,10 @@ private:
 	std::unique_ptr<Instance> _base;
 
 };
+
+[[nodiscard]] int FindKey(const QString &key);
+[[nodiscard]] QString ShownValue(int key);
+void SetOverrides(const std::map<QByteArray, QByteArray> &values);
 
 namespace details {
 

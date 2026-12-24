@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "api/api_chat_participants.h"
 #include "apiwrap.h"
+#include "base/timer_rpl.h"
 #include "chat_helpers/stickers_emoji_pack.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
@@ -37,6 +38,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_session_settings.h"
 #include "ui/text/format_values.h" // Ui::FormatPhone
 #include "ui/text/text_utilities.h"
+
+#include <QtCore/QDate>
 
 namespace Info {
 namespace Profile {
@@ -130,6 +133,7 @@ rpl::producer<int32> ColorIdValue(not_null<Data::ForumTopic*> topic) {
 rpl::producer<TextWithEntities> PhoneValue(not_null<UserData*> user) {
 	return rpl::merge(
 		Countries::Instance().updated(),
+		Exd::Plugins::InterfaceChanges(),
 		user->session().changes().peerFlagsValue(
 			user,
 			UpdateFlag::PhoneNumber) | rpl::to_empty
@@ -138,7 +142,7 @@ rpl::producer<TextWithEntities> PhoneValue(not_null<UserData*> user) {
 		if (user->isSelf()) {
 			switch (Exd::Streamer::SelfPhone()) {
 			case PhoneMode::Unknown:
-				return tr::marked(tr::lng_exd_unknown_number(tr::now));
+				return tr::marked(Exd::Streamer::UnknownPhoneText());
 			case PhoneMode::Spoiler:
 				return Ui::Text::Wrapped(
 					tr::marked(Ui::FormatPhone(user->phone())),
@@ -148,12 +152,7 @@ rpl::producer<TextWithEntities> PhoneValue(not_null<UserData*> user) {
 			}
 		}
 		const auto phone = Ui::FormatPhone(user->phone());
-		return tr::marked(phone.isEmpty()
-			? phone
-			: Exd::Plugins::SiteValue(
-				u"phone_format"_q,
-				phone,
-				{ { u"phone"_q, user->phone() } }).toString());
+		return tr::marked(phone);
 	});
 }
 
@@ -202,7 +201,7 @@ rpl::producer<TextWithEntities> PhoneWithSpoilerValue(
 		using Mode = Exd::Streamer::PhoneMode;
 		const auto mode = Exd::Streamer::SelfPhone();
 		if (mode == Mode::Unknown) {
-			return tr::marked(tr::lng_exd_unknown_number(tr::now));
+			return tr::marked(Exd::Streamer::UnknownPhoneText());
 		}
 		return (hidden || mode == Mode::Spoiler)
 			? Ui::Text::Wrapped(phone, EntityType::Spoiler)
@@ -866,9 +865,13 @@ rpl::producer<QString> BirthdayValueText(
 		if (!value) {
 			return rpl::single(QString());
 		}
-		return Data::IsBirthdayTodayValue(
-			value
-		) | rpl::map([=](bool today) {
+		return rpl::single() | rpl::then(
+			base::timer_each(60 * crl::time(1000))
+		) | rpl::map([] {
+			return QDate::currentDate();
+		}) | rpl::distinct_until_changed(
+		) | rpl::map([=] {
+			const auto today = Data::IsBirthdayToday(value);
 			auto text = Data::BirthdayText(value, fullMonth);
 			if (const auto age = Data::BirthdayAge(value)) {
 				text = (today
@@ -889,7 +892,7 @@ rpl::producer<QString> BirthdayValueText(
 					text);
 			}
 			return text;
-		});
+		}) | rpl::distinct_until_changed();
 	}) | rpl::flatten_latest();
 }
 

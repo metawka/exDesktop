@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "dialogs/dialogs_main_list.h"
+#include "exd/exd_config.h"
 #include "history/history.h"
 #include "history/history.h"
 #include "history/history_unread_things.h"
@@ -27,6 +28,19 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace Data {
 namespace {
+
+[[nodiscard]] QString LocalTagsKey() {
+	return u"local_folder_tags"_q;
+}
+
+[[nodiscard]] bool LocalPremiumOnly(not_null<Session*> owner) {
+	return Exd::Bool(u"local_premium"_q)
+		&& !owner->session().user()->isPremiumReal();
+}
+
+[[nodiscard]] bool LocalTagsEnabled(not_null<Session*> owner) {
+	return Exd::Bool(LocalTagsKey()) && LocalPremiumOnly(owner);
+}
 
 constexpr auto kRefreshSuggestedTimeout = 7200 * crl::time(1000);
 constexpr auto kLoadExceptionsAfter = 100;
@@ -425,7 +439,7 @@ void ChatFilters::setPreloaded(
 		const QVector<MTPDialogFilter> &result,
 		bool tagsEnabled) {
 	_loadRequestId = -1;
-	_tagsEnabled = tagsEnabled;
+	_tagsEnabled = tagsEnabled || LocalTagsEnabled(_owner);
 	received(result);
 	crl::on_main(&_owner->session(), [=] {
 		if (_loadRequestId == -1) {
@@ -451,7 +465,8 @@ void ChatFilters::load(bool force) {
 	api.request(_loadRequestId).cancel();
 	_loadRequestId = api.request(MTPmessages_GetDialogFilters(
 	)).done([=](const MTPmessages_DialogFilters &result) {
-		_tagsEnabled = result.data().is_tags_enabled();
+		_tagsEnabled = result.data().is_tags_enabled()
+			|| LocalTagsEnabled(_owner);
 		received(result.data().vfilters().v);
 		_loadRequestId = 0;
 	}).fail([=] {
@@ -477,6 +492,10 @@ rpl::producer<bool> ChatFilters::tagsEnabledChanges() const {
 
 void ChatFilters::requestToggleTags(bool value, Fn<void()> fail) {
 	if (_toggleTagsRequestId) {
+		return;
+	} else if (LocalPremiumOnly(_owner)) {
+		Exd::Config::Instance().setBool(LocalTagsKey(), value);
+		_tagsEnabled = value;
 		return;
 	}
 	_toggleTagsRequestId = _owner->session().api().request(

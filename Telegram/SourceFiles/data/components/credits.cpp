@@ -100,8 +100,10 @@ CreditsAmount Credits::balanceCurrency(PeerId peerId) const {
 }
 
 rpl::producer<CreditsAmount> Credits::balanceValue() const {
-	return _nonLockedBalance.value(
-	) | rpl::map([](CreditsAmount amount) {
+	return rpl::combine(
+		_nonLockedBalance.value(),
+		rpl::single(rpl::empty) | rpl::then(Exd::Plugins::InterfaceChanges())
+	) | rpl::map([](CreditsAmount amount, rpl::empty_value) {
 		if (!Exd::Plugins::HasUiHook(u"stars_balance"_q)) {
 			return amount;
 		}

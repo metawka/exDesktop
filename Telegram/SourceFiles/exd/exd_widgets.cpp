@@ -4,6 +4,15 @@
 #include "exd/exd_styles.h"
 #include "exd/exd_functions.h"
 #include "exd/exd_views.h"
+#include "exd/exd_protected_texts.h"
+#include "core/application.h"
+#include "lang/lang_instance.h"
+#include "ui/text/text.h"
+#include "ui/widgets/scroll_area.h"
+#include "ui/wrap/vertical_layout.h"
+#include "window/window_controller.h"
+#include "window/main_window.h"
+#include "mainwindow.h"
 #include "data/data_peer.h"
 #include "history/history.h"
 #include "history/history_item.h"
@@ -17,6 +26,7 @@
 #include "ui/widgets/menu/menu_action.h"
 #include "styles/style_basic.h"
 #include "ui/widgets/fields/input_field.h"
+#include "ui/widgets/fields/masked_input_field.h"
 
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
@@ -35,6 +45,10 @@
 #ifndef _MSC_VER
 #include <cxxabi.h>
 #endif // _MSC_VER
+
+namespace Ui::Text {
+void SetTextFilter(Fn<bool(TextWithEntities&)> filter);
+} // namespace Ui::Text
 
 namespace Exd::Widgets {
 namespace {
@@ -68,6 +82,18 @@ struct MenuText {
 	friend Type Get(MenuText);
 };
 template struct Expose<MenuText, &Ui::Menu::Action::_text>;
+
+struct MenuIcon {
+	using Type = const style::icon *Ui::Menu::Action::*;
+	friend Type Get(MenuIcon);
+};
+template struct Expose<MenuIcon, &Ui::Menu::Action::_icon>;
+
+struct MenuIconOver {
+	using Type = const style::icon *Ui::Menu::Action::*;
+	friend Type Get(MenuIconOver);
+};
+template struct Expose<MenuIconOver, &Ui::Menu::Action::_iconOver>;
 
 void Replace(Ui::Text::String &was, const QString &text) {
 	was.setText(was.style() ? *was.style() : st::defaultTextStyle, text);
@@ -131,6 +157,8 @@ struct EventAccess : QWidget {
 		return label->accessibilityName();
 	} else if (const auto field = dynamic_cast<Ui::InputField*>(widget)) {
 		return field->getLastText();
+	} else if (const auto line = dynamic_cast<Ui::MaskedInputField*>(widget)) {
+		return line->getLastText();
 	} else if (const auto rp = dynamic_cast<Ui::RpWidget*>(widget)) {
 		return rp->accessibilityName();
 	}
@@ -141,7 +169,8 @@ struct EventAccess : QWidget {
 	if (dynamic_cast<Ui::AbstractButton*>(widget)
 		|| dynamic_cast<Ui::Menu::ItemBase*>(widget)) {
 		return false;
-	} else if (dynamic_cast<Ui::InputField*>(widget)) {
+	} else if (dynamic_cast<Ui::InputField*>(widget)
+		|| dynamic_cast<Ui::MaskedInputField*>(widget)) {
 		return true;
 	} else if (dynamic_cast<Ui::FlatLabel*>(widget)) {
 		for (auto i = widget->parentWidget(); i; i = i->parentWidget()) {
@@ -286,6 +315,21 @@ QJsonValue Guard::find(const QString &key) const {
 			label->setTextColorOverride(color);
 			return true;
 		}
+	} else if (const auto link = dynamic_cast<Ui::LinkButton*>(widget)) {
+		link->setColorOverride(color);
+		return true;
+	} else if (const auto flat = dynamic_cast<Ui::FlatButton*>(widget)) {
+		flat->setColorOverride(color);
+		return true;
+	} else if (const auto round = dynamic_cast<Ui::RoundButton*>(widget)) {
+		round->setTextFgOverride(color);
+		return true;
+	} else if (const auto icon = dynamic_cast<Ui::IconButton*>(widget)) {
+		icon->setIconColorOverride(color);
+		return true;
+	} else if (const auto row = dynamic_cast<Ui::SettingsButton*>(widget)) {
+		row->setColorOverride(color);
+		return true;
 	}
 	return false;
 }
@@ -295,6 +339,8 @@ QJsonValue Guard::find(const QString &key) const {
 		label->setText(text);
 	} else if (const auto label = dynamic_cast<Ui::LabelSimple*>(widget)) {
 		label->setText(text);
+	} else if (const auto line = dynamic_cast<Ui::MaskedInputField*>(widget)) {
+		line->setText(text);
 	} else if (const auto round = dynamic_cast<Ui::RoundButton*>(widget)) {
 		round->setText(rpl::single(text));
 	} else if (const auto row = dynamic_cast<Ui::SettingsButton*>(widget)) {
@@ -320,6 +366,31 @@ QJsonValue Guard::find(const QString &key) const {
 	return true;
 }
 
+class RowIcon final : public QObject {
+public:
+	RowIcon(QWidget *holder, const style::icon *icon)
+	: QObject(holder)
+	, _holder(holder)
+	, _icon(icon) {
+		holder->installEventFilter(this);
+	}
+
+protected:
+	bool eventFilter(QObject *object, QEvent *e) override {
+		if (object != _holder || e->type() != QEvent::Paint) {
+			return false;
+		}
+		auto p = QPainter(_holder);
+		_icon->paintInCenter(p, _holder->rect());
+		return true;
+	}
+
+private:
+	QWidget * const _holder;
+	const style::icon * const _icon;
+
+};
+
 [[nodiscard]] bool SetIcon(QWidget *widget, const style::icon *icon) {
 	if (const auto button = dynamic_cast<Ui::IconButton*>(widget)) {
 		button->setIconOverride(icon, icon);
@@ -327,6 +398,47 @@ QJsonValue Guard::find(const QString &key) const {
 		round->setIconOverride(icon);
 	} else if (const auto side = dynamic_cast<Ui::SideBarButton*>(widget)) {
 		side->setIconOverride(icon, icon);
+	} else if (const auto action = dynamic_cast<Ui::Menu::Action*>(widget)) {
+		const auto was = widget->property("exdMenuIcon").value<void*>();
+		const auto wasOver = widget->property("exdMenuIconOver").value<void*>();
+		if (icon && !widget->property("exdMenuIconSaved").toBool()) {
+			widget->setProperty("exdMenuIconSaved", true);
+			widget->setProperty("exdMenuIcon", QVariant::fromValue(
+				(void*)(action->*Get(MenuIcon()))));
+			widget->setProperty("exdMenuIconOver", QVariant::fromValue(
+				(void*)(action->*Get(MenuIconOver()))));
+		}
+		action->*Get(MenuIcon()) = icon
+			? icon
+			: static_cast<const style::icon*>(was);
+		action->*Get(MenuIconOver()) = icon
+			? icon
+			: static_cast<const style::icon*>(wasOver);
+		if (!icon) {
+			widget->setProperty("exdMenuIconSaved", false);
+		}
+		action->update();
+	} else if (dynamic_cast<Ui::SettingsButton*>(widget)) {
+		for (const auto child : widget->children()) {
+			const auto holder = child->isWidgetType()
+				? static_cast<QWidget*>(child)
+				: nullptr;
+			if (!holder
+				|| !holder->testAttribute(Qt::WA_TransparentForMouseEvents)
+				|| holder->width() > holder->parentWidget()->height()
+				|| ClassName(holder) != u"Ui::RpWidget"_q) {
+				continue;
+			}
+			const auto name = u"exdRowIcon"_q;
+			delete holder->findChild<QObject*>(name, Qt::FindDirectChildrenOnly);
+			if (icon) {
+				const auto filter = new RowIcon(holder, icon);
+				filter->setObjectName(name);
+			}
+			holder->update();
+			return true;
+		}
+		return false;
 	} else {
 		return false;
 	}
@@ -417,6 +529,11 @@ void Guard::apply() {
 		_colorSet = SetTextColor(_widget, QColor(color.toString()));
 	} else if (base::take(_colorSet)) {
 		[[maybe_unused]] const auto done = SetTextColor(_widget, std::nullopt);
+	}
+	if (const auto field = dynamic_cast<Ui::InputField*>(_widget.get())) {
+		if (const auto hint = find(u"placeholder"_q); !hint.isUndefined()) {
+			field->setPlaceholder(rpl::single(hint.toString()));
+		}
 	}
 	if (const auto opacity = find(u"opacity"_q); !opacity.isUndefined()) {
 		if (!_opacity && !_widget->graphicsEffect()) {
@@ -962,8 +1079,229 @@ void UpdateAll() {
 	});
 }
 
+// Parts
+
+struct PartRule {
+	QString owner;
+	int64 token = 0;
+	QByteArray part;
+	QJsonObject match;
+	QJsonObject props;
+	bool dynamic = false;
+	bool read = false;
+	base::flat_map<QByteArray, QJsonObject> cache;
+};
+
+std::vector<PartRule> PartRules;
+
+// Texts
+
+struct TextRule {
+	QString owner;
+	int64 token = 0;
+	QString mode;
+	QString find;
+	QRegularExpression pattern;
+	QString value;
+};
+
+struct LangRule {
+	QString owner;
+	int64 token = 0;
+	QByteArray key;
+	QByteArray value;
+};
+
+std::vector<TextRule> TextRules;
+std::vector<LangRule> LangRules;
+
+[[nodiscard]] bool ProtectedKey(const QByteArray &key) {
+	static const auto keys = [] {
+		auto result = base::flat_set<QByteArray>();
+		for (const auto key : kExdProtectedTexts) {
+			result.emplace(key);
+		}
+		return result;
+	}();
+	return keys.contains(key);
+}
+
+[[nodiscard]] const base::flat_set<QString> &ProtectedTexts() {
+	static auto result = base::flat_set<QString>();
+	static auto language = QString();
+	if (result.empty() || language != Lang::GetInstance().id()) {
+		language = Lang::GetInstance().id();
+		result.clear();
+		for (const auto key : kExdProtectedTexts) {
+			const auto index = Lang::FindKey(QString::fromLatin1(key));
+			if (index >= 0) {
+				result.emplace(Lang::ShownValue(index));
+			}
+		}
+	}
+	return result;
+}
+
+[[nodiscard]] bool ApplyTextRules(TextWithEntities &text) {
+	if (text.text.isEmpty()
+		|| text.text.size() > 4096
+		|| ProtectedTexts().contains(text.text)) {
+		return false;
+	}
+	auto changed = false;
+	for (const auto &rule : TextRules) {
+		if (rule.mode == u"equal"_q) {
+			if (text.text == rule.find) {
+				text = { rule.value };
+				changed = true;
+			}
+		} else if (rule.mode == u"regex"_q) {
+			auto now = text.text;
+			now.replace(rule.pattern, rule.value);
+			if (now != text.text) {
+				text = { now };
+				changed = true;
+			}
+		} else if (text.text.contains(rule.find)) {
+			auto now = text.text;
+			text = { now.replace(rule.find, rule.value) };
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+void ApplyTexts() {
+	auto values = std::map<QByteArray, QByteArray>();
+	for (const auto &rule : LangRules) {
+		values[rule.key] = rule.value;
+	}
+	Lang::SetOverrides(values);
+	Ui::Text::SetTextFilter(TextRules.empty()
+		? Fn<bool(TextWithEntities&)>()
+		: ApplyTextRules);
+	Lang::GetInstance().notifyUpdated();
+	Exd::Plugins::RefreshInterface();
+}
+
+// Docks
+
+struct Dock {
+	QString owner;
+	QString side;
+	int size = 0;
+	QPointer<QWidget> widget;
+};
+
+std::vector<Dock> Docks;
+
+void RelayoutDocks() {
+	static auto scheduled = false;
+	if (scheduled) {
+		return;
+	}
+	scheduled = true;
+	base::call_delayed(0, qApp, [] {
+		scheduled = false;
+		if (const auto window = Core::App().activePrimaryWindow()) {
+			window->widget()->exdRelayout();
+		}
+	});
+}
+
+[[nodiscard]] QWidget *AddDock(const QString &owner, const QJsonObject &data) {
+	const auto window = Core::App().activePrimaryWindow();
+	const auto body = window ? window->widget()->body().get() : nullptr;
+	if (!body) {
+		return nullptr;
+	}
+	const auto child = Exd::Views::Build(
+		data.value(u"view"_q).toObject(),
+		body);
+	if (!child) {
+		return nullptr;
+	}
+	Docks.push_back({
+		.owner = owner,
+		.side = data.value(u"side"_q).toString(),
+		.size = std::clamp(data.value(u"size"_q).toInt(240), 1, 900),
+		.widget = child,
+	});
+	child->setAutoFillBackground(true);
+	const auto paint = [=] {
+		auto palette = child->palette();
+		palette.setColor(QPalette::Window, st::windowBg->c);
+		child->setPalette(palette);
+	};
+	paint();
+	style::PaletteChanged() | rpl::on_next(
+		crl::guard(child, paint),
+		static_cast<Ui::RpWidget*>(body)->lifetime());
+	QObject::connect(child, &QObject::destroyed, qApp, [] { RelayoutDocks(); });
+	child->show();
+	RelayoutDocks();
+	return child;
+}
+
+[[nodiscard]] QWidget *InsertRow(
+		not_null<Ui::VerticalLayout*> layout,
+		const QJsonObject &data) {
+	auto holder = object_ptr<Ui::RpWidget>(layout);
+	const auto raw = holder.data();
+	const auto child = Exd::Views::Build(
+		data.value(u"view"_q).toObject(),
+		raw);
+	if (!child) {
+		return nullptr;
+	}
+	const auto fixed = data.value(u"height"_q).toInt();
+	raw->widthValue() | rpl::on_next([=](int width) {
+		if (width <= 0) {
+			return;
+		}
+		const auto natural = child->hasHeightForWidth()
+			? child->heightForWidth(width)
+			: child->sizeHint().height();
+		const auto height = std::max(fixed > 0 ? fixed : natural, 1);
+		child->setGeometry(0, 0, width, height);
+		raw->resize(width, height);
+	}, raw->lifetime());
+	const auto index = std::clamp(
+		data.value(u"index"_q).toInt(layout->count()),
+		0,
+		layout->count());
+	layout->insert(index, std::move(holder));
+	child->show();
+	raw->show();
+	raw->resizeToWidth(layout->width());
+	return raw;
+}
+
+[[nodiscard]] bool CanColor(QWidget *widget) {
+	return dynamic_cast<Ui::FlatLabel*>(widget)
+		|| dynamic_cast<Ui::LinkButton*>(widget)
+		|| dynamic_cast<Ui::FlatButton*>(widget)
+		|| dynamic_cast<Ui::RoundButton*>(widget)
+		|| dynamic_cast<Ui::IconButton*>(widget)
+		|| dynamic_cast<Ui::SettingsButton*>(widget);
+}
+
 [[nodiscard]] QJsonObject Fail(const QString &text) {
 	return { { u"error"_q, text } };
+}
+
+template <typename Filter>
+void ForgetTexts(Filter filter) {
+	const auto parts = PartRules.size();
+	const auto texts = TextRules.size() + LangRules.size();
+	PartRules.erase(ranges::remove_if(PartRules, filter), end(PartRules));
+	TextRules.erase(ranges::remove_if(TextRules, filter), end(TextRules));
+	LangRules.erase(ranges::remove_if(LangRules, filter), end(LangRules));
+	if (texts != TextRules.size() + LangRules.size()) {
+		ApplyTexts();
+	} else if (parts != PartRules.size()) {
+		Exd::Plugins::RefreshInterface();
+	}
 }
 
 [[nodiscard]] QJsonObject Run(const QJsonObject &data) {
@@ -1015,7 +1353,7 @@ void UpdateAll() {
 		}
 		if (props.contains(u"color"_q)
 			&& !props.value(u"color"_q).isNull()
-			&& (!dynamic_cast<Ui::FlatLabel*>(widget)
+			&& (!CanColor(widget)
 				|| !QColor(props.value(u"color"_q).toString()).isValid())) {
 			return Fail(u"color"_q);
 		}
@@ -1061,6 +1399,12 @@ void UpdateAll() {
 				row.cache.clear();
 			}
 		}
+		for (auto &rule : PartRules) {
+			if (token && rule.token == token) {
+				rule.cache.clear();
+				Exd::Plugins::RefreshInterface();
+			}
+		}
 		if (widget) {
 			widget->update();
 		} else {
@@ -1094,6 +1438,74 @@ void UpdateAll() {
 		});
 		UpdateAll();
 		return {};
+	} else if (op == u"part"_q) {
+		PartRules.push_back({
+			.owner = owner,
+			.token = token,
+			.part = data.value(u"part"_q).toString().toLatin1(),
+			.match = data.value(u"match"_q).toObject(),
+			.props = data.value(u"props"_q).toObject(),
+			.dynamic = data.value(u"dynamic"_q).toBool(),
+			.read = data.value(u"read"_q).toBool(true),
+		});
+		Exd::Plugins::RefreshInterface();
+		return {};
+	} else if (op == u"lang"_q) {
+		const auto key = data.value(u"key"_q).toString().toLatin1();
+		if (Lang::FindKey(QString::fromLatin1(key)) < 0) {
+			return Fail(u"no such text key"_q);
+		} else if (ProtectedKey(key)) {
+			return Fail(u"protected"_q);
+		}
+		LangRules.push_back({
+			.owner = owner,
+			.token = token,
+			.key = key,
+			.value = data.value(u"value"_q).toString().toUtf8(),
+		});
+		ApplyTexts();
+		return {};
+	} else if (op == u"lang_get"_q) {
+		const auto index = Lang::FindKey(data.value(u"key"_q).toString());
+		return (index < 0)
+			? Fail(u"no such text key"_q)
+			: QJsonObject{ { u"text"_q, Lang::ShownValue(index) } };
+	} else if (op == u"texts"_q) {
+		const auto mode = data.value(u"mode"_q).toString();
+		const auto find = data.value(u"find"_q).toString();
+		const auto pattern = QRegularExpression(
+			(mode == u"regex"_q) ? find : QString());
+		if (find.isEmpty() || !pattern.isValid()) {
+			return Fail(u"wrong text pattern"_q);
+		}
+		TextRules.push_back({
+			.owner = owner,
+			.token = token,
+			.mode = mode,
+			.find = find,
+			.pattern = pattern,
+			.value = data.value(u"value"_q).toString(),
+		});
+		ApplyTexts();
+		return {};
+	} else if (op == u"dock"_q) {
+		const auto child = AddDock(owner, data);
+		if (!child) {
+			return Fail(u"view"_q);
+		}
+		Inserted.push_back({ .owner = owner, .inserted = child });
+		return Describe(child);
+	} else if (op == u"insert_row"_q && widget) {
+		const auto layout = dynamic_cast<Ui::VerticalLayout*>(widget);
+		if (!layout) {
+			return Fail(u"rows can be added only to Ui::VerticalLayout"_q);
+		}
+		const auto child = InsertRow(layout, data);
+		if (!child) {
+			return Fail(u"view"_q);
+		}
+		Inserted.push_back({ .owner = owner, .inserted = child });
+		return Describe(child);
 	} else if (op == u"insert"_q && widget) {
 		const auto child = Exd::Views::Build(
 			data.value(u"view"_q).toObject(),
@@ -1156,6 +1568,7 @@ void UpdateAll() {
 		RowPaints.erase(
 			ranges::remove(RowPaints, token, &RowPaint::token),
 			end(RowPaints));
+		ForgetTexts([&](const auto &rule) { return rule.token == token; });
 		RefreshSpy();
 		UpdateAll();
 		return {};
@@ -1203,6 +1616,7 @@ void ForgetOwner(const QString &owner) {
 		ranges::remove(RowPaints, owner, &RowPaint::owner),
 		end(RowPaints));
 	RefreshSpy();
+	ForgetTexts([&](const auto &rule) { return rule.owner == owner; });
 	for (const auto &[widget, guard] : base::duplicate(Guards)) {
 		guard->forget(owner);
 		if (guard->empty()) {
@@ -1225,6 +1639,133 @@ void ForgetOwner(const QString &owner) {
 	if (rows != RowPaints.size()) {
 		UpdateAll();
 	}
+}
+
+bool PartsActive(const char *name) {
+	return !PartRules.empty()
+		&& ranges::contains(PartRules, QByteArray(name), &PartRule::part);
+}
+
+PartLook Part(
+		const char *name,
+		const QString &text,
+		const QJsonObject &key) {
+	auto result = PartLook{ .text = text };
+	if (!PartsActive(name)) {
+		return result;
+	}
+	const auto kind = QByteArray(name);
+	auto tokens = std::vector<int64>();
+	for (const auto &rule : PartRules) {
+		if (rule.part == kind) {
+			tokens.push_back(rule.token);
+		}
+	}
+	const auto apply = [&](const QJsonObject &props) {
+		if (const auto value = props.value(u"text"_q); value.isString()) {
+			result.changed = result.changed || (result.text != value.toString());
+			result.text = value.toString();
+		}
+		if (const auto value = props.value(u"color"_q); value.isString()) {
+			result.color = QColor(value.toString());
+		}
+		if (const auto value = props.value(u"background"_q); value.isString()) {
+			result.background = QColor(value.toString());
+		}
+		if (const auto value = props.value(u"visible"_q); value.isBool()) {
+			result.hidden = !value.toBool();
+		}
+	};
+	const auto find = [&](int64 token) {
+		return ranges::find(PartRules, token, &PartRule::token);
+	};
+	for (const auto token : tokens) {
+		auto i = find(token);
+		if (i == end(PartRules)) {
+			continue;
+		}
+		auto matches = true;
+		for (auto j = i->match.constBegin(); j != i->match.constEnd(); ++j) {
+			const auto value = (j.key() == u"text"_q)
+				? QJsonValue(text)
+				: key.value(j.key());
+			if (value != j.value()) {
+				matches = false;
+				break;
+			}
+		}
+		if (!matches) {
+			continue;
+		} else if (!i->dynamic) {
+			apply(i->props);
+			continue;
+		}
+		auto data = key;
+		data.insert(u"part"_q, QString::fromLatin1(kind));
+		if (i->read || kind.startsWith("list.") || kind.startsWith("gift.") || kind == "message.tag") {
+			data.insert(u"text"_q, result.text);
+		}
+		const auto cached = QJsonDocument(data).toJson(QJsonDocument::Compact);
+		const auto k = i->cache.find(cached);
+		if (k != end(i->cache)) {
+			apply(k->second);
+			continue;
+		}
+		data.insert(u"type"_q, u"widget_part"_q);
+		data.insert(u"token"_q, double(token));
+		const auto answer = Exd::Plugins::Call(u"event"_q, data).toObject();
+		i = find(token);
+		if (i == end(PartRules)) {
+			continue;
+		}
+		if (i->cache.size() > 4096) {
+			i->cache.clear();
+		}
+		i->cache.emplace(cached, answer);
+		apply(answer);
+	}
+	return result;
+}
+
+QRect LayoutDocks(not_null<QWidget*> body, QRect rect) {
+	for (auto i = begin(Docks); i != end(Docks);) {
+		const auto widget = i->widget.data();
+		if (!widget) {
+			i = Docks.erase(i);
+			continue;
+		}
+		if (widget->parentWidget() == body && !widget->isHidden()) {
+			const auto across = (i->side == u"left"_q || i->side == u"right"_q);
+			const auto size = std::min(
+				i->size,
+				(across ? rect.width() - 380 : rect.height() - 200));
+			if (size > 0) {
+				if (i->side == u"left"_q) {
+					widget->setGeometry(rect.x(), rect.y(), size, rect.height());
+					rect.setLeft(rect.left() + size);
+				} else if (i->side == u"right"_q) {
+					widget->setGeometry(
+						rect.x() + rect.width() - size,
+						rect.y(),
+						size,
+						rect.height());
+					rect.setWidth(rect.width() - size);
+				} else if (i->side == u"top"_q) {
+					widget->setGeometry(rect.x(), rect.y(), rect.width(), size);
+					rect.setTop(rect.top() + size);
+				} else {
+					widget->setGeometry(
+						rect.x(),
+						rect.y() + rect.height() - size,
+						rect.width(),
+						size);
+					rect.setHeight(rect.height() - size);
+				}
+			}
+		}
+		++i;
+	}
+	return rect;
 }
 
 bool RowsActive(const char *kind) {
@@ -1290,7 +1831,55 @@ void PaintPeerRow(
 		draw();
 		return;
 	}
-	const auto key = QJsonObject{ { u"dialog_id"_q, double(dialogId) } };
+	PaintKeyRow(
+		kind,
+		{ { u"dialog_id"_q, double(dialogId) } },
+		p,
+		rect,
+		std::move(draw));
+}
+
+RowScope::RowScope(
+	const char *kind,
+	QPainter &p,
+	QRect rect,
+	Fn<QJsonObject()> key)
+: _kind(kind)
+, _p(p)
+, _rect(rect) {
+	if (!RowsActive(kind)) {
+		return;
+	}
+	_key = std::make_unique<QJsonObject>(key());
+	_p.save();
+	_p.translate(_rect.topLeft());
+	_replaced = PaintRowBefore(_kind, *_key, _p, QRect(QPoint(), _rect.size()));
+	_p.restore();
+}
+
+RowScope::~RowScope() {
+	if (_key) {
+		_p.save();
+		_p.translate(_rect.topLeft());
+		PaintRowAfter(_kind, *_key, _p, QRect(QPoint(), _rect.size()));
+		_p.restore();
+	}
+}
+
+bool RowScope::replaced() const {
+	return _replaced;
+}
+
+void PaintKeyRow(
+		const char *kind,
+		const QJsonObject &key,
+		QPainter &p,
+		QRect rect,
+		Fn<void()> draw) {
+	if (!RowsActive(kind)) {
+		draw();
+		return;
+	}
 	if (!PaintRowBefore(kind, key, p, rect)) {
 		draw();
 	}

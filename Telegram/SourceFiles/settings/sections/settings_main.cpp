@@ -13,6 +13,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "exd/exd_plugins.h"
 #include "exd/exd_plugins_ui.h"
 #include "exd/exd_streamer.h"
+#include "exd/exd_wide_settings.h"
+#include "exd/exd_grouped_row.h"
+#include "exd/exd_wide_box.h"
+#include "ui/painter.h"
 #include "api/api_cloud_password.h"
 #include "api/api_credits.h"
 #include "api/api_global_privacy.h"
@@ -204,6 +208,20 @@ Cover::Cover(
 	initViewers();
 	setupChildGeometry();
 
+	if (Exd::WideSettings::Enabled(controller)) {
+		paintRequest() | rpl::on_next([=] {
+			auto p = QPainter(this);
+			auto hq = PainterHighQualityEnabler(p);
+			const auto side = style::ConvertScale(10);
+			p.fillPath(
+				Exd::Md3::RowShape(
+					rect().adjusted(side, 0, -side, -style::ConvertScale(8)),
+					true,
+					true),
+				Exd::WideBox::SideFill());
+		}, lifetime());
+	}
+
 	_userpic->setVideoAllowed(true);
 	_userpic->switchChangePhotoOverlay(_user->isSelf(), [=](
 			Ui::UserpicButton::ChosenImage chosen) {
@@ -352,7 +370,7 @@ void Cover::updatePhoneText() {
 	using Mode = Exd::Streamer::PhoneMode;
 	const auto mode = Exd::Streamer::SelfPhone();
 	if (mode == Mode::Unknown) {
-		_phone->setText(tr::lng_exd_unknown_number(tr::now));
+		_phone->setText(Exd::Streamer::UnknownPhoneText());
 	} else if (_user->session().settings().phoneNumberHidden()
 		|| mode == Mode::Spoiler) {
 		_phone->setMarkedText(
@@ -386,7 +404,10 @@ void Cover::refreshQrButtonGeometry(int newWidth) {
 	if (!_qrButton) {
 		return;
 	}
-	const auto buttonTop = (height() - _qrButton->height()) / 2;
+	const auto skip = Exd::WideSettings::Enabled(_controller)
+		? style::ConvertScale(8)
+		: 0;
+	const auto buttonTop = (height() - skip - _qrButton->height()) / 2;
 	const auto buttonRight = st::infoProfileCover.rightSkip;
 	const auto inset = st::infoProfileLabeledButtonQrInset;
 	_qrButton->moveToRight(buttonRight - inset, buttonTop, newWidth);
@@ -396,14 +417,18 @@ void BuildSectionButtons(SectionBuilder &builder) {
 	const auto session = builder.session();
 	const auto controller = builder.controller();
 	const auto showOther = builder.showOther();
+	const auto wide = controller
+		&& Exd::WideSettings::Enabled(controller);
 
-	builder.addButton({
-		.id = u"main/exd"_q,
-		.title = tr::lng_exd_title(),
-		.icon = { &st::exdIconLogo },
-		.onClick = [=] { showOther(ExdId()); },
-		.keywords = { u"exdesktop"_q },
-	});
+	if (!wide) {
+		builder.addButton({
+			.id = u"main/exd"_q,
+			.title = tr::lng_exd_title(),
+			.icon = { &st::exdIconLogo },
+			.onClick = [=] { showOther(ExdId()); },
+			.keywords = { u"exdesktop"_q },
+		});
+	}
 	if (Exd::Bool(u"ai_chat_main"_q)) {
 		const auto ai = builder.addButton({
 			.id = u"main/ai_chat"_q,
@@ -443,7 +468,7 @@ void BuildSectionButtons(SectionBuilder &builder) {
 					ai,
 					st::popupMenuWithIcons);
 				(*menu)->addAction(tr::lng_exd_ai_settings(tr::now), [=] {
-					showOther(ExdAiChatId());
+					ShowExdAiBox(controller);
 				}, &st::menuIconSettings);
 				(*menu)->addAction(tr::lng_exd_ai_hide(tr::now), [=] {
 					Exd::Config::Instance().setBool(
@@ -486,74 +511,76 @@ void BuildSectionButtons(SectionBuilder &builder) {
 		});
 	}
 
-	builder.addSectionButton({
-		.title = tr::lng_settings_section_notify(),
-		.targetSection = NotificationsId(),
-		.icon = { &st::menuIconNotifications },
-		.keywords = { u"alerts"_q, u"sounds"_q, u"badge"_q },
-	});
+	if (!wide) {
+		builder.addSectionButton({
+			.title = tr::lng_settings_section_notify(),
+			.targetSection = NotificationsId(),
+			.icon = { &st::menuIconNotifications },
+			.keywords = { u"alerts"_q, u"sounds"_q, u"badge"_q },
+		});
 
-	builder.addSectionButton({
-		.title = tr::lng_settings_section_privacy(),
-		.targetSection = PrivacySecurityId(),
-		.icon = { &st::menuIconLock },
-		.keywords = { u"security"_q, u"passcode"_q, u"password"_q, u"2fa"_q },
-	});
+		builder.addSectionButton({
+			.title = tr::lng_settings_section_privacy(),
+			.targetSection = PrivacySecurityId(),
+			.icon = { &st::menuIconLock },
+			.keywords = { u"security"_q, u"passcode"_q, u"password"_q, u"2fa"_q },
+		});
 
-	builder.addSectionButton({
-		.title = tr::lng_settings_section_chat_settings(),
-		.targetSection = ChatId(),
-		.icon = { &st::menuIconChatBubble },
-		.keywords = { u"themes"_q, u"appearance"_q, u"stickers"_q },
-	});
+		builder.addSectionButton({
+			.title = tr::lng_settings_section_chat_settings(),
+			.targetSection = ChatId(),
+			.icon = { &st::menuIconChatBubble },
+			.keywords = { u"themes"_q, u"appearance"_q, u"stickers"_q },
+		});
 
-	{ // Folders
-		const auto preload = [=] {
-			session->data().chatsFilters().requestSuggested();
-		};
-		const auto hasFilters = session->data().chatsFilters().has()
-			|| session->settings().dialogsFiltersEnabled();
+		{ // Folders
+			const auto preload = [=] {
+				session->data().chatsFilters().requestSuggested();
+			};
+			const auto hasFilters = session->data().chatsFilters().has()
+				|| session->settings().dialogsFiltersEnabled();
 
-		auto shownProducer = hasFilters
-			? rpl::single(true) | rpl::type_erased
-			: (rpl::single(rpl::empty) | rpl::then(
-				session->appConfig().refreshed()
-			) | rpl::map([=] {
-			const auto enabled = session->appConfig().get<bool>(
-				u"dialog_filters_enabled"_q,
-				false);
-			if (enabled) {
+			auto shownProducer = hasFilters
+				? rpl::single(true) | rpl::type_erased
+				: (rpl::single(rpl::empty) | rpl::then(
+					session->appConfig().refreshed()
+				) | rpl::map([=] {
+				const auto enabled = session->appConfig().get<bool>(
+					u"dialog_filters_enabled"_q,
+					false);
+				if (enabled) {
+					preload();
+				}
+				return enabled;
+			}));
+
+			if (hasFilters) {
 				preload();
 			}
-			return enabled;
-		}));
 
-		if (hasFilters) {
-			preload();
+			builder.addButton({
+				.title = tr::lng_settings_section_filters(),
+				.icon = { &st::menuIconShowInFolder },
+				.onClick = [=] { showOther(FoldersId()); },
+				.keywords = { u"filters"_q, u"tabs"_q },
+				.shown = std::move(shownProducer),
+			});
 		}
 
-		builder.addButton({
-			.title = tr::lng_settings_section_filters(),
-			.icon = { &st::menuIconShowInFolder },
-			.onClick = [=] { showOther(FoldersId()); },
-			.keywords = { u"filters"_q, u"tabs"_q },
-			.shown = std::move(shownProducer),
+		builder.addSectionButton({
+			.title = tr::lng_settings_advanced(),
+			.targetSection = AdvancedId(),
+			.icon = { &st::menuIconManage },
+			.keywords = { u"performance"_q, u"proxy"_q, u"experimental"_q },
+		});
+
+		builder.addSectionButton({
+			.title = tr::lng_settings_section_devices(),
+			.targetSection = CallsId(),
+			.icon = { &st::menuIconUnmute },
+			.keywords = { u"sessions"_q, u"calls"_q },
 		});
 	}
-
-	builder.addSectionButton({
-		.title = tr::lng_settings_advanced(),
-		.targetSection = AdvancedId(),
-		.icon = { &st::menuIconManage },
-		.keywords = { u"performance"_q, u"proxy"_q, u"experimental"_q },
-	});
-
-	builder.addSectionButton({
-		.title = tr::lng_settings_section_devices(),
-		.targetSection = CallsId(),
-		.icon = { &st::menuIconUnmute },
-		.keywords = { u"sessions"_q, u"calls"_q },
-	});
 
 	builder.addButton({
 		.id = u"main/power"_q,
@@ -603,7 +630,9 @@ void BuildInterfaceScale(SectionBuilder &builder) {
 		};
 	});
 
-	builder.addSkip();
+	if (!style::Md3Grouped()) {
+		builder.addSkip();
+	}
 }
 
 void BuildPremiumSection(SectionBuilder &builder) {
@@ -682,7 +711,9 @@ void BuildPremiumSection(SectionBuilder &builder) {
 		});
 	}
 
-	builder.addSkip();
+	if (!style::Md3Grouped()) {
+		builder.addSkip();
+	}
 }
 
 class CircleRippleIconButton final : public Ui::IconButton {
@@ -849,6 +880,9 @@ void Main::setupContent() {
 		content,
 		window,
 		session->user()));
+	Ui::VerticalLayout::SetColumnRole(
+		cover,
+		Ui::VerticalLayout::ColumnRole::Full);
 	_userpic = cover->userpic();
 
 	const SectionBuildMethod buildMethod = [](
@@ -868,11 +902,15 @@ void Main::setupContent() {
 			.isPaused = isPaused,
 			.highlights = highlights,
 		});
-		builder.addDivider();
+		if (!Exd::WideSettings::Enabled(controller)) {
+			builder.addDivider();
+		}
 		builder.addSkip();
 		BuildValidationSuggestions(builder);
 		BuildSectionButtons(builder);
-		builder.addSkip();
+		if (!style::Md3Grouped()) {
+			builder.addSkip();
+		}
 		BuildInterfaceScale(builder);
 		BuildPremiumSection(builder);
 		BuildHelpSection(builder);

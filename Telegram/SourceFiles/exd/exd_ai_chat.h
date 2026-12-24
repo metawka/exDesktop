@@ -14,14 +14,15 @@ struct AiChatMessage {
 };
 
 void ShowAiChat(not_null<Window::SessionController*> controller);
-[[nodiscard]] std::vector<AiChatMessage> AiChatHistory();
-[[nodiscard]] QString AiChatPartial();
-[[nodiscard]] bool AiChatWaiting();
+[[nodiscard]] std::vector<AiChatMessage> AiChatHistory(const QString &topic);
+[[nodiscard]] QString AiChatPartial(const QString &topic);
+[[nodiscard]] bool AiChatWaiting(const QString &topic);
 [[nodiscard]] QString AiChatModel();
-[[nodiscard]] rpl::producer<> AiChatUpdates();
-void AiChatClear();
+[[nodiscard]] rpl::producer<QString> AiChatUpdates();
+void AiChatClear(const QString &topic);
 bool AiChatSend(
 	not_null<Window::SessionController*> controller,
+	const QString &topic,
 	const QString &text);
 void ShowKeyBox(not_null<Window::SessionController*> controller);
 

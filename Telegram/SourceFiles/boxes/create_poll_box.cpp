@@ -98,6 +98,25 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace {
 
+// Tiles
+[[nodiscard]] style::margins TilePadding(style::margins padding) {
+	const auto add = style::Md3Grouped() ? style::ConvertScale(2) : 0;
+	return padding + style::margins(0, add, 0, add);
+}
+
+[[nodiscard]] style::margins TileOptionMargin() {
+	const auto add = style::Md3Grouped() ? style::ConvertScale(4) : 0;
+	return style::margins(0, add, 0, add);
+}
+
+[[nodiscard]] int TileIconShift() {
+	return style::Md3Grouped() ? style::ConvertScale(5) : 0;
+}
+
+[[nodiscard]] int TileIconDrop() {
+	return style::Md3Grouped() ? style::ConvertScale(2) : 0;
+}
+
 constexpr auto kQuestionLimit = 255;
 constexpr auto kMaxOptionsCount = PollData::kMaxOptions;
 constexpr auto kOptionLimit = 100;
@@ -392,7 +411,8 @@ Options::Option::Option(
 	position,
 	object_ptr<Ui::SlideWrap<Ui::RpWidget>>(
 		container,
-		object_ptr<Ui::RpWidget>(container))))
+		object_ptr<Ui::RpWidget>(container)),
+	TileOptionMargin()))
 , _content(_wrap->entity())
 , _field(
 	Ui::CreateChild<Ui::InputField>(
@@ -412,11 +432,14 @@ Options::Option::Option(
 	}
 
 	_wrap->hide(anim::type::instant);
+	Ui::SetupGroupedRowBackground(_wrap.get(), TileOptionMargin());
 
 	_content->paintRequest(
 	) | rpl::on_next([content = _content.get()] {
 		auto p = QPainter(content);
-		p.fillRect(content->rect(), st::boxBg);
+		if (!style::Md3Grouped()) {
+			p.fillRect(content->rect(), st::boxBg);
+		}
 	}, _content->lifetime());
 
 	_content->widthValue(
@@ -491,8 +514,10 @@ void Options::Option::createAttach() {
 	field->sizeValue(
 	) | rpl::on_next([=](QSize size) {
 		attach->moveToRight(
-			st::createPollOptionRemovePosition.x(),
-			st::createPollOptionRemovePosition.y() - st::lineWidth * 2,
+			st::createPollOptionRemovePosition.x() + TileIconShift(),
+			(st::createPollOptionRemovePosition.y()
+				- st::lineWidth * 2
+				+ TileIconDrop()),
 			size.width());
 	}, attach->lifetime());
 	attach->clicks(
@@ -691,6 +716,7 @@ void Options::Option::removePlaceholder() const {
 }
 
 void Options::Option::showAddIcon(bool show) {
+	const auto created = show && !_addIcon;
 	if (show && !_addIcon) {
 		auto icon = Settings::Icon(Settings::IconDescriptor{
 			&st::settingsIconAdd,
@@ -720,14 +746,17 @@ void Options::Option::showAddIcon(bool show) {
 				+ (handleIcon.width() - iconSize.width()) / 2;
 			wrap->moveToLeft(
 				left,
-				(size.height() - wrap->heightNoMargins()) / 2);
+				(size.height() - wrap->heightNoMargins()) / 2
+					+ TileIconDrop());
 		}, wrap->lifetime());
 
 		_addIcon = wrap;
 	}
 	if (_addIcon) {
 		if (show) {
-			_addIcon->show(anim::type::normal);
+			_addIcon->show(created
+				? anim::type::instant
+				: anim::type::normal);
 		} else {
 			_addIcon->hide(anim::type::normal);
 		}
@@ -1363,8 +1392,11 @@ not_null<Ui::InputField*> CreatePollBox::setupQuestion(
 			st::createPollField,
 			Ui::InputField::Mode::MultiLine,
 			tr::lng_polls_create_question_placeholder()),
-		st::createPollFieldPadding
+		TilePadding(st::createPollFieldPadding)
 			+ QMargins(0, 0, st::defaultComposeFiles.emoji.inner.width, 0));
+	Ui::SetupGroupedRowBackground(
+		question,
+		TilePadding(st::createPollFieldPadding));
 	question->setMaxLength(kQuestionLimit + kErrorLimit);
 	question->setSubmitSettings(Ui::InputField::SubmitSettings::Both);
 
@@ -1446,7 +1478,10 @@ not_null<Ui::InputField*> CreatePollBox::setupDescription(
 			st::pollDescriptionField,
 			Ui::InputField::Mode::MultiLine,
 			tr::lng_polls_create_description_placeholder()),
-		st::pollDescriptionFieldPadding);
+		TilePadding(st::pollDescriptionFieldPadding));
+	Ui::SetupGroupedRowBackground(
+		description,
+		TilePadding(st::pollDescriptionFieldPadding));
 	description->setSubmitSettings(Ui::InputField::SubmitSettings::Both);
 
 	if (const auto emojiPanel = _emojiPanel.get()) {
@@ -1511,7 +1546,10 @@ not_null<Ui::InputField*> CreatePollBox::setupSolution(
 			st::pollMediaField,
 			Ui::InputField::Mode::MultiLine,
 			tr::lng_polls_solution_placeholder()),
-		st::createPollFieldPadding);
+		TilePadding(st::createPollFieldPadding));
+	Ui::SetupGroupedRowBackground(
+		solution,
+		TilePadding(st::createPollFieldPadding));
 	InitField(
 		getDelegate()->outerContainer(),
 		solution,
@@ -2713,8 +2751,8 @@ object_ptr<Ui::RpWidget> CreatePollBox::setupContent() {
 		field->sizeValue(
 		) | rpl::on_next([=](QSize size) {
 			button->moveToRight(
-				st::createPollAttachPosition.x(),
-				st::createPollAttachPosition.y(),
+				st::createPollAttachPosition.x() + TileIconShift(),
+				st::createPollAttachPosition.y() + TileIconDrop(),
 				size.width());
 		}, button->lifetime());
 		button->clicks(
@@ -2729,14 +2767,16 @@ object_ptr<Ui::RpWidget> CreatePollBox::setupContent() {
 	const auto question = setupQuestion(container);
 	const auto description = setupDescription(container);
 	addMediaButton(description, state->descriptionMedia);
-	Ui::AddDivider(container);
-	Ui::AddSkip(container);
-	container->add(
-		object_ptr<Ui::FlatLabel>(
-			container,
-			tr::lng_polls_create_options(),
-			st::defaultSubsectionTitle),
-		st::createPollFieldTitlePadding);
+	if (!style::Md3Grouped()) {
+		Ui::AddDivider(container);
+		Ui::AddSkip(container);
+		container->add(
+			object_ptr<Ui::FlatLabel>(
+				container,
+				tr::lng_polls_create_options(),
+				st::defaultSubsectionTitle),
+			st::createPollFieldTitlePadding);
+	}
 	state->options = std::make_unique<Options>(
 		this,
 		container,

@@ -15,6 +15,7 @@
 #include <QtCore/QDateTime>
 #include <QtCore/QFile>
 #include <QtCore/QFileInfo>
+#include <QtCore/QJsonArray>
 #include <QtCore/QJsonDocument>
 #include <QtCore/QJsonObject>
 #include <QtNetwork/QNetworkAccessManager>
@@ -147,6 +148,70 @@ void KpmFetchStore(QStringList urls) {
 		&& KpmValid(i->second.id, i->second.version, hash.toLower(), i->second.signature);
 }
 constexpr auto kMaxSize = int64(8 * 1024 * 1024);
+
+constexpr auto kCatalogAge = 10 * 60 * crl::time(1000);
+constexpr auto kCatalogUrl
+	= "https://exdesktop-badges-bot.vercel.app/api/client?m=catalog";
+
+struct CatalogCache {
+	base::flat_set<QString> hashes;
+	crl::time loaded = 0;
+	bool fetching = false;
+	std::vector<Fn<void()>> waiting;
+};
+
+[[nodiscard]] CatalogCache &Catalog() {
+	static auto result = CatalogCache();
+	return result;
+}
+
+void CatalogCheck(const QString &hash, Fn<void(bool)> done) {
+	auto &cache = Catalog();
+	const auto key = hash.toLower();
+	if (cache.loaded && crl::now() - cache.loaded < kCatalogAge) {
+		done(cache.hashes.contains(key));
+		return;
+	}
+	cache.waiting.push_back([=] {
+		done(Catalog().hashes.contains(key));
+	});
+	if (cache.fetching) {
+		return;
+	}
+	cache.fetching = true;
+	static auto manager = (QNetworkAccessManager*)nullptr;
+	if (!manager) {
+		manager = new QNetworkAccessManager();
+	}
+	auto request = QNetworkRequest(QUrl(QString::fromLatin1(kCatalogUrl)));
+	request.setRawHeader("User-Agent", "Mozilla/5.0");
+	request.setTransferTimeout(15000);
+	const auto reply = manager->get(request);
+	QObject::connect(reply, &QNetworkReply::finished, [=] {
+		reply->deleteLater();
+		auto &cache = Catalog();
+		if (reply->error() == QNetworkReply::NoError) {
+			auto hashes = base::flat_set<QString>();
+			const auto list = QJsonDocument::fromJson(
+				reply->readAll()).object().value(u"plugins"_q).toArray();
+			for (const auto &value : list) {
+				const auto entry = value.toObject().value(
+					u"hash"_q).toString().toLower();
+				if (entry.size() == 64) {
+					hashes.emplace(entry);
+				}
+			}
+			if (!hashes.empty()) {
+				cache.hashes = std::move(hashes);
+				cache.loaded = crl::now();
+			}
+		}
+		cache.fetching = false;
+		for (const auto &callback : base::take(cache.waiting)) {
+			callback();
+		}
+	});
+}
 
 struct Verification {
 	QString hash;
@@ -450,6 +515,7 @@ void Verify(
 		return;
 	}
 	++state->pending;
+	++state->pending;
 	KpmCheck(state->hash, [=](bool kpm) {
 		if (kpm) {
 			Finish(state, true);
@@ -458,10 +524,18 @@ void Verify(
 		}
 	});
 	++state->pending;
+	CatalogCheck(state->hash, [=](bool listed) {
+		if (listed) {
+			Finish(state, true);
+		} else {
+			Release(state);
+		}
+	});
 	const auto query = info.completeBaseName();
 	for (const auto &source : Sources()) {
 		const auto id = ChannelId(source.id);
-		if (const auto channel = session->data().channelLoaded(id)) {
+		const auto channel = session->data().channelLoaded(id);
+		if (channel && channel->isLoaded()) {
 			Search(session, state, channel, query);
 			Search(session, state, channel, QString());
 		} else if (!source.username.isEmpty()) {

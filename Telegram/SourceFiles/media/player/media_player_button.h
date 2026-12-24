@@ -132,6 +132,7 @@ public:
 	void setSpeed(float64 speed);
 	void setQuality(Media::VideoQuality quality);
 	void setActive(bool active);
+	void setExdChip();
 
 private:
 	void paintEvent(QPaintEvent *e) override;
@@ -156,6 +157,7 @@ private:
 	Media::VideoQuality _quality;
 	bool _isDefaultSpeed = false;
 	bool _active = false;
+	bool _exdChip = false;
 
 };
 

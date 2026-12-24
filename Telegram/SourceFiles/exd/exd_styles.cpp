@@ -17,6 +17,7 @@
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QJsonObject>
+#include <QtCore/QRegularExpression>
 #include <QtGui/QResizeEvent>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
@@ -232,10 +233,33 @@ template <typename Type>
 	return QByteArray(reinterpret_cast<const char*>(&value), sizeof(Type));
 }
 
+[[nodiscard]] QByteArray MaskSvg(QString svg) {
+	static const auto light = QRegularExpression(
+		u"white|#fff(?:fff)?\\b"_q,
+		QRegularExpression::CaseInsensitiveOption);
+	if (svg.contains(light)) {
+		return svg.toUtf8();
+	}
+	static const auto attribute = QRegularExpression(
+		u"\\b(fill|stroke|stop-color)\\s*=\\s*([\"'])(?!none|url)[^\"']*\\2"_q);
+	static const auto property = QRegularExpression(
+		u"\\b(fill|stroke|stop-color)\\s*:\\s*(?!none|url)[^;\"'}]+"_q);
+	svg.replace(attribute, u"\\1=\"#ffffff\""_q);
+	svg.replace(property, u"\\1:#ffffff"_q);
+	const auto start = svg.indexOf(u"<svg"_q);
+	const auto end = svg.indexOf('>', start);
+	if (start >= 0
+		&& end > start
+		&& !svg.mid(start, end - start).contains(u" fill"_q)) {
+		svg.insert(start + 4, u" fill=\"#ffffff\""_q);
+	}
+	return svg.toUtf8();
+}
+
 [[nodiscard]] std::optional<QByteArray> ParseIcon(
 		const QJsonObject &data,
 		const style::icon &was) {
-	const auto svg = data.value(u"svg"_q).toString().toUtf8();
+	const auto svg = MaskSvg(data.value(u"svg"_q).toString());
 	auto color = ParseColor(data.value(u"color"_q));
 	if (svg.isEmpty() || !color) {
 		return {};

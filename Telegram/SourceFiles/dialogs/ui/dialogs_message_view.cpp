@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/ui/dialogs_message_view.h"
 
+#include "exd/exd_widgets.h"
+#include "exd/exd_plugins.h"
 #include "exd/exd_config.h"
 #include "data/data_chat.h"
 #include "data/data_channel.h"
@@ -33,6 +35,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_dialogs.h"
 
 #include <QtGui/QPainter>
+
+#include <QtCore/QJsonObject>
 
 namespace {
 
@@ -155,6 +159,7 @@ bool MessageView::prepared(
 		Data::Forum *forum,
 		Data::SavedMessages *monoforum) const {
 	return (_textCachedFor == item.get())
+		&& (_exdGeneration == Exd::Plugins::UiHookGeneration())
 		&& (_unreadMedia == item->isUnreadMedia())
 		&& (!_quoteTargetMissing || !QuoteTargetLoaded(item))
 		&& ((!forum && !monoforum)
@@ -198,6 +203,7 @@ void MessageView::prepare(
 		}
 	}
 	if (_textCachedFor == item.get()
+		&& (_exdGeneration == Exd::Plugins::UiHookGeneration())
 		&& (!_quoteTargetMissing || !QuoteTargetLoaded(item))) {
 		_unreadMedia = item->isUnreadMedia();
 		return;
@@ -206,6 +212,15 @@ void MessageView::prepare(
 	options.ignoreTopic = true;
 	options.spoilerLoginCode = true;
 	auto preview = item->toPreview(options);
+	if (Exd::Widgets::PartsActive("dialog.text")) {
+		const auto look = Exd::Widgets::Part("dialog.text", preview.text.text, {
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(item->history()->peer)) },
+			{ u"message_id"_q, double(item->id.bare) },
+		});
+		if (look.changed || look.hidden) {
+			preview = { .text = { look.hidden ? QString() : look.text } };
+		}
+	}
 	_leftIcon = (preview.icon == ItemPreview::Icon::ForwardedMessage)
 		? &st::dialogsMiniForward
 		: (preview.icon == ItemPreview::Icon::ReplyToStory)
@@ -345,6 +360,7 @@ void MessageView::prepare(
 		DialogTextOptions(),
 		std::move(context));
 	_textCachedFor = item;
+	_exdGeneration = Exd::Plugins::UiHookGeneration();
 	_unreadMedia = item->isUnreadMedia();
 	_imagesCache = std::move(preview.images);
 	if (!ranges::any_of(_imagesCache, &ItemPreviewImage::hasSpoiler)) {

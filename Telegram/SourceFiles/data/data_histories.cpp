@@ -7,7 +7,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_histories.h"
 
+#include "exd/exd_emoji.h"
+
 #include "exd/exd_config.h"
+#include "exd/exd_chat_rules.h"
 
 #include "api/api_text_entities.h"
 #include "apiwrap.h"
@@ -107,6 +110,13 @@ MTPInputReplyTo ReplyToForMTP(
 		}
 	} else if (replyTo.messageId || replyTo.topicRootId) {
 		ExdFixQuote(owner, replyTo);
+		if (const auto item = owner->message(replyTo.messageId)
+			; item && !replyTo.richQuote) {
+			Exd::RestoreQuoteEntities(
+				item,
+				replyTo.quote,
+				replyTo.quoteOffset);
+		}
 		const auto to = LookupReplyTo(history, replyTo.messageId);
 		const auto replyingToTopic = replyTo.topicRootId
 			? history->peer->forumTopicFor(replyTo.topicRootId)
@@ -808,7 +818,7 @@ void Histories::sendReadRequest(not_null<History*> history, State &state) {
 	const auto tillId = state.sentReadTill = base::take(state.willReadTill);
 	state.willReadWhen = 0;
 	state.sentReadDone = false;
-	if (Exd::GhostRead()
+	if (Exd::ChatRules::HideRead(history->peer->id.value)
 		&& !Exd::ConsumeGhostRead(history->peer->id.value)) {
 		state.sentReadDone = true;
 		state.sentReadTill = 0;

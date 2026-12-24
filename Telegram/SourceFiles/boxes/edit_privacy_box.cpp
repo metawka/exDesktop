@@ -778,6 +778,7 @@ void EditPrivacyBox::setupContent() {
 
 	auto wrap = object_ptr<Ui::VerticalLayout>(this);
 	const auto content = wrap.data();
+	content->setProperty("md3BoxRows", true);
 	setInnerWidget(object_ptr<Ui::OverrideMargins>(
 		this,
 		std::move(wrap)));
@@ -901,7 +902,9 @@ void EditPrivacyBox::setupContent() {
 		content,
 		rpl::duplicate(optionValue));
 	if (middle) {
-		content->add(std::move(middle));
+		Ui::VerticalLayout::SetColumnRole(
+			content->add(std::move(middle)),
+			Ui::VerticalLayout::ColumnRole::Title);
 	}
 
 	Ui::AddSkip(content);

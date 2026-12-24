@@ -23,6 +23,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_file_origin.h"
 #include "data/data_forum.h"
 #include "data/data_histories.h"
+#include "data/data_media_types.h"
 #include "data/data_photo.h"
 #include "data/data_session.h"
 #include "data/data_user.h" // UserData::name
@@ -107,7 +108,7 @@ void InnerFillMessagePostFlags(
 }
 
 void SendSimpleMedia(SendAction action, MTPInputMedia inputMedia) {
-	StripEphemeralReply(&action.history->session(), action.replyTo);
+	StripDeletedReply(&action.history->session(), action.replyTo);
 	const auto history = action.history;
 	const auto peer = history->peer;
 	const auto session = &history->session();
@@ -194,6 +195,16 @@ void SendSimpleMedia(SendAction action, MTPInputMedia inputMedia) {
 	api->finishForwarding(action);
 }
 
+[[nodiscard]] TextWithEntities PrepareExistingMediaCaption(
+		const TextWithTags &caption) {
+	auto result = TextWithEntities{
+		caption.text,
+		TextUtilities::ConvertTextTagsToEntities(caption.tags)
+	};
+	TextUtilities::Trim(result);
+	return result;
+}
+
 template <typename MediaData>
 void SendExistingMedia(
 		MessageToSend &&message,
@@ -201,7 +212,7 @@ void SendExistingMedia(
 		Fn<MTPInputMedia()> inputMedia,
 		Data::FileOrigin origin,
 		std::optional<MsgId> localMessageId) {
-	StripEphemeralReply(
+	StripDeletedReply(
 		&message.action.history->session(),
 		message.action.replyTo);
 	const auto history = message.action.history;
@@ -229,6 +240,9 @@ void SendExistingMedia(
 		? uint64(0)
 		: base::RandomValue<uint64>();
 	auto &action = message.action;
+	auto caption = PrepareExistingMediaCaption(message.textWithTags);
+	Exd::ConvertPremiumEmojiForSending(caption, action.history);
+	const auto group = peer->isChat() || peer->isMegagroup();
 
 	auto flags = NewMessageFlags(peer);
 	auto sendFlags = MTPmessages_SendMedia::Flags(0);
@@ -249,7 +263,7 @@ void SendExistingMedia(
 		&& session->ephemeralMessages().wouldSendMedia(
 			peer,
 			action.replyTo,
-			message.textWithTags.text)) {
+			group ? caption.text : message.textWithTags.text)) {
 		flags |= MessageFlag::Ephemeral;
 	}
 	const auto silentPost = ShouldSendSilent(peer, action.options);
@@ -261,12 +275,6 @@ void SendExistingMedia(
 	if (sendAs) {
 		sendFlags |= MTPmessages_SendMedia::Flag::f_send_as;
 	}
-	auto caption = TextWithEntities{
-		message.textWithTags.text,
-		TextUtilities::ConvertTextTagsToEntities(message.textWithTags.tags)
-	};
-	TextUtilities::Trim(caption);
-	Exd::ConvertPremiumEmojiForSending(caption, action.history);
 	auto sentEntities = EntitiesToMTP(
 		session,
 		caption.entities,
@@ -305,7 +313,13 @@ void SendExistingMedia(
 
 	session->data().registerMessageRandomId(randomId, newId);
 
-	if (session->ephemeralMessages().sendMedia(
+	const auto replyTarget = session->data().message(
+		action.replyTo.messageId);
+	const auto scheduledToGroup = action.options.scheduled
+		&& group
+		&& !(replyTarget && replyTarget->isEphemeral());
+	if (!scheduledToGroup
+		&& session->ephemeralMessages().sendMedia(
 			item,
 			inputMedia(),
 			origin,
@@ -415,18 +429,17 @@ struct MusicSelectionState {
 }
 
 void SendMusicSelectionBatch(
-		SendAction &action,
+		SendAction action,
 		std::vector<MusicSelectionItem> items,
 		TextWithEntities caption,
-		Fn<void()> done) {
+		Fn<void(bool, int)> done) {
 	Expects(!items.empty());
 
-	StripEphemeralReply(&action.history->session(), action.replyTo);
+	StripDeletedReply(&action.history->session(), action.replyTo);
 	const auto history = action.history;
 	const auto peer = history->peer;
 	const auto session = &history->session();
 	const auto api = &session->api();
-	const auto actionPtr = &action;
 	const auto multi = (items.size() > 1);
 	const auto groupId = multi ? base::RandomValue<uint64>() : uint64(0);
 
@@ -500,7 +513,7 @@ void SendMusicSelectionBatch(
 			api->sendMessageFail(error, peer, item.randomId, item.localId);
 		}
 		if (done) {
-			done();
+			done(false, 0);
 		}
 	};
 
@@ -527,7 +540,7 @@ void SendMusicSelectionBatch(
 					item.item,
 					action.options.mediaSpoiler))) {
 			if (done) {
-				done();
+				done(true, 0);
 			}
 			return;
 		}
@@ -536,6 +549,11 @@ void SendMusicSelectionBatch(
 	const auto performRequest = [=](const auto &repeatRequest, bool refreshed)
 			-> void {
 		const auto sendAs = action.options.sendAs;
+		const auto sent = [=](const MTPUpdates &, const MTP::Response &) {
+			if (done) {
+				done(true, batchStarsPaid);
+			}
+		};
 		const auto retryOrFail = [=](
 				const MTP::Error &error,
 				const MTP::Response &response) {
@@ -633,13 +651,9 @@ void SendMusicSelectionBatch(
 					Data::ShortcutIdToMTP(session, action.options.shortcutId),
 					MTP_long(action.options.effectId),
 					MTP_long(batchStarsPaid),
-					SuggestToMTP(action.options.suggest)
-				), [=](const MTPUpdates &result, const MTP::Response &response) {
-				actionPtr->options.starsApproved -= batchStarsPaid;
-				if (done) {
-					done();
-				}
-			}, retryOrFail);
+					SuggestToMTP(action.options.suggest)),
+				sent,
+				retryOrFail);
 			return;
 		}
 
@@ -685,18 +699,25 @@ void SendMusicSelectionBatch(
 				(sendAs ? sendAs->input() : MTP_inputPeerEmpty()),
 				Data::ShortcutIdToMTP(session, action.options.shortcutId),
 				MTP_long(action.options.effectId),
-				MTP_long(batchStarsPaid)
-			), [=](const MTPUpdates &result, const MTP::Response &response) {
-			actionPtr->options.starsApproved -= batchStarsPaid;
-			if (done) {
-				done();
-			}
-		}, retryOrFail);
+				MTP_long(batchStarsPaid)),
+			sent,
+			retryOrFail);
 	};
 	performRequest(performRequest, false);
 }
 
 } // namespace
+
+bool IsEphemeralCommandMedia(const MessageToSend &message) {
+	const auto &action = message.action;
+	const auto peer = action.history->peer;
+	return !action.options.scheduled
+		&& (peer->isChat() || peer->isMegagroup())
+		&& !message.textWithTags.text.isEmpty()
+		&& peer->session().ephemeralMessages().hasEphemeralCommand(
+			peer,
+			PrepareExistingMediaCaption(message.textWithTags).text);
+}
 
 void SendExistingDocument(
 		MessageToSend &&message,
@@ -731,6 +752,28 @@ void SendExistingDocument(
 	if (document->sticker()) {
 		document->owner().stickers().incrementSticker(document);
 	}
+}
+
+void ForwardSavedMusic(
+		SendAction action,
+		not_null<HistoryItem*> item,
+		Fn<void(bool)> done) {
+	Expects(item->isSavedMusicItem());
+
+	const auto music = MusicSelectionItem{
+		.document = item->media()->document(),
+		.origin = item->fullId(),
+	};
+	const auto api = &action.history->session().api();
+	action.clearDraft = false;
+	action.generateLocal = true;
+	api->sendAction(action);
+	SendMusicSelectionBatch(
+		action,
+		{ music },
+		{},
+		[=](bool success, int) { done(success); });
+	api->finishForwarding(action, false);
 }
 
 void SendMusicSelection(
@@ -792,7 +835,10 @@ void SendMusicSelection(
 			state->action,
 			std::move(batch),
 			std::move(batchCaption),
-			[=] { self(self); });
+			[=](bool, int paid) {
+				state->action.options.starsApproved -= paid;
+				self(self);
+			});
 	};
 	sendNext(sendNext);
 }
@@ -821,7 +867,7 @@ void SendExistingPhoto(
 }
 
 bool SendDice(MessageToSend &message) {
-	StripEphemeralReply(
+	StripDeletedReply(
 		&message.action.history->session(),
 		message.action.replyTo);
 	const auto full = QStringView(message.textWithTags.text).trimmed();
@@ -1046,6 +1092,22 @@ MTPmessages_SendMedia::Flags PrepareSendMedia(
 	return sendFlags;
 }
 
+TextWithEntities PrepareConfirmedFileCaption(
+		not_null<History*> history,
+		const TextWithTags &caption) {
+	auto result = TextWithEntities{
+		caption.text,
+		TextUtilities::ConvertTextTagsToEntities(caption.tags)
+	};
+	const auto prepareFlags = Ui::ItemTextOptions(
+		history,
+		history->session().user()).flags;
+	TextUtilities::PrepareForSending(result, prepareFlags);
+	TextUtilities::Trim(result);
+	Exd::ConvertPremiumEmojiForSending(result, history);
+	return result;
+}
+
 namespace {
 
 struct ConfirmedLocalFile {
@@ -1060,23 +1122,6 @@ struct ConfirmedLocalFile {
 	HistoryItem *itemToEdit = nullptr;
 	int starsPaid = 0;
 };
-
-[[nodiscard]] TextWithEntities PrepareConfirmedFileCaption(
-		not_null<History*> history,
-		not_null<Main::Session*> session,
-		const std::shared_ptr<FilePrepareResult> &file) {
-	auto caption = TextWithEntities{
-		file->caption.text,
-		TextUtilities::ConvertTextTagsToEntities(file->caption.tags)
-	};
-	const auto prepareFlags = Ui::ItemTextOptions(
-		history,
-		session->user()).flags;
-	TextUtilities::PrepareForSending(caption, prepareFlags);
-	TextUtilities::Trim(caption);
-	Exd::ConvertPremiumEmojiForSending(caption, history);
-	return caption;
-}
 
 [[nodiscard]] MessageFlags PrepareConfirmedFileFlags(
 		not_null<Main::Session*> session,
@@ -1101,10 +1146,11 @@ struct ConfirmedLocalFile {
 		&& !groupId
 		&& !file->to.options.scheduled
 		&& !file->to.options.shortcutId
-		&& session->ephemeralMessages().wouldSendMedia(
-			peer,
-			file->to.replyTo,
-			caption)) {
+		&& (file->to.options.groupEphemeralFileReply
+			|| session->ephemeralMessages().wouldSendMedia(
+				peer,
+				file->to.replyTo,
+				caption))) {
 		flags |= MessageFlag::Ephemeral;
 	}
 	FillMessagePostFlags(action, peer, flags);
@@ -1243,7 +1289,7 @@ struct ConfirmedLocalFile {
 	action.generateLocal = true;
 	action.replaceMediaOf = file->to.replaceMediaOf;
 
-	auto caption = PrepareConfirmedFileCaption(history, session, file);
+	auto caption = PrepareConfirmedFileCaption(history, file->caption);
 	const auto flags = PrepareConfirmedFileFlags(
 		session,
 		action,

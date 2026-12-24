@@ -1331,6 +1331,23 @@ def _fire_app_create(record):
                  records=[record])
 
 
+_message_hooks = ()
+
+
+def _refresh_changed_messages(exclude):
+    global _message_hooks
+    current = tuple(sorted(id(handler) for record in list(_records.values())
+                           if record.instance and record.id != exclude
+                           for handler in record.instance.__dict__.get("_exd_virtual_message_text") or ()))
+    changed = current != _message_hooks and current and _message_hooks
+    _message_hooks = current
+    if changed:
+        try:
+            _extera.refresh_messages()
+        except Exception:
+            pass
+
+
 def sync_ui_hooks(exclude=None):
     base = _base()
     import exd_android
@@ -1355,10 +1372,16 @@ def sync_ui_hooks(exclude=None):
                 kinds.update((target,) if isinstance(target, str) else target)
                 if kind in ("player_playlist", "player_notification"):
                     kinds.update(("play_message", "player_next", "player_prev", "player_progress", "player_order"))
+    if "message_text" in kinds:
+        kinds.add("message_layout")
     try:
         _extera.set_ui_hooks(json.dumps(sorted(kinds)))
     except Exception:
         pass
+    _refresh_changed_messages(exclude)
+    leaving = _records.get(exclude) if exclude else None
+    if leaving is not None and leaving.instance and leaving.instance.__dict__.get("_exd_virtual_message_text"):
+        base._refresh_messages()
 
 
 class _CellDelegate:
@@ -1400,6 +1423,12 @@ class _ChatMessageCell:
     def setMeasuredDimension(self, width, height):
         self._measured = (int(width), int(height))
 
+    def setVisibility(self, visibility):
+        self._visibility = int(visibility)
+
+    def getVisibility(self):
+        return self.__dict__.get("_visibility", 0)
+
     def getMeasuredWidth(self):
         return max(0, self.__dict__.get("_measured", (0, -1))[0])
 
@@ -1421,8 +1450,13 @@ def _badge_hook(dialog_id):
         return None
     current = controller.getBadge(peer)
     param, _ = _run_virtual("badge", controller, "BadgesController.getBadge", [peer],
-                            original=lambda p, value=current: value)
+                            original=lambda p, value=current: value, exact=True)
     result = param.getResult() if hasattr(param, "getResult") else None
+    if result is None or result is current:
+        source = exd_java_more2.ApiBadgeSource.INSTANCE
+        param, _ = _run_virtual("badge", source, "ApiBadgeSource.getBadge", [int(dialog_id)],
+                                original=lambda p, value=current: value, exact=True)
+        result = param.getResult() if hasattr(param, "getResult") else None
     if result is None or result is current:
         return None
     document = getattr(result, "documentId", None)
@@ -1472,6 +1506,8 @@ def _bind_message_cell(cell, message, account):
             user = tgnet_bridge.get_user(sender) if sender > 0 else None
             invoke("MessageObject.generateLayout", current, [user],
                    lambda p: current.generateLayout(*p.args))
+        if ("MessageObject", "addEntitiesToText") in watched:
+            invoke("MessageObject.addEntitiesToText", current, [current.messageText, False], lambda p: True)
         if ("MessageObject", "applyEntities") in watched:
             invoke("MessageObject.applyEntities", current, [], lambda p: current.applyEntities())
 
@@ -1714,6 +1750,7 @@ def _ui_hook(args):
         message = exd_java.message_object(data, account)
         had_media = bool(message._media_data)
         had_type = message.type
+        had_page = getattr(message.messageOwner.media, "webpage", None) is not None
         cell = _ChatMessageCell(message)
         message = _bind_message_cell(cell, message, account)
         width = 480
@@ -1722,9 +1759,10 @@ def _ui_hook(args):
                      account=account, exact=True)
         owner = message.messageOwner
         result = {}
-        if cell.getMeasuredHeight() == 0:
+        if cell.getMeasuredHeight() == 0 or cell.__dict__.get("_visibility", 0) == 8:
             result["hidden"] = True
         if had_media and (getattr(owner, "media", None) is None
+                          or (had_page and getattr(owner.media, "webpage", None) is None)
                           or (had_type != message.TYPE_TEXT and message.type == message.TYPE_TEXT)):
             result["strip_media"] = True
         if data.get("has_markup") and (getattr(owner, "reply_markup", None) is None
@@ -2577,7 +2615,7 @@ def _event(args):
     if kind == "function_event":
         import exd_ui
         return exd_ui.dispatch_function(args)
-    if kind in ("widget_event", "widget_paint"):
+    if kind in ("widget_event", "widget_paint", "widget_part"):
         import exd_ui
         return exd_ui.dispatch(args)
     if kind == "sheet_closed":
@@ -2885,12 +2923,17 @@ def _guard_preview(args):
         return _source({"path": path})
 
 
+_metadata_ready = {}
+
+
 def _guard_scan(args):
     import plugin_guard
     path = args.get("path")
     if not path and args.get("id") in _records:
         path = _records[args["id"]].path
-    return plugin_guard.scan(path)
+    result = plugin_guard.scan(path)
+    _metadata({"path": path})
+    return result
 
 
 _JAVA_ROOTS = ("java", "javax", "android", "androidx", "org", "com", "kotlin", "dalvik", "de", "me")
@@ -2926,6 +2969,22 @@ def api_gaps(path):
 
 
 def _metadata(args):
+    import copy
+    import metadata_parser
+    path = args["path"]
+    key = metadata_parser._file_key(path)
+    ready = _metadata_ready.get(path)
+    if key is not None and ready is not None and ready[0] == key:
+        return copy.deepcopy(ready[1])
+    result = _metadata_full(args)
+    if key is not None:
+        if len(_metadata_ready) >= 32:
+            _metadata_ready.clear()
+        _metadata_ready[path] = (key, copy.deepcopy(result))
+    return result
+
+
+def _metadata_full(args):
     meta = read_metadata(args["path"])
     result = dict(meta)
     try:
@@ -3113,7 +3172,7 @@ def _port_prepare(args):
         capabilities = capability_scan.scan(path)
     except Exception:
         capabilities = {}
-    result = exd_porter.prepare(path, meta, capabilities, _port_folder(), str(args.get("language") or ""))
+    result = exd_porter.prepare(path, meta, capabilities, _port_folder(), str(args.get("language") or ""), bool(args.get("again")))
     result["name"] = str(meta.get("name") or meta.get("id") or "")
     return result
 
@@ -3158,11 +3217,28 @@ _METHODS.update({
 })
 
 
+_SCANS = ("metadata", "guard_scan")
+_scan_lock = threading.RLock()
+
+
+def _run_scan(method, args):
+    with _scan_lock:
+        interval = sys.getswitchinterval()
+        sys.setswitchinterval(0.0005)
+        try:
+            return _METHODS[method](args)
+        finally:
+            sys.setswitchinterval(interval)
+
+
 def dispatch(method, payload):
     try:
         args = json.loads(payload) if payload else {}
-        with _lock:
-            result = _METHODS[method](args)
+        if method in _SCANS:
+            result = _run_scan(method, args)
+        else:
+            with _lock:
+                result = _METHODS[method](args)
         return json.dumps({"ok": True, "result": result}, ensure_ascii=False)
     except Exception:
         error = traceback.format_exc(limit=6)

@@ -87,10 +87,12 @@ ru.Components=Компоненты:
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "tgws"; Description: "{cm:TgWsProxy}"; GroupDescription: "{cm:Components}"
-Name: "ayu"; Description: "{cm:AyuFeatures}"; GroupDescription: "{cm:Components}"; Flags: unchecked
+Name: "ayu"; Description: "{cm:AyuFeatures}"; GroupDescription: "{cm:Components}"
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\python\tgws"; Tasks: not tgws
+Type: files; Name: "{app}\python\*.py"
+Type: filesandordirs; Name: "{app}\python\extera"
 
 [Files]
 Source: "{#ReleasePath}\Telegram.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -114,6 +116,7 @@ Name: "{userdesktop}\{#MyAppShortName}"; Filename: "{app}\{#MyAppExeName}"; Task
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppShortName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait skipifnotsilent; Check: UpdatedFromClient
 
 [UninstallDelete]
 Type: files; Name: "{app}\data"
@@ -140,6 +143,30 @@ Type: dirifempty; Name: "{app}"
 
 [Code]
 const TelegramAppKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{53F49750-6209-4FBF-9CA8-7A333C87D1ED}_is1';
+
+function UpdatedFromClient(): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/SILENT') = 0 then
+      Result := True;
+end;
+
+function ExdParam(Name: String): String;
+begin
+  Result := ExpandConstant('{param:' + Name + '|}');
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+var
+  Window: Integer;
+begin
+  Window := StrToIntDef(ExdParam('EXDWND'), 0);
+  if (Window <> 0) and (MaxProgress > 0) then
+    PostMessage(Window, $8001, Round(CurProgress * 1000.0 / MaxProgress), 0);
+end;
 
 function SamePath(A, B: String): Boolean;
 begin
@@ -241,7 +268,9 @@ var ResultCode: Integer;
 begin
   if CurStep = ssPostInstall then
   begin
-    if not (WizardSilent and FileExists(ExpandConstant('{app}\exd_install.conf'))) then
+    if ExdParam('EXDAYU') <> '' then
+      SaveStringToFile(ExpandConstant('{app}\exd_install.conf'), 'ayu=' + ExdParam('EXDAYU') + #13#10, False)
+    else if not (WizardSilent and FileExists(ExpandConstant('{app}\exd_install.conf'))) then
     begin
       if WizardIsTaskSelected('ayu') then
         SaveStringToFile(ExpandConstant('{app}\exd_install.conf'), 'ayu=1' + #13#10, False)

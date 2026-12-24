@@ -7,6 +7,11 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_members_controllers.h"
 
+#include "exd/exd_widgets.h"
+#include "exd/exd_plugins.h"
+#include "core/application.h"
+#include "window/window_controller.h"
+#include "window/window_session_controller.h"
 #include "boxes/peers/edit_participants_box.h"
 #include "data/data_user.h"
 #include "lang/lang_keys.h"
@@ -16,6 +21,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_boxes.h"
 #include "styles/style_info.h"
 #include "styles/style_widgets.h"
+
+#include <QtCore/QJsonObject>
 
 namespace Info {
 namespace Profile {
@@ -52,6 +59,35 @@ void MemberListRow::setType(Type type) {
 	} else {
 		_tagMode = TagMode::None;
 		_tagText = QString();
+	}
+	if (_tagMode != TagMode::AddTag) {
+		const auto was = _tagText;
+		if (Exd::Plugins::HasUiHook(u"admin_rank"_q)) {
+			const auto window = Core::App().activeWindow();
+			const auto controller = window
+				? window->sessionController()
+				: nullptr;
+			const auto chat = controller
+				? controller->activeChatCurrent().peer()
+				: nullptr;
+			_tagText = Exd::Plugins::SiteValue(u"admin_rank"_q, _tagText, {
+				{ u"dialog_id"_q, chat
+					? double(Exd::Plugins::DialogId(chat))
+					: 0. },
+				{ u"user_id"_q, double(peerToUser(user()->id).bare) },
+			}).toString();
+		}
+		if (Exd::Widgets::PartsActive("list.tag")) {
+			const auto look = Exd::Widgets::Part("list.tag", _tagText, {
+				{ u"user_id"_q, double(peerToUser(user()->id).bare) },
+			});
+			_tagText = look.hidden ? QString() : look.text;
+		}
+		if (_tagText.isEmpty()) {
+			_tagMode = TagMode::None;
+		} else if (was.isEmpty()) {
+			_tagMode = TagMode::NormalText;
+		}
 	}
 	_tagTextWidth = _tagText.isEmpty()
 		? 0

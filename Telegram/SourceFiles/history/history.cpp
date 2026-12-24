@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 
 #include "exd/exd_config.h"
+#include "exd/exd_chat_rules.h"
 #include "api/api_ai_compose_styles.h"
 #include "api/api_chat_participants.h"
 #include "api/api_text_entities.h"
@@ -152,6 +153,9 @@ void CopyDraftForThread(
 		MsgId topicRootId,
 		PeerId monoforumPeerId,
 		bool suggestAllowed) {
+	if (to->textWithTags != from.textWithTags) {
+		to->aiApplied = false;
+	}
 	to->textWithTags = from.textWithTags;
 	to->reply = from.reply;
 	to->reply.topicRootId = topicRootId;
@@ -1914,7 +1918,7 @@ QVector<MTPMessage> History::exdMergeDeleted(
 		MsgId lower,
 		MsgId upper,
 		bool includeExisting) {
-	if (!Exd::SaveDeleted()) {
+	if (!Exd::ChatRules::SaveDeleted(peer->id.value)) {
 		return slice;
 	}
 	const auto &stored = owner().exdDeletedFor(peer->id);
@@ -1964,7 +1968,7 @@ void History::exdMergeDeletedIds(
 		std::vector<MsgId> &ids,
 		MsgRange range,
 		int &fullCount) {
-	if (!Exd::SaveDeleted() || range.from > range.till) {
+	if (!Exd::ChatRules::SaveDeleted(peer->id.value) || range.from > range.till) {
 		return;
 	}
 	const auto &stored = owner().exdDeletedFor(peer->id);
@@ -2014,7 +2018,7 @@ void History::exdMergeDeletedIds(
 
 void History::addOlderSlice(const QVector<MTPMessage> &original) {
 	auto slice = original;
-	if (!original.isEmpty() && Exd::SaveDeleted()) {
+	if (!original.isEmpty() && Exd::ChatRules::SaveDeleted(peer->id.value)) {
 		auto lowest = IdFromMessage(original.front());
 		auto highest = lowest;
 		for (const auto &message : original) {
@@ -2080,7 +2084,7 @@ void History::addCreatedOlderSlice(
 
 void History::addNewerSlice(const QVector<MTPMessage> &original) {
 	auto slice = original;
-	if (!original.isEmpty() && Exd::SaveDeleted()) {
+	if (!original.isEmpty() && Exd::ChatRules::SaveDeleted(peer->id.value)) {
 		auto lowest = IdFromMessage(original.front());
 		auto highest = lowest;
 		for (const auto &message : original) {

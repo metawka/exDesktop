@@ -71,7 +71,13 @@ struct ResizeSpan {
 };
 
 [[nodiscard]] QRect InkGeometry(const QImage &image) {
-	const auto ink = OpaqueBounds(image);
+	if (image.isNull()) {
+		return QRect();
+	}
+	const auto ink = OpaqueBounds(
+		(image.format() == QImage::Format_ARGB32_Premultiplied)
+			? image
+			: image.convertToFormat(QImage::Format_ARGB32_Premultiplied));
 	if (ink.isEmpty()) {
 		return QRect();
 	}

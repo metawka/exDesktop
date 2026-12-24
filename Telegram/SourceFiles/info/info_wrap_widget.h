@@ -126,6 +126,9 @@ public:
 		const Window::SectionSlideParams &params) override;
 
 	void forceContentRepaint();
+	void setExdBeforeShow(Fn<bool(const Section&)> callback) {
+		_exdBeforeShow = std::move(callback);
+	}
 	void refreshContent(not_null<ContentWidget*> expected);
 
 	bool showInternal(
@@ -210,6 +213,7 @@ private:
 		const Window::SectionShow &params);
 	void setupTop();
 	void setupTopBarMenuToggle();
+	Fn<bool(const Section&)> _exdBeforeShow;
 	void createTopBar();
 	void setupShortcuts();
 

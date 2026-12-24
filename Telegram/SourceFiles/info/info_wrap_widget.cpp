@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/info_wrap_widget.h"
 
+#include "exd/exd_wide_settings.h"
 #include "boxes/keys_legend.h"
 #include "boxes/peer_list_box.h"
 #include "calls/calls_instance.h"
@@ -491,7 +492,13 @@ void WrapWidget::createTopBar() {
 			_controller->parentController()->openPeerStories(peer->id);
 		}
 	}, _topBar->lifetime());
-	if (wrapValue == Wrap::Layer) {
+	const auto exdOwnClose = (wrapValue == Wrap::Layer)
+		&& (_controller->section().type() == Section::Type::Settings)
+		&& Exd::WideSettings::Enabled(_controller->parentController())
+		&& Exd::WideSettings::HasPreview(
+			_controller->section().settingsType());
+	if (exdOwnClose) {
+	} else if (wrapValue == Wrap::Layer) {
 		auto close = _topBar->addButton(
 			base::make_unique_q<Ui::IconButton>(
 				_topBar,
@@ -531,7 +538,10 @@ void WrapWidget::setupTopBarMenuToggle() {
 		addProfileCallsButton();
 	} else if (section.type() == Section::Type::Settings) {
 		addTopBarMenuButton();
-		if (section.settingsType() == ::Settings::MainId()) {
+		if (section.settingsType() == ::Settings::MainId()
+			&& !(wrap() == Wrap::Layer
+				&& Exd::WideSettings::Enabled(
+					_controller->parentController()))) {
 			const auto &st = (wrap() == Wrap::Layer)
 				? st::infoLayerTopBarSearch
 				: st::infoTopBarSearch;
@@ -1055,7 +1065,11 @@ void WrapWidget::showNewContent(
 		const Window::SectionShow &params) {
 	const auto saveToStack = (_content != nullptr)
 		&& (params.way == Window::SectionShow::Way::Forward);
+	const auto exdInstant = _content
+		&& _exdBeforeShow
+		&& _exdBeforeShow(memento->section());
 	const auto needAnimation = (_content != nullptr)
+		&& !exdInstant
 		&& (params.animated != anim::type::instant);
 	auto animationParams = SectionSlideParams();
 	auto newController = createController(

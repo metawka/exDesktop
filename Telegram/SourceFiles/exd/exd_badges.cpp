@@ -439,6 +439,19 @@ rpl::producer<> BadgesChanges() {
 	return ChangesStream().events();
 }
 
+[[nodiscard]] rpl::event_stream<not_null<Dialogs::Entry*>> &RepaintStream() {
+	static auto result = rpl::event_stream<not_null<Dialogs::Entry*>>();
+	return result;
+}
+
+void RequestBadgeRepaint(not_null<Dialogs::Entry*> entry) {
+	RepaintStream().fire_copy(entry);
+}
+
+rpl::producer<not_null<Dialogs::Entry*>> BadgeRepaints() {
+	return RepaintStream().events();
+}
+
 struct PluginBadge {
 	DocumentId id = 0;
 	QString text;

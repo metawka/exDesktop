@@ -60,6 +60,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_chat_helpers.h"
 #include "styles/style_menu_icons.h"
 #include "exd/exd_config.h"
+#include "exd/exd_widgets.h"
+#include <QtCore/QJsonObject>
 #include "styles/style_window.h"
 
 #include <QtWidgets/QApplication>
@@ -2686,6 +2688,14 @@ void StickersListWidget::paintSticker(
 	const auto pos = QPoint(
 		stickersLeft() + col * _singleSize.width(),
 		y + row * _singleSize.height());
+	const auto exdRow = Exd::Widgets::RowScope("sticker", p, QRect(pos, _singleSize), [&] {
+		return QJsonObject{
+			{ u"document_id"_q, QString::number(document->id) },
+		};
+	});
+	if (exdRow.replaced()) {
+		return;
+	}
 	if (selected) {
 		auto tl = pos;
 		if (rtl()) {

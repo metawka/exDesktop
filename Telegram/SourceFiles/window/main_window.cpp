@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/main_window.h"
+#include "exd/exd_widgets.h"
 #include "exd/exd_plugins.h"
 
 #include "exd/exd_app_icon.h"
@@ -66,6 +67,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtGui/QDrag>
 
 #include <kurlmimedata.h>
+
+#include <QtCore/QJsonObject>
 
 namespace Window {
 namespace {
@@ -648,7 +651,7 @@ void MainWindow::handleStateChanged(Qt::WindowState state) {
 
 void MainWindow::handleActiveChanged(bool active) {
 	checkActivation();
-	if (active) {
+	if (active && isActiveWindow()) {
 		Core::App().windowActivated(&controller());
 	}
 	if (const auto controller = sessionController()) {
@@ -686,9 +689,11 @@ void MainWindow::activate() {
 	bool wasHidden = !isVisible();
 	setWindowState(windowState() & ~Qt::WindowMinimized);
 	setVisible(true);
-	Platform::ActivateThisProcess();
-	raise();
-	activateWindow();
+	if (!testAttribute(Qt::WA_DontShowOnScreen)) {
+		Platform::ActivateThisProcess();
+		raise();
+		activateWindow();
+	}
 	controller().updateIsActiveFocus();
 	if (wasHidden) {
 		if (const auto session = sessionController()) {
@@ -975,7 +980,13 @@ void MainWindow::updateControlsGeometry() {
 		bodyWidth -= _rightColumn->width();
 		_rightColumn->setGeometry(bodyWidth, bodyTop, inner.width() - bodyWidth, inner.height() - (bodyTop - inner.y()));
 	}
-	_body->setGeometry(bodyLeft, bodyTop, bodyWidth, inner.height() - (bodyTop - inner.y()));
+	_body->setGeometry(Exd::Widgets::LayoutDocks(
+		body(),
+		QRect(
+			bodyLeft,
+			bodyTop,
+			bodyWidth,
+			inner.height() - (bodyTop - inner.y()))));
 }
 
 void MainWindow::updateTitle() {

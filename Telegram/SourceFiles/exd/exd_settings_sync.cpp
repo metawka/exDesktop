@@ -35,6 +35,8 @@ using Values = Fn<void(QJsonObject values, QString error)>;
 	return key.startsWith(u"exd_sync_"_q)
 		|| (key == u"install_conf"_q)
 		|| (key == u"md3_intro_shown"_q)
+		|| (key == u"settings_wide_intro_shown"_q)
+		|| key.startsWith(u"exd_update_attempt"_q)
 		|| key.startsWith(u"migrated_"_q);
 }
 

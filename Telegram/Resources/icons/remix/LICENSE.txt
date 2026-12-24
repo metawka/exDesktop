@@ -1,0 +1,4 @@
+Remix Icon by Remix Design
+https://github.com/Remix-Design/RemixIcon
+License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+Icons were converted to SVG and scaled to the sizes used in the app.

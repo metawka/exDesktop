@@ -7,11 +7,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "platform/platform_overlay_widget.h"
 
+#include "exd/exd_viewer_panels.h"
 #include "ui/effects/animations.h"
 #include "ui/platform/ui_platform_window_title.h"
 #include "ui/widgets/rp_window.h"
 #include "ui/abstract_button.h"
 #include "styles/style_media_view.h"
+#include "styles/style_widgets.h"
 
 namespace Media::View {
 
@@ -52,6 +54,7 @@ public:
 		bool maximized,
 		const style::WindowTitle &st) override;
 	void notifySynteticOver(Control control, bool over) override;
+	QMargins sideMargins() const override;
 
 	void setMasterOpacity(float64 opacity);
 	[[nodiscard]] rpl::producer<> activations() const;
@@ -105,6 +108,71 @@ object_ptr<Ui::AbstractButton> DefaultOverlayWidgetHelper::Buttons::create(
 		}
 		Unexpected("Value in DefaultOverlayWidgetHelper::Buttons::create.");
 	}();
+
+	if (Exd::Viewer::Enabled()) {
+		const auto s = [](int value) { return style::ConvertScale(value); };
+		const auto close = (control == Control::Close);
+		const auto edge = close || (control == Control::Minimize);
+		raw->resize(s(edge ? 47 : 44), s(40));
+		raw->paintRequest(
+		) | rpl::on_next([=] {
+			const auto over = raw->isOver();
+			if (state->over != over) {
+				state->over = over;
+				state->animation.start(
+					[=] { raw->update(); },
+					over ? 0. : 1.,
+					over ? 1. : 0.,
+					st::mediaviewFadeDuration,
+					anim::easeOutCubic);
+			}
+			const auto shown = state->animation.value(over ? 1. : 0.);
+			auto p = QPainter(raw);
+			p.setRenderHint(QPainter::Antialiasing);
+			p.setOpacity(_masterOpacity.current());
+			p.setPen(Qt::NoPen);
+			p.setBrush(Exd::Viewer::PanelBg());
+			const auto radius = raw->height() / 2.;
+			auto back = QRectF(raw->rect());
+			if (control == Control::Minimize) {
+				back.setRight(back.right() + 2 * radius);
+			} else if (close) {
+				back.setLeft(back.left() - 2 * radius);
+			}
+			if (edge) {
+				p.drawRoundedRect(back, radius, radius);
+			} else {
+				p.drawRect(raw->rect());
+			}
+			const auto shift = close ? -s(3) : edge ? s(3) : 0;
+			const auto inner = QRectF(
+				(raw->width() - s(42) + shift) / 2.,
+				s(5),
+				s(42),
+				s(30));
+			if (shown > 0.) {
+				auto bg = close
+					? st::titleButtonCloseBgOver->c
+					: QColor(255, 255, 255, 38);
+				bg.setAlphaF(bg.alphaF() * shown);
+				const auto round = s(15) + (s(10) - s(15)) * shown;
+				p.setBrush(bg);
+				p.drawRoundedRect(inner, round, round);
+			}
+			const auto &glyph = close
+				? st::exdTitleClose
+				: (control == Control::Minimize)
+				? st::exdTitleMinimize
+				: _maximized.current()
+				? st::exdTitleRestore
+				: st::exdTitleMaximize;
+			glyph.paintInCenter(
+				p,
+				inner.toRect(),
+				QColor(255, 255, 255, 210 + int(45 * shown)));
+		}, raw->lifetime());
+		return result;
+	}
 
 	raw->resize(icon->size());
 	state->frame = QImage(
@@ -177,6 +245,13 @@ void DefaultOverlayWidgetHelper::Buttons::notifySynteticOver(
 	if (over) {
 		_activations.fire({});
 	}
+}
+
+QMargins DefaultOverlayWidgetHelper::Buttons::sideMargins() const {
+	const auto s = [](int value) { return style::ConvertScale(value); };
+	return Exd::Viewer::Enabled()
+		? QMargins(s(14), s(12), s(14), 0)
+		: QMargins();
 }
 
 void DefaultOverlayWidgetHelper::Buttons::clearState() {

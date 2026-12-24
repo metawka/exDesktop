@@ -6,5 +6,8 @@ mainMenuButton: SettingsButton(mainMenuButton) {
 }
 windowFiltersWidth: 88px;
 windowFiltersMainMenu: SideBarButton(windowFiltersMainMenu) {
-	minHeight: 68px;
+	minHeight: 84px;
+}
+windowFilterSmallItem: PeerListItem(windowFilterSmallItem) {
+	photoPosition: point(17px, 5px);
 }

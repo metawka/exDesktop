@@ -75,6 +75,7 @@ def key(cls, method):
 _LOOK = frozenset(("describe", "tree", "find", "paint", "row", "rule", "remove", "update", "insert", "ops",
                    "style_list", "style_get", "style_set", "style_reset", "style_apply", "style_color",
                    "forget", "function_find", "function_variants", "function_info", "function_check", "function_audit", "function_unhook"))
+_LOOK = tuple(_LOOK) + ("part", "lang", "lang_get", "texts", "dock", "insert_row")
 _functions = {}
 
 

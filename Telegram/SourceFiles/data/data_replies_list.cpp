@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_replies_list.h"
 
 #include "exd/exd_config.h"
+#include "exd/exd_chat_rules.h"
 #include "apiwrap.h"
 #include "core/application.h"
 #include "data/data_changes.h"
@@ -739,7 +740,7 @@ bool RepliesList::processMessagesIsEmpty(const MTPmessages_Messages &result) {
 	if (list.isEmpty()) {
 		return true;
 	}
-	if (Exd::SaveDeleted()) {
+	if (Exd::ChatRules::SaveDeleted(_history->peer->id.value)) {
 		auto lowest = IdFromMessage(list.front());
 		auto highest = lowest;
 		for (const auto &message : list) {
@@ -992,7 +993,7 @@ void RepliesList::sendReadTillRequest() {
 	}
 	const auto api = &_history->session().api();
 	api->request(base::take(_readRequestId)).cancel();
-	if (Exd::GhostRead()
+	if (Exd::ChatRules::HideRead(_history->peer->id.value)
 		&& !Exd::ConsumeGhostRead(_history->peer->id.value)) {
 		return;
 	}
@@ -1036,6 +1037,19 @@ bool RepliesList::canDeleteMyTopic() const {
 		}
 	}
 	return true;
+}
+
+bool RepliesList::hasNonServiceMessage() const {
+	const auto owner = &_history->owner();
+	const auto peerId = _history->peer->id;
+	for (const auto &id : _list) {
+		if (const auto item = owner->message(peerId, id)) {
+			if (!item->isService() && item->topicRootId() == _rootId) {
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 } // namespace Data

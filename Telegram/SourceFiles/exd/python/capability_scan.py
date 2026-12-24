@@ -554,7 +554,24 @@ def _scan_archive(path: str) -> Dict[str, List[str]]:
     return {perm: names for perm, names in found.items() if names}
 
 
+_scan_cache = {}
+
+
 def scan(path: str) -> Dict[str, List[str]]:
+    import metadata_parser
+    key = metadata_parser._file_key(path)
+    ready = _scan_cache.get(path)
+    if key is not None and ready is not None and ready[0] == key:
+        return {name: list(items) for name, items in ready[1].items()}
+    found = _scan_fresh(path)
+    if key is not None:
+        if len(_scan_cache) >= 32:
+            _scan_cache.clear()
+        _scan_cache[path] = (key, {name: list(items) for name, items in found.items()})
+    return found
+
+
+def _scan_fresh(path: str) -> Dict[str, List[str]]:
     found = _scan_path(path)
     if found.pop(PERM_HOOKS, None) is None:
         return found

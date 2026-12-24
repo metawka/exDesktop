@@ -13,6 +13,9 @@ connectionHostInputField: InputField(defaultInputField) {
 connectionPortInputField: InputField(defaultInputField) {
 	width: 55px;
 }
+connectionPortWideInputField: InputField(defaultInputField) {
+	width: 120px;
+}
 connectionUserInputField: InputField(defaultInputField) {
 }
 connectionPasswordInputField: InputField(defaultInputField) {
@@ -48,6 +51,9 @@ proxyEditTitlePadding: margins(22px, 16px, 22px, 0px);
 proxyEditTypePadding: margins(22px, 4px, 22px, 8px);
 proxyEditInputPadding: margins(22px, 0px, 22px, 0px);
 proxyEditSkip: 16px;
+proxyEditCardMargin: margins(10px, 0px, 10px, 0px);
+proxyEditCardRadioPadding: margins(12px, 11px, 12px, 11px);
+proxyEditCardFieldPadding: margins(0px, 4px, 0px, 4px);
 proxyEmptyListLabel: FlatLabel(defaultFlatLabel) {
 	align: align(top);
 	textFg: windowSubTextFg;

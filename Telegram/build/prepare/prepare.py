@@ -552,7 +552,7 @@ if customRunCommand:
 stage('patches', """
     git clone https://github.com/desktop-app/patches.git
     cd patches
-    git checkout 9fe617ab53d7699e9f7d39c6f6f4104b1b48e50b
+    git checkout cd9c2782daac50d674a02c696dae4d257a1ea4b2
 mac:
     sed -i '' "s/10.13/$MACOSX_DEPLOYMENT_TARGET/g" macos_meson_*.txt
     git clone https://github.com/desktop-app/qt6_highsierra_patches.git qt6_highsierra
@@ -1237,14 +1237,10 @@ win:
     git clone -b n12.1.14.0 https://github.com/FFmpeg/nv-codec-headers.git
 """)
 
-stage('regex', """
-    git clone -b boost-1.92.0 https://github.com/boostorg/regex.git
-""")
-
 stage('ffmpeg', """
     git clone -b release/8.1 https://github.com/FFmpeg/FFmpeg.git ffmpeg
     cd ffmpeg
-    git checkout b591b1fc0f69af869a2462963b96ef8aeeb456b6
+    git checkout ffe6cbcbb34c2e352d18ca16b998e4887354a418
 depends:cache_keys/opus
 depends:patches/ffmpeg/*.patch
 win:
@@ -2040,9 +2036,11 @@ win:
     python -c "import pathlib; [pathlib.Path(f).write_text(pathlib.Path(f).read_text().replace('1.0.229', '1.0.228')) for f in ('Cargo.toml', 'crates/ton-connect-client/Cargo.toml', 'crates/ton-connect-core/Cargo.toml')]"
 """)
 
-tinyasrRevision = 'e034289132667fa8e87dd8d474a4dc59d447b2dc'
+# Re-fetch both crates once because the old CI prune stripped their sources.
+tinyasrRevision = 'bd8e59900de75a18ce1dc0041d6afb703a53c117'
 tinylidRevision = 'dc720ee2289ff0cbf5959a888294be1b928ac072'
 stage('tinyasr', """
+version: 2
     git init tinyasr
     cd tinyasr
     git remote add origin https://github.com/dkaraush/tinyasr.git
@@ -2052,6 +2050,7 @@ stage('tinyasr', """
 """)
 
 stage('tinylid', """
+version: 2
     git init tinylid
     cd tinylid
     git remote add origin https://github.com/dkaraush/tinylid.git

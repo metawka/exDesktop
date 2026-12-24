@@ -234,6 +234,7 @@ PackRow::PackRow(
 , _entry(entry)
 , _status(PackStatus(type, entry))
 , _name(st::stickersRowItem.nameStyle, entry.name) {
+	setProperty("md3GroupedRow", true);
 }
 
 void PackRow::setAction(
@@ -437,8 +438,20 @@ void PackRow::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
 	const auto &st = st::stickersRowItem;
 	const auto over = isOver() || isDown();
-	paintBg(p, e->rect(), over);
-	paintRipple(p, 0, 0);
+	if (style::Md3Grouped()) {
+		const auto path = Ui::PaintGroupedRow(
+			p,
+			this,
+			st::windowBg->c,
+			over ? 1. : 0.);
+		p.save();
+		p.setClipPath(path);
+		paintRipple(p, 0, 0);
+		p.restore();
+	} else {
+		paintBg(p, e->rect(), over);
+		paintRipple(p, 0, 0);
+	}
 	if (!_requested) {
 		_requested = true;
 		loadCover();

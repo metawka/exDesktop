@@ -82,6 +82,12 @@ void SetMode(Mode mode);
 [[nodiscard]] std::shared_ptr<Job> Create(
 	const QString &path,
 	const QJsonObject &prepared);
+[[nodiscard]] QJsonObject Save(const std::shared_ptr<Job> &job);
+[[nodiscard]] std::shared_ptr<Job> Restore(const QJsonObject &data);
+void Greet(
+	const std::shared_ptr<Job> &job,
+	const QString &text,
+	const QString &path);
 void Send(const std::shared_ptr<Job> &job, const QString &text);
 void Stop(const std::shared_ptr<Job> &job);
 [[nodiscard]] const std::vector<Event> &Feed(
@@ -96,6 +102,8 @@ void Stop(const std::shared_ptr<Job> &job);
 [[nodiscard]] int ProvidersCount();
 [[nodiscard]] QString DefaultModel(int provider);
 [[nodiscard]] bool ProviderLocal(int provider);
+[[nodiscard]] bool EndpointRequired(int provider);
+[[nodiscard]] QString ChatEndpoint(const QString &address);
 
 void Start(
 	not_null<Window::SessionController*> controller,

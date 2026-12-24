@@ -17,6 +17,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "exd/exd_config.h"
+#include "exd/exd_chat_rules.h"
 #include "history/history.h"
 #include "history/history_item.h"
 #include "history/history_item_helpers.h"
@@ -339,7 +340,7 @@ void HistoryStreamedDrafts::requestStop(MsgId rootId) {
 	if (!randomId) {
 		return;
 	}
-	if (Exd::GhostTyping()) {
+	if (Exd::ChatRules::HideTyping(_history->peer->id.value)) {
 		applyStop(*randomId);
 		return;
 	}

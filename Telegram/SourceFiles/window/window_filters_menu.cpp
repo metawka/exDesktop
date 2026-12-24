@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_filters_menu.h"
+
+#include "exd/exd_streamer.h"
+#include "exd/exd_winter.h"
 #include "exd/exd_app_icon.h"
 #include "exd/exd_config.h"
 #include "ui/painter.h"
@@ -136,7 +139,7 @@ void FiltersMenu::setup() {
 	_menu.setAccessibleName(tr::lng_main_menu(tr::now));
 
 	_outer.setAttribute(Qt::WA_OpaquePaintEvent);
-	_outer.show();
+	_outer.showOn(_session->mainWidgetShownValue());
 
 	// Keep the sidebar's Tab chain in visual order: the main menu button
 	// above the scroll area, and inside it the folders list (entered at
@@ -159,7 +162,9 @@ void FiltersMenu::setup() {
 			const auto bottom = std::clamp(
 				_scroll.y() + list + side,
 				_menu.height(),
-				std::max(_scroll.y() + _scroll.height(), _menu.height()));
+				std::max(
+					_scroll.y() + _scroll.height() + side,
+					_menu.height()));
 			auto hq = PainterHighQualityEnabler(p);
 			p.setBrush(Ui::Md3PlaqueBg(st::windowFiltersButton.textBg->c));
 			p.drawRoundedRect(
@@ -190,6 +195,22 @@ void FiltersMenu::setup() {
 	if (_blocks) {
 		_footer->show();
 		_menu.setPlaque(true, [] {});
+		const auto divider = Ui::CreateChild<Ui::RpWidget>(&_menu);
+		divider->setAttribute(Qt::WA_TransparentForMouseEvents);
+		divider->show();
+		_menu.sizeValue() | rpl::on_next([=](QSize size) {
+			const auto side = style::ConvertScale(20);
+			divider->setGeometry(
+				side,
+				size.height() - style::ConvertScale(4),
+				size.width() - 2 * side,
+				std::max(style::ConvertScale(1), 1));
+		}, divider->lifetime());
+		divider->paintRequest() | rpl::on_next([=] {
+			auto line = st::windowFiltersButton.textFg->c;
+			line.setAlphaF(line.alphaF() * 0.28);
+			QPainter(divider).fillRect(divider->rect(), line);
+		}, divider->lifetime());
 		_scroll.scrolls() | rpl::on_next([=] {
 			_outer.update();
 		}, _outer.lifetime());
@@ -236,15 +257,26 @@ void FiltersMenu::setup() {
 			_activeFilterId = id;
 			return;
 		}
+		const auto activeRemoved = _reordering
+			&& !ranges::contains(
+				filters->list(),
+				_activeFilterId,
+				&Data::ChatFilter::id);
 		const auto i = _filters.find(_activeFilterId);
 		if (i != end(_filters)) {
 			i->second->setActive(false);
+			if (activeRemoved) {
+				i->second->clearState();
+			}
 		}
 		_activeFilterId = id;
 		const auto j = _filters.find(_activeFilterId);
 		if (j != end(_filters)) {
 			j->second->setActive(true);
 			scrollToButton(j->second);
+		}
+		if (activeRemoved) {
+			_reorder->cancel();
 		}
 		_reorder->finishReordering();
 	}, _outer.lifetime());
@@ -311,8 +343,12 @@ void FiltersMenu::updateGeometry() {
 		bottom = std::max(height - _footer->height(), _menu.height());
 		_footer->move(0, bottom);
 	}
-	_scroll.setGeometry(
-		{ 0, _menu.height(), width, bottom - _menu.height() });
+	const auto skip = _blocks ? style::ConvertScale(16) : 0;
+	_scroll.setGeometry({
+		0,
+		_menu.height(),
+		width,
+		std::max(bottom - _menu.height() - skip, 0) });
 	_container->resizeToWidth(width);
 }
 
@@ -336,8 +372,11 @@ void FiltersMenu::setupMainMenuIcon() {
 		const auto left = rect.x() + (rect.width() - size) / 2;
 		const auto top = rect.y()
 			+ (rect.height() - size) / 2
-			+ (_blocks ? style::ConvertScale(3) : 0);
+			+ (_blocks ? style::ConvertScale(4) : 0);
 		p.drawImage(left, top, cache->second);
+		if (Exd::Winter::Active() && Exd::Bool(u"winter_hat"_q)) {
+			Exd::Winter::PaintHat(p, QRect(left, top, size, size));
+		}
 		if (_menuDot.isValid()) {
 			auto hq = PainterHighQualityEnabler(p);
 			const auto dot = style::ConvertScale(11);
@@ -355,8 +394,11 @@ void FiltersMenu::setupMainMenuIcon() {
 	});
 	Exd::Config::Instance().changes(
 	) | rpl::filter([](const QString &key) {
-		return (key == u"app_icon"_q);
+		return (key == u"app_icon"_q) || (key == u"winter_hat"_q);
 	}) | rpl::on_next([=] {
+		_menu.update();
+	}, _menu.lifetime());
+	Exd::Winter::ActiveValue() | rpl::on_next([=] {
 		_menu.update();
 	}, _menu.lifetime());
 	OtherAccountsUnreadState(
@@ -480,10 +522,14 @@ void FiltersMenu::refresh() {
 	}
 	const auto oldTop = _scroll.scrollTop();
 	const auto reorderAll = premium();
+	if (!reorderAll) {
+		filters->moveAllToFront();
+	}
 	if (!_list) {
 		setupList();
 	}
 	_reorder->cancel();
+	_reorder->finishReordering();
 
 	_reorder->clearPinnedIntervals();
 	const auto maxLimit = (reorderAll ? 1 : 0)
@@ -529,7 +575,10 @@ void FiltersMenu::refresh() {
 		if (nextIsLocked && (currentFilter == filter.id())) {
 			_session->setActiveChatsFilter(FilterId(0));
 		}
-		const auto title = filter.title();
+		auto title = filter.title();
+		if (filter.id() && Exd::Streamer::HideFolders()) {
+			title.text = { Exd::Streamer::PlaceholderName() };
+		}
 		const auto titleIcon = (withIcons && filter.id())
 			? Ui::ResolveFilterTitleIcon(
 				&_session->session(),
@@ -550,6 +599,10 @@ void FiltersMenu::refresh() {
 		now.emplace(filter.id(), std::move(button));
 	}
 	_filters = std::move(now);
+	const auto active = _filters.find(_session->activeChatsFilterCurrent());
+	if (active != end(_filters)) {
+		active->second->setActive(true);
+	}
 	// Re-establish the list's Tab-stop on the folder that was focused (if it
 	// survived the rebuild), else on the active one, so a refresh - rename,
 	// deletion, Premium-state change - never leaves the list without a Tab-stop.
@@ -557,7 +610,7 @@ void FiltersMenu::refresh() {
 	if (Ui::ScreenReaderModeActive()) {
 		auto i = focusedId ? _filters.find(*focusedId) : end(_filters);
 		if (i == end(_filters)) {
-			i = _filters.find(_activeFilterId);
+			i = active;
 		}
 		if (i != end(_filters)) {
 			setListTabStop(i->second.get());
@@ -591,7 +644,7 @@ void FiltersMenu::setupList() {
 	_list = _blocks
 		? _container->add(
 			object_ptr<TabListLayout>(_container),
-			style::margins(skip, style::ConvertScale(2), skip, 2 * skip))
+			style::margins(skip, style::ConvertScale(6), skip, 2 * skip))
 		: _container->add(object_ptr<TabListLayout>(_container));
 	_list->geometryValue() | rpl::on_next([=] {
 		_outer.update();
@@ -853,7 +906,6 @@ base::unique_qptr<Ui::SideBarButton> FiltersMenu::prepareButton(
 			return base::EventFilterResult::Cancel;
 		});
 	}
-	raw->setActive(_session->activeChatsFilterCurrent() == id);
 	raw->setClickedCallback([=] {
 		if (_reordering) {
 			return;
@@ -982,11 +1034,6 @@ void FiltersMenu::applyReorder(
 
 	const auto filters = &_session->session().data().chatsFilters();
 	const auto &list = filters->list();
-	if (!premium()) {
-		if (list[0].id() != FilterId()) {
-			filters->moveAllToFront();
-		}
-	}
 	Assert(oldPosition >= 0 && oldPosition < list.size());
 	Assert(newPosition >= 0 && newPosition < list.size());
 	const auto id = list[oldPosition].id();

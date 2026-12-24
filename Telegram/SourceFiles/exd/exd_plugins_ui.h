@@ -1,10 +1,14 @@
 #pragma once
 
+#include "base/object_ptr.h"
+
 class QMenu;
 class PeerData;
 class HistoryItem;
 
 namespace Ui {
+class RpWidget;
+class AbstractButton;
 class VerticalLayout;
 class BoxContent;
 class PopupMenu;
@@ -39,12 +43,20 @@ void ShowUnknownSourcesWarning(
 void SharePluginFile(
 	not_null<Window::SessionController*> controller,
 	const QString &path);
+[[nodiscard]] bool IsKpmFile(const QString &path);
+void ShowKpmCollection(
+	not_null<Window::SessionController*> controller,
+	const QString &path);
 void ShowInstallBox(
 	not_null<Window::SessionController*> controller,
 	const QString &path,
 	bool trusted);
 
 void ChooseAndInstall(not_null<Window::SessionController*> controller);
+void FillPluginsPage(
+	not_null<Ui::RpWidget*> root,
+	not_null<Window::SessionController*> controller,
+	Fn<void()> back);
 void ShowPluginsWindow(
 	not_null<Window::SessionController*> controller,
 	bool engine = false);
@@ -69,6 +81,21 @@ void RunGuard(
 	const QString &id);
 void ShowPortedPlugins(not_null<Window::SessionController*> controller);
 void OpenPortTask(not_null<Window::SessionController*> controller);
+void OpenPortChat(
+	not_null<Window::SessionController*> controller,
+	const QString &path);
+[[nodiscard]] object_ptr<Ui::RpWidget> CreatePortView(
+	QWidget *parent,
+	not_null<Window::SessionController*> controller,
+	const QString &topic,
+	Fn<void(QString)> status,
+	Fn<void()> close = nullptr);
+void StopPortTopic(const QString &topic);
+void SetupTopicIcon(
+	not_null<Ui::AbstractButton*> widget,
+	not_null<Window::SessionController*> controller,
+	const QString &icon,
+	int size);
 void ShowPortSetupBox(
 	not_null<Window::SessionController*> controller,
 	const QString &path);

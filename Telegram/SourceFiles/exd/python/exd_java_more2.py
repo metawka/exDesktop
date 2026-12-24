@@ -641,6 +641,7 @@ class SharedPreferences(JavaObject):
                     json.dump(data, handle, ensure_ascii=False)
             except Exception:
                 pass
+        self._notify([*editor._removed, *editor._changes])
 
     def _get(self, key, default):
         with _prefs_lock:
@@ -676,11 +677,21 @@ class SharedPreferences(JavaObject):
     def edit(self):
         return _Editor(self)
 
-    def registerOnSharedPreferenceChangeListener(self, *args):
-        return None
+    def registerOnSharedPreferenceChangeListener(self, listener):
+        listeners = self.__dict__.setdefault("_listeners", [])
+        if listener is not None and listener not in listeners:
+            listeners.append(listener)
 
-    def unregisterOnSharedPreferenceChangeListener(self, *args):
-        return None
+    def unregisterOnSharedPreferenceChangeListener(self, listener):
+        listeners = self.__dict__.setdefault("_listeners", [])
+        if listener in listeners:
+            listeners.remove(listener)
+
+    def _notify(self, keys):
+        for listener in list(self.__dict__.get("_listeners", ())):
+            changed = getattr(listener, "onSharedPreferenceChanged", listener)
+            for key in keys:
+                changed(self, key)
 
 
 def shared_preferences(name="mainconfig", *args):
@@ -1994,7 +2005,7 @@ class SimpleDateFormat(JavaObject):
         import datetime
         if hasattr(value, "getTime"):
             value = value.getTime()
-        moment = datetime.datetime.fromtimestamp(float(value) / 1000.0)
+        moment = datetime.datetime.fromtimestamp(float(value) / 1000.0, self.__dict__.get("_zone"))
         return self._template.format(**_fields(moment))
 
     def parse(self, text):
@@ -2004,13 +2015,28 @@ class SimpleDateFormat(JavaObject):
             strp = strp.replace(token, code)
         strp = re.sub(r"\{(\w)\}", r"%\1", strp).replace("{{", "{").replace("}}", "}")
         parsed = datetime.datetime.strptime(str(text), strp)
+        if self.__dict__.get("_zone") is not None:
+            parsed = parsed.replace(tzinfo=self._zone)
         return exd_java.Date(int(parsed.timestamp() * 1000))
 
     def toPattern(self):
         return self._pattern
 
-    def setTimeZone(self, *args):
-        return None
+    def setTimeZone(self, zone=None):
+        import datetime
+        import zoneinfo
+        name = zone.getID() if hasattr(zone, "getID") else str(zone or "")
+        shift = re.fullmatch(r"(?:GMT|UTC)([+-])(\d{1,2})(?::?(\d{2}))?", name)
+        if name in ("UTC", "GMT", "Z"):
+            self._zone = datetime.timezone.utc
+        elif shift:
+            offset = datetime.timedelta(hours=int(shift[2]), minutes=int(shift[3] or 0))
+            self._zone = datetime.timezone(offset if shift[1] == "+" else -offset)
+        else:
+            try:
+                self._zone = zoneinfo.ZoneInfo(name)
+            except Exception:
+                self._zone = None
 
     def setLenient(self, *args):
         return None
@@ -3453,7 +3479,10 @@ class MessageSendPreview(JavaObject):
         self.options = options
 
     def dismiss(self, *args):
-        return None
+        import exd_ui
+        menu = exd_ui.find("Ui::PopupMenu")
+        if menu is not None:
+            menu.hide()
 
 
 class PluginsActivity(JavaObject):

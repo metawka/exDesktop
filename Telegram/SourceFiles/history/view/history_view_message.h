@@ -146,6 +146,8 @@ struct RightBadge : RuntimeComponent<RightBadge, Element> {
 	mutable ClickHandlerPtr tagLink;
 	mutable ClickHandlerPtr boostsLink;
 	int width = 0;
+	QColor exdColor;
+	QColor exdBackground;
 	BadgeRole role = BadgeRole::User;
 	bool overridden = false;
 	bool special = false;
@@ -262,6 +264,8 @@ public:
 	int reactionsOptimalWidth() const override;
 
 	void unloadHeavyPart() override;
+	void unloadTextLayout() override;
+	bool hasTextLayout() const override;
 
 	// hasFromPhoto() returns true even if we don't display the photo
 	// but we need to skip a place at the left side for this photo
@@ -558,6 +562,7 @@ private:
 	mutable std::unique_ptr<LinkRipple> _linkRipple;
 	mutable QPoint _linkRippleLastPoint;
 	mutable std::unique_ptr<CommentsButton> _comments;
+	mutable std::unique_ptr<Ui::Text::LayoutCache> _textLayoutCache;
 	mutable std::unique_ptr<TranscribeButton> _summarize;
 
 	mutable Ui::Text::String _fromName;

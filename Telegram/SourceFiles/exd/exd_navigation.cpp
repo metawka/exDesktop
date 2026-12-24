@@ -122,6 +122,7 @@ void AddDragHandle(not_null<Ui::RpWidget*> button) {
 			(size.height() - handle->height()) / 2,
 			size.width());
 	}, handle->lifetime());
+	handle->show();
 }
 
 } // namespace

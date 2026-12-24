@@ -99,6 +99,7 @@ private:
 		int width1) const;
 
 	mutable const HistoryItem *_textCachedFor = nullptr;
+	int _exdGeneration = 0;
 	mutable Text::String _senderCache;
 	mutable std::unique_ptr<TopicsView> _topics;
 	mutable Text::String _textCache;

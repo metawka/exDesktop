@@ -898,7 +898,14 @@ void TopBarWidget::paintTopBar(QPainter &p) {
 				});
 			}
 		}
-		if (const auto info = namePeer->botVerifyDetails()) {
+		const auto titleIcons = Exd::Plugins::SiteValue(
+			u"title_icons"_q,
+			true,
+			{ { u"dialog_id"_q, double(Exd::Plugins::DialogId(namePeer)) } }
+		).toBool(true);
+		if (const auto info = titleIcons
+			? namePeer->botVerifyDetails()
+			: nullptr) {
 			if (!_titleBadge.ready(info)) {
 				_titleBadge.set(
 					info,
@@ -912,7 +919,7 @@ void TopBarWidget::paintTopBar(QPainter &p) {
 			namewidth -= skip + st::dialogsChatTypeSkip;
 		}
 		const auto history = _activeChat.key.history();
-		const auto badgeWidth = _titleBadge.drawGetWidth(p, {
+		const auto badgeWidth = !titleIcons ? 0 : _titleBadge.drawGetWidth(p, {
 			.peer = namePeer,
 			.rectForName = QRect(
 				nameleft,

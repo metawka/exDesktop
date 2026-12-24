@@ -127,10 +127,11 @@ void RenderPart(
 
 } // namespace
 
-QImage CaptureUnderLayer(
+[[nodiscard]] QImage CaptureRegion(
 		not_null<LayerWidget*> layer,
 		LayerWidget *underlying,
-		Fn<void()> beforeRender) {
+		Fn<void()> beforeRender,
+		bool whole) {
 	const auto weak = QPointer<LayerWidget>(layer);
 	auto stack = QPointer<QWidget>(layer->parentWidget());
 	auto target = QPointer<QWidget>(stack ? stack->parentWidget() : nullptr);
@@ -153,9 +154,9 @@ QImage CaptureUnderLayer(
 	if (!weak || !stack || !target) {
 		return QImage();
 	}
-	const auto capture = QRect(
-		stack->pos() + weak->pos(),
-		weak->size());
+	const auto capture = whole
+		? target->rect()
+		: QRect(stack->pos() + weak->pos(), weak->size());
 	const auto origin = capture.topLeft();
 	const auto ratio = style::DevicePixelRatio();
 	auto image = QImage(
@@ -201,6 +202,17 @@ QImage CaptureUnderLayer(
 	}
 	p.end();
 	return image;
+}
+
+QImage CaptureUnderLayer(
+		not_null<LayerWidget*> layer,
+		LayerWidget *underlying,
+		Fn<void()> beforeRender) {
+	return CaptureRegion(layer, underlying, std::move(beforeRender), false);
+}
+
+QImage CaptureWindowUnder(not_null<LayerWidget*> layer) {
+	return CaptureRegion(layer, nullptr, nullptr, true);
 }
 
 bool CapturingUnderLayer() {

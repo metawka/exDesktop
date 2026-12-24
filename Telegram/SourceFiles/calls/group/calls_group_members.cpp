@@ -1904,6 +1904,7 @@ void Members::setupAddMember(not_null<GroupCall*> call) {
 				: tr::lng_group_call_invite()),
 			st::groupCallAddMember,
 			{ .icon = &st::groupCallAddMemberIcon });
+		addMember->setProperty("md3Plain", true);
 		addMember->clicks(
 		) | rpl::to_empty | rpl::start_to_stream(
 			_addMemberRequests,
@@ -1919,6 +1920,7 @@ void Members::setupAddMember(not_null<GroupCall*> call) {
 				tr::lng_group_invite_share(),
 				st::groupCallAddMember,
 				{ .icon = &st::groupCallShareLinkIcon });
+			shareLink->setProperty("md3Plain", true);
 			shareLink->clicks() | rpl::to_empty | rpl::start_to_stream(
 				_shareLinkRequests,
 				shareLink->lifetime());
@@ -2116,7 +2118,9 @@ void Members::updateControlsGeometry() {
 }
 
 void Members::setupFakeRoundCorners() {
-	const auto size = st::roundRadiusLarge;
+	const auto size = style::Md3Enabled()
+		? style::ConvertScale(20)
+		: int(st::roundRadiusLarge);
 	const auto full = 3 * size;
 	const auto imagePartSize = size * style::DevicePixelRatio();
 	const auto imageSize = full * style::DevicePixelRatio();

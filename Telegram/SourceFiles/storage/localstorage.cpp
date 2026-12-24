@@ -349,6 +349,12 @@ void finish() {
 	Storage::details::Finish();
 }
 
+bool FirstStart = false;
+
+bool TakeFirstStart() {
+	return base::take(FirstStart);
+}
+
 void InitialLoadTheme();
 bool ApplyDefaultNightMode();
 void readLangPack();
@@ -373,7 +379,10 @@ void start() {
 		applyReadContext(std::move(context));
 
 		_settingsRewriteNeeded = true;
-		ApplyDefaultNightMode();
+		FirstStart = !_themeKeyDay && !_themeKeyNight && !_themeKeyLegacy;
+		if (!FirstStart) {
+			ApplyDefaultNightMode();
+		}
 		return;
 	}
 	LOG(("App Info: reading settings..."));
@@ -874,6 +883,9 @@ public:
 			_doc = nullptr;
 		}
 	}
+	[[nodiscard]] bool readable() const {
+		return _doc != nullptr;
+	}
 	void process() override {
 		if (!_doc) return;
 
@@ -918,10 +930,16 @@ void countVoiceWaveform(not_null<Data::DocumentMedia*> media) {
 	const auto document = media->owner();
 	if (const auto voice = document->voice()) {
 		if (_localLoader) {
+			auto task = std::make_unique<CountWaveformTask>(media);
+			if (!task->readable()) {
+				voice->waveform.resize(1);
+				voice->waveform[0] = -2;
+				voice->wavemax = 0;
+				return;
+			}
 			voice->waveform.resize(1 + sizeof(TaskId));
 			voice->waveform[0] = -1; // counting
-			TaskId taskId = _localLoader->addTask(
-				std::make_unique<CountWaveformTask>(media));
+			const auto taskId = _localLoader->addTask(std::move(task));
 			memcpy(voice->waveform.data() + 1, &taskId, sizeof(taskId));
 		}
 	}

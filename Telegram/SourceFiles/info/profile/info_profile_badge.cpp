@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/profile/info_profile_badge.h"
 
+#include "exd/exd_plugins.h"
 #include "exd/exd_badges.h"
 #include "exd/exd_plugin_trust.h"
 #include "exd/exd_plugins_ui.h"
@@ -137,21 +138,24 @@ void Badge::setContent(Content content) {
 				_emojiStatus = MakeWrappedEmoji<Ui::Text::FirstFrameEmoji>(
 					std::move(_emojiStatus));
 			} else if (_customStatusLoopsLimit > 0) {
-				_emojiStatus = MakeWrappedEmoji<Ui::Text::LimitedLoopsEmoji>(
-					std::move(_emojiStatus),
-					_customStatusLoopsLimit);
+				const auto loops = Exd::Plugins::SiteValue(
+					u"status_loops"_q,
+					_customStatusLoopsLimit).toInt(_customStatusLoopsLimit);
+				if (loops > 0) {
+					_emojiStatus = MakeWrappedEmoji<Ui::Text::LimitedLoopsEmoji>(
+						std::move(_emojiStatus),
+						loops);
+				}
 			}
 		}
 		const auto secondGap = style::ConvertScale(2);
 		_exdSecond = nullptr;
 		if (id && _content.exdSecond) {
-			_exdSecond = std::make_unique<Ui::Text::LimitedLoopsEmoji>(
-				_session->data().customEmojiManager().create(
-					Data::EmojiStatusCustomId(
-						EmojiStatusId{ .documentId = _content.exdSecond }),
-					[raw = _view.data()] { raw->update(); },
-					sizeTag()),
-				std::max(_customStatusLoopsLimit, 1));
+			_exdSecond = _session->data().customEmojiManager().create(
+				Data::EmojiStatusCustomId(
+					EmojiStatusId{ .documentId = _content.exdSecond }),
+				[raw = _view.data()] { raw->update(); },
+				sizeTag());
 		}
 		const auto verifiedFirst = id
 			&& icon

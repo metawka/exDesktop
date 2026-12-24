@@ -1,3 +1,64 @@
+7.5.4.1 (24.12.26)
+Added:
+- Moved to Telegram Desktop 7.5.4: selection of several chats in the list, export of forum topics, fast reconnection after sleep
+- Window buttons have their own design and react to hover
+- Refined look of the folders panel
+- Completely redesigned settings: 16:9 format for all tdesktop and exDesktop settings with a live preview
+- Interface icon packs: create your own in the editor or import ready ones. Thanks to exteraless (https://github.com/exteraless/exteraless)
+- Completely redesigned photo and video viewer in Material Design
+- Deeply reworked audio player: new tabs, hidden right panel, list of all tracks from all chats of the account and search
+- Google icon pack removed, Solar is now the default. Remix and other packs are also built in
+- Better Inline Calculation Results: exchange rates, percentages, units and time zones
+- Field element for MD3 windows in plugins
+- Greatly improved AI Chat: topics, conversation history, AI porting chats inside the main AI Chat
+- AI porting: saved conversations, a full porting chat, a tab with ported plugins, much better instructions and agent abilities
+- New Year mode (turns off automatically after January 14)
+- Rules for individual chats: read receipts, typing status and saving of deleted messages. Thanks to AyuGram Desktop (https://github.com/AyuGram/AyuGramDesktop)
+- Plugin installation from .kpm export files
+- Plugins can create their own panels at the window edges and rows inside client lists
+- Plugins can filter messages and hide media and web previews in chats
+- Plugins can change gift cards, reactions, polls, topic names, stickers, GIFs and the media viewer
+- Video editor redesigned in MD3, sound is available in the preview
+- New Windows installer and update window
+
+Improved:
+- Interface hooks greatly improved: access to any text of the client, member tags, dates, counters, chat previews, and partial access to profiles and gifts
+- New default theme
+- PluginGuard checks run in a separate process and no longer freeze the client while a plugin is being installed
+- AI porting is available for every plugin with partial compatibility, and for all plugins from the menu in the plugin list
+- Avatars and other visual elements are cached and are not loaded again when a profile is reopened
+- Registration date detection taken from exteraless (https://github.com/exteraless/exteraless), dates are more accurate
+- Plugin input fields use the MD3 style and support several lines
+- Folders panel in the light theme
+- Improved SKILL for AI assistants in the bot, available as a full archive
+- Updated descriptions of all badge types
+
+Fixed:
+- Plugins did not start if files of an old version remained in the client folder
+- The client did not start after updating from the client
+- Cropped avatar in bot profiles
+- Drag handles disappeared after adding a divider to the navigation
+- The formatted paste hint went below the bottom edge of the window
+- Flickering above the message field while typing and deleting text
+- Empty space at the bottom of plugin windows
+- The client closed when sending a message with an animation
+- Repeated update that took up disk space
+- The second profile badge stopped after one playback
+- Plugins did not change member tags of users without a tag, the own phone number, the Stars balance, the gift window and the message field menu
+- SVG plugin icons without white fill were not shown
+- Replies with a quote were not sent for messages with custom emoji or formatting
+- Old style of the proxy editing window
+- Folder names were visible in streamer mode
+- The plugin list jumped when a plugin card was opened or closed
+- Folder tags turned off right after enabling with Local Premium
+- An official plugin sent in a chat was shown as coming from an unknown source
+- High load caused by animated badges in the chat list and snowfall
+- High load while the large player is open
+- Errors of plugins without the permission to read messages
+- Row height in selection windows
+- Cropped tabs in the Stars section and the edge of the folders panel
+- Custom endpoint field for AI models returned
+
 7.5.3.3 (23.12.26)
 Fixed:
 - Crash on launch for users with a bot that has topics

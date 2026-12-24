@@ -1,4 +1,5 @@
 import android_views as _views
+import exd_view_ext as _extra
 
 MATCH, WRAP = -1, -2
 
@@ -168,6 +169,43 @@ class Slider(Card):
         self._label.setText(str(self._format(value)))
         if self._on_change is not None:
             self._on_change(value)
+
+
+class _Watcher:
+    def __init__(self, changed):
+        self._changed = changed
+
+    def beforeTextChanged(self, *args):
+        pass
+
+    def onTextChanged(self, *args):
+        pass
+
+    def afterTextChanged(self, text):
+        self._changed(str(text))
+
+
+class Field(_views.EditText):
+    def __init__(self, text="", hint="", on_change=None, lines=6, max_length=0, password=False):
+        _views.EditText.__init__(self, None)
+        self._props["hint"] = str(hint or "")
+        self._props["text"] = str(text or "")
+        self.setSingleLine(int(lines) <= 1 or bool(password))
+        self.setMaxLines(max(int(lines), 1))
+        if password:
+            self.setInputType(0x81)
+        if max_length:
+            _extra._state(self, "max_length", int(max_length))
+        if on_change is not None:
+            self.addTextChangedListener(_Watcher(on_change))
+
+    @property
+    def text(self):
+        return str(self.getText())
+
+    @text.setter
+    def text(self, value):
+        self.setText(str(value))
 
 
 # Buttons

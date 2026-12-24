@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/tabbed_selector.h"
 
+#include "exd/exd_plugins.h"
 #include "apiwrap.h"
 #include "boxes/premium_preview_box.h"
 #include "chat_helpers/emoji_list_widget.h"
@@ -1125,6 +1126,9 @@ void TabbedSelector::hideFinished() {
 }
 
 void TabbedSelector::showStarted() {
+	if (Exd::Plugins::HasUiHook(u"emoji_tab_title"_q)) {
+		fillTabsSliderSections();
+	}
 	if (hasStickersTab()) {
 		session().api().updateStickers();
 	}
@@ -1368,7 +1372,14 @@ void TabbedSelector::fillTabsSliderSections() {
 			Unexpected("SelectorTab value in fillTabsSliderSections.");
 		}()(tr::now);
 	}) | ranges::to_vector;
-	_tabsSlider->setSections(sections);
+	auto titles = std::vector<QString>();
+	for (const auto &title : sections) {
+		titles.push_back(Exd::Plugins::SiteValue(
+			u"emoji_tab_title"_q,
+			title,
+			{ { u"index"_q, int(titles.size()) } }).toString(title));
+	}
+	_tabsSlider->setSections(titles);
 }
 
 bool TabbedSelector::hasSectionIcons() const {

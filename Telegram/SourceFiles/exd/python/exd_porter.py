@@ -21,7 +21,7 @@ _MISSING_ON = {
 def _client_version():
     import sys
     host = sys.modules.get("extera_host")
-    return str(getattr(host, "_client_version", "") or "7.5.3.3")
+    return str(getattr(host, "_client_version", "") or "7.5.4.1")
 
 def current_os():
     import sys
@@ -483,7 +483,7 @@ def _reveal(source, blobs):
     return source
 
 
-def prepare(path, meta, capabilities, out_dir, language=""):
+def prepare(path, meta, capabilities, out_dir, language="", again=False):
     files = _files(path)
     if not files or not any(text.strip() for text in files.values()):
         return {"error": "format"}
@@ -492,7 +492,7 @@ def prepare(path, meta, capabilities, out_dir, language=""):
         return {"error": "size"}
     ident = str(meta.get("id") or "")
     kept = os.path.join(out_dir, "original", (re.sub(r"[^A-Za-z0-9_.-]", "_", ident).lstrip(".") or "plugin")
-                        + os.path.splitext(path)[1])
+                        + ("_ported" if again else "") + os.path.splitext(path)[1])
     os.makedirs(os.path.dirname(kept), exist_ok=True)
     if os.path.abspath(kept) != os.path.abspath(path):
         with open(path, "rb") as f:

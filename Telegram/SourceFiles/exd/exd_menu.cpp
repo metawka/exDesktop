@@ -1,5 +1,6 @@
 #include <QtWidgets/QApplication>
 #include "exd/exd_menu.h"
+#include "exd/exd_chat_rules.h"
 #include "ayu/features/message_shot/message_shot.h"
 #include "styles/style_boxes.h"
 #include "styles/style_layers.h"
@@ -457,6 +458,20 @@ void AddMessageMenuActions(
 					Api::SendAction(item->history()));
 			}
 		}, &st::menuIconRestore);
+	}
+	if (item->isRegular()
+		&& !item->out()
+		&& Bool(u"ayu_features"_q)
+		&& ChatRules::HideRead(item->history()->peer->id.value)) {
+		menu->addAction(tr::lng_exd_rules_read_until(tr::now), [=] {
+			if (const auto item = session->data().message(itemId)) {
+				ChatRules::SendRead(
+					controller,
+					item->history(),
+					item->topic() ? item->topicRootId() : MsgId(),
+					item->id);
+			}
+		}, &st::menuIconMarkRead);
 	}
 	if (item->history()->peer->isForum() && item->allowsForward()) {
 		menu->addAction(tr::lng_exd_reply_in_topic(tr::now), [=] {

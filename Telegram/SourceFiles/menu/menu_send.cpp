@@ -26,6 +26,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_saved_sublist.h"
 #include "data/data_session.h"
 #include "exd/exd_config.h"
+#include "exd/exd_chat_rules.h"
 #include "history/admin_log/history_admin_log_item.h"
 #include "history/view/media/history_view_sticker.h"
 #include "history/view/reactions/history_view_reactions_selector.h"
@@ -889,6 +890,17 @@ FillMenuResult FillSendMenu(
 				: tr::lng_ai_compose_rewrite_with_ai(tr::now)),
 			[=] { action({ .type = ActionType::AiCompose }, details); },
 			&st::settingsIconChatAutomation);
+		if (aiCompose == AiComposeState::AutoRewrite) {
+			const auto asWritten = menu->addAction(
+				tr::lng_ai_compose_send_as_written(tr::now),
+				Fn<void()>(),
+				&icons.menuSend);
+			asWritten->setActionTriggered([=] {
+				action(
+					{ Api::SendOptions{ .skipAiRewrite = true } },
+					details);
+			});
+		}
 	}
 
 	if (maybeShow) {
@@ -1033,7 +1045,7 @@ void SetupUnreadMentionsMenu(
 		const auto peer = thread->peer();
 		const auto topic = thread->asTopic();
 		const auto rootId = topic ? topic->rootId() : 0;
-		if (Exd::GhostRead()) {
+		if (Exd::ChatRules::HideRead(peer->id.value)) {
 			peer->owner().history(peer)->clearUnreadMentionsFor(rootId);
 			done();
 			return;
@@ -1080,7 +1092,7 @@ void SetupUnreadReactionsMenu(
 		const auto sublist = thread->asSublist();
 		const auto peer = thread->peer();
 		const auto rootId = topic ? topic->rootId() : 0;
-		if (Exd::GhostRead()) {
+		if (Exd::ChatRules::HideRead(peer->id.value)) {
 			peer->owner().history(peer)->clearUnreadReactionsFor(
 				rootId,
 				sublist);
@@ -1132,7 +1144,7 @@ void SetupUnreadPollVotesMenu(
 		const auto topic = thread->asTopic();
 		const auto peer = thread->peer();
 		const auto rootId = topic ? topic->rootId() : 0;
-		if (Exd::GhostRead()) {
+		if (Exd::ChatRules::HideRead(peer->id.value)) {
 			peer->owner().history(peer)->clearUnreadPollVotesFor(rootId);
 			done();
 			return;

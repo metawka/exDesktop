@@ -108,7 +108,8 @@ class ListAdapter(JavaObject):
         return 2
 
     def notifyDataSetChanged(self, *args):
-        pass
+        import exd_ui
+        exd_ui._command("update")
 
     notifyItemChanged = notifyDataSetChanged
     notifyItemInserted = notifyDataSetChanged

@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/history_item_components.h"
 
+#include "exd/exd_widgets.h"
+#include "exd/exd_plugins.h"
 #include "api/api_bot.h"
 #include "api/api_text_entities.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -60,6 +62,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include <QtGui/QPainter>
 #include <QtGui/QGuiApplication>
+
+#include <QtCore/QJsonObject>
 
 namespace {
 
@@ -905,11 +909,20 @@ ReplyKeyboard::ReplyKeyboard(
 					}
 					return row[j].text;
 				}();
+				const auto shown = Exd::Widgets::Part(
+					"message.button",
+					translated,
+					{
+						{ u"dialog_id"_q, double(Exd::Plugins::DialogId(_item->history()->peer)) },
+						{ u"message_id"_q, double(_item->id.bare) },
+						{ u"row"_q, i },
+						{ u"column"_q, j },
+					}).text;
 				const auto text = (type == Type::Buy)
-					? base::duplicate(translated).replace(
+					? base::duplicate(shown).replace(
 						RegExp,
 						QChar(0x2B50))
-					: translated;
+					: shown;
 				auto prependsIcon = false;
 				const auto withEmoji = [&](const style::IconEmoji &icon) {
 					prependsIcon = true;

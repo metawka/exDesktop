@@ -19,19 +19,54 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_shared_media.h"
 #include "data/data_user_photos.h"
 #include "data/data_web_page.h"
+#include "exd/exd_viewer_panels.h"
 #include "history/view/media/history_view_media.h"
 #include "history/history.h"
 #include "main/main_session.h"
 #include "ui/image/image.h"
+#include "ui/painter.h"
 #include "ui/ui_utility.h"
 
 #include "styles/style_media_view.h"
+
+#include <QtGui/QPainterPath>
 
 namespace Media {
 namespace View {
 namespace {
 
 constexpr auto kThumbDuration = crl::time(150);
+
+[[nodiscard]] int ExdOr(int expressive, int standard) {
+	static const auto enabled = Exd::Viewer::Enabled();
+	return enabled ? style::ConvertScale(expressive) : standard;
+}
+
+[[nodiscard]] int GroupHeight() {
+	return ExdOr(50, st::mediaviewGroupHeight);
+}
+
+[[nodiscard]] int GroupWidth() {
+	return ExdOr(44, st::mediaviewGroupWidth);
+}
+
+[[nodiscard]] int GroupWidthMax() {
+	return ExdOr(82, st::mediaviewGroupWidthMax);
+}
+
+[[nodiscard]] int GroupSkip() {
+	return ExdOr(2, st::mediaviewGroupSkip);
+}
+
+[[nodiscard]] int GroupSkipCurrent() {
+	return ExdOr(8, st::mediaviewGroupSkipCurrent);
+}
+
+[[nodiscard]] QMargins GroupPadding() {
+	const auto top = ExdOr(4, st::mediaviewGroupPadding.top());
+	const auto bottom = ExdOr(6, st::mediaviewGroupPadding.bottom());
+	return QMargins(0, top, 0, bottom);
+}
 
 int Round(float64 value) {
 	return int(base::SafeRound(value));
@@ -220,10 +255,10 @@ std::optional<WebPageCollage::Item> PollAnswerMediaItemByIndex(
 }
 
 int ComputeThumbsLimit(int availableWidth) {
-	const auto singleWidth = st::mediaviewGroupWidth
-		+ 2 * st::mediaviewGroupSkip;
-	const auto currentWidth = st::mediaviewGroupWidthMax
-		+ 2 * st::mediaviewGroupSkipCurrent;
+	const auto singleWidth = GroupWidth()
+		+ 2 * GroupSkip();
+	const auto currentWidth = GroupWidthMax()
+		+ 2 * GroupSkipCurrent();
 	const auto skipForAnimation = 2 * singleWidth;
 	const auto leftWidth = availableWidth
 		- currentWidth
@@ -329,7 +364,7 @@ GroupThumbs::Thumb::Thumb(
 QSize GroupThumbs::Thumb::wantedPixSize() const {
 	const auto originalWidth = _image ? std::max(_image->width(), 1) : 1;
 	const auto originalHeight = _image ? std::max(_image->height(), 1) : 1;
-	const auto pixHeight = st::mediaviewGroupHeight;
+	const auto pixHeight = GroupHeight();
 	const auto pixWidth = originalWidth * pixHeight / originalHeight;
 	return { pixWidth, pixHeight };
 }
@@ -347,10 +382,10 @@ void GroupThumbs::Thumb::validateImage() {
 	}
 
 	const auto pixSize = wantedPixSize();
-	if (pixSize.width() > st::mediaviewGroupWidthMax) {
+	if (pixSize.width() > GroupWidthMax()) {
 		const auto originalWidth = _image->width();
 		const auto originalHeight = _image->height();
-		const auto takeWidth = originalWidth * st::mediaviewGroupWidthMax
+		const auto takeWidth = originalWidth * GroupWidthMax()
 			/ pixSize.width();
 		auto original = _image->original();
 		original.setDevicePixelRatio(style::DevicePixelRatio());
@@ -360,7 +395,7 @@ void GroupThumbs::Thumb::validateImage() {
 			takeWidth,
 			originalHeight
 		).scaled(
-			st::mediaviewGroupWidthMax * style::DevicePixelRatio(),
+			GroupWidthMax() * style::DevicePixelRatio(),
 			pixSize.height() * style::DevicePixelRatio(),
 			Qt::IgnoreAspectRatio,
 			Qt::SmoothTransformation));
@@ -369,7 +404,7 @@ void GroupThumbs::Thumb::validateImage() {
 	}
 	_fullWidth = std::min(
 		wantedPixSize().width(),
-		st::mediaviewGroupWidthMax);
+		GroupWidthMax());
 }
 
 int GroupThumbs::Thumb::leftToUpdate() const {
@@ -412,7 +447,7 @@ void GroupThumbs::Thumb::setState(State state) {
 		_hiding = false;
 		animateTo(-_fullWidth / 2, _fullWidth);
 	} else if (_state == State::Alive) {
-		_opacity.start(0.7);
+		_opacity.start(Exd::Viewer::Enabled() ? 0.55 : 0.7);
 		_hiding = false;
 	} else if (_state == State::Dying) {
 		_opacity.start(0.);
@@ -428,7 +463,7 @@ void GroupThumbs::Thumb::animateTo(int left, int width) {
 }
 
 void GroupThumbs::Thumb::animateToLeft(not_null<Thumb*> next) {
-	const auto width = st::mediaviewGroupWidth;
+	const auto width = GroupWidth();
 	if (_state == State::Alive) {
 		// New item animation, start exactly from the next, move only.
 		_left = anim::value(next->currentLeft() - width);
@@ -437,15 +472,15 @@ void GroupThumbs::Thumb::animateToLeft(not_null<Thumb*> next) {
 		// Existing item animation.
 		setState(State::Alive);
 	}
-	const auto skip1 = st::mediaviewGroupSkip;
+	const auto skip1 = GroupSkip();
 	const auto skip2 = (next->state() == State::Current)
-		? st::mediaviewGroupSkipCurrent
-		: st::mediaviewGroupSkip;
+		? GroupSkipCurrent()
+		: GroupSkip();
 	animateTo(next->finalLeft() - width - skip1 - skip2, width);
 }
 
 void GroupThumbs::Thumb::animateToRight(not_null<Thumb*> prev) {
-	const auto width = st::mediaviewGroupWidth;
+	const auto width = GroupWidth();
 	if (_state == State::Alive) {
 		// New item animation, start exactly from the next, move only.
 		_left = anim::value(prev->currentLeft() + prev->currentWidth());
@@ -454,10 +489,10 @@ void GroupThumbs::Thumb::animateToRight(not_null<Thumb*> prev) {
 		// Existing item animation.
 		setState(State::Alive);
 	}
-	const auto skip1 = st::mediaviewGroupSkip;
+	const auto skip1 = GroupSkip();
 	const auto skip2 = (prev->state() == State::Current)
-		? st::mediaviewGroupSkipCurrent
-		: st::mediaviewGroupSkip;
+		? GroupSkipCurrent()
+		: GroupSkip();
 	animateTo(prev->finalLeft() + prev->finalWidth() + skip1 + skip2, width);
 }
 
@@ -489,7 +524,34 @@ void GroupThumbs::Thumb::paint(
 	const auto width = currentWidth();
 	const auto opacity = p.opacity();
 	p.setOpacity(_opacity.current() * opacity);
-	if (width == _fullWidth) {
+	if (Exd::Viewer::Enabled()) {
+		const auto ratio = float64(width - GroupWidth())
+			/ std::max(GroupWidthMax() - GroupWidth(), 1);
+		const auto radius = style::ConvertScale(9)
+			+ style::ConvertScale(6) * std::clamp(ratio, 0., 1.);
+		const auto to = QRectF(left, y, width, GroupHeight());
+		const auto size = QSizeF(_full.size());
+		if (width <= 0 || size.isEmpty()) {
+			p.setOpacity(opacity);
+			return;
+		}
+		const auto scale = std::min(
+			size.width() / to.width(),
+			size.height() / to.height());
+		const auto take = QSizeF(to.width() * scale, to.height() * scale);
+		const auto from = QRectF(
+			(size.width() - take.width()) / 2.,
+			(size.height() - take.height()) / 2.,
+			take.width(),
+			take.height());
+		auto path = QPainterPath();
+		path.addRoundedRect(to, radius, radius);
+		auto hq = PainterHighQualityEnabler(p);
+		p.save();
+		p.setClipPath(path, Qt::IntersectClip);
+		p.drawPixmap(to, _full, from);
+		p.restore();
+	} else if (width == _fullWidth) {
 		p.drawPixmap(left, y, _full);
 	} else {
 		const auto takeWidth = width * style::DevicePixelRatio();
@@ -498,7 +560,7 @@ void GroupThumbs::Thumb::paint(
 			0,
 			takeWidth,
 			_full.height());
-		const auto to = QRect(left, y, width, st::mediaviewGroupHeight);
+		const auto to = QRect(left, y, width, GroupHeight());
 		p.drawPixmap(to, _full, from);
 	}
 	p.setOpacity(opacity);
@@ -510,7 +572,7 @@ ClickHandlerPtr GroupThumbs::Thumb::getState(QPoint point) const {
 	}
 	const auto left = finalLeft();
 	const auto width = finalWidth();
-	return QRect(left, 0, width, st::mediaviewGroupHeight).contains(point)
+	return QRect(left, 0, width, GroupHeight()).contains(point)
 		? _link
 		: nullptr;
 }
@@ -930,9 +992,9 @@ void GroupThumbs::resizeToWidth(int newWidth) {
 }
 
 int GroupThumbs::height() const {
-	return st::mediaviewGroupPadding.top()
-		+ st::mediaviewGroupHeight
-		+ st::mediaviewGroupPadding.bottom();
+	return GroupPadding().top()
+		+ GroupHeight()
+		+ GroupPadding().bottom();
 }
 
 bool GroupThumbs::hiding() const {
@@ -962,7 +1024,7 @@ void GroupThumbs::paint(QPainter &p, int x, int y, int outerWidth) {
 		? 0.
 		: _animation.value(1.);
 	x += (_width / 2);
-	y += st::mediaviewGroupPadding.top();
+	y += GroupPadding().top();
 	auto initedCurrentIndex = int(_items.size());
 	for (auto i = _cache.begin(); i != _cache.end();) {
 		const auto thumb = not_null{ i->second.get() };
@@ -987,7 +1049,7 @@ void GroupThumbs::paint(QPainter &p, int x, int y, int outerWidth) {
 }
 
 ClickHandlerPtr GroupThumbs::getState(QPoint point) const {
-	point -= QPoint((_width / 2), st::mediaviewGroupPadding.top());
+	point -= QPoint((_width / 2), GroupPadding().top());
 	for (const auto &cacheItem : _cache) {
 		const auto &thumb = cacheItem.second;
 		if (auto link = thumb->getState(point)) {
@@ -1021,9 +1083,9 @@ void GroupThumbs::countUpdatedRect() {
 		right)));
 	_updatedRect = QRect(
 		min,
-		st::mediaviewGroupPadding.top(),
+		GroupPadding().top(),
 		max - min,
-		st::mediaviewGroupHeight);
+		GroupHeight());
 }
 
 GroupThumbs::~GroupThumbs() = default;

@@ -157,6 +157,7 @@ class WebApp:
                 with _scope(self.owner):
                     method(*list(event.get("args") or ()))
         elif kind == "loaded":
+            self._page_finished()
             for script in self._pending:
                 self.eval(script)
             self._pending = []
@@ -170,6 +171,10 @@ class WebApp:
         elif kind == "error":
             _log("[%s] web window failed: %s" % (self.owner, event.get("reason") or "webview unavailable"))
             self._closed()
+
+    def _page_finished(self):
+        import exd_hook_sites
+        exd_hook_sites.run({"site": "webapp_loaded", "url": str(self.url or self.base_url or "")})
 
     def _navigate(self, url, new_window):
         if self.on_navigate is not None:

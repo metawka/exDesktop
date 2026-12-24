@@ -36,7 +36,10 @@ private:
 	struct Band {
 		QRect rect;
 		QImage sharp;
+		QRect sharpArea;
+		QRegion covered;
 		QImage blurred;
+		QRect blurredRect;
 		bool dirty = true;
 		bool force = false;
 	};

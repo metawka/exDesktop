@@ -398,12 +398,19 @@ class Asset:
                             else str(dir_path.getAbsolutePath()))
         if filename is not None:
             full = full / str(filename)
-        self.path = full
+        self._path = full
         self.dir_path = str(full.parent)
         self.filename = full.name
         self.ext = full.suffix.lstrip(".").lower()
         self.name = str(name) if name else _normalize(self.filename)
-        self.path_str = str(full)
+
+    @property
+    def path(self):
+        return self._path
+
+    @property
+    def path_str(self):
+        return str(self._path)
 
     @classmethod
     def temp_asset_from_url(cls, url, filename):
@@ -466,11 +473,15 @@ class Asset:
 
 
 class Assets:
-    def __init__(self, folder, parent=None):
-        if not os.path.isdir(folder):
-            raise AssetsDirNotFoundException(folder)
-        self.dir_path = pathlib.Path(folder)
-        self.parent = parent
+    def __init__(self, dir_path, parent=None):
+        if not os.path.isdir(dir_path):
+            raise AssetsDirNotFoundException(dir_path)
+        self.dir_path = pathlib.Path(dir_path)
+        self._parent = parent
+
+    @property
+    def parent(self):
+        return self._parent
 
     def _entries(self):
         result = {}
@@ -538,8 +549,8 @@ class Assets:
 
 
 class Strings:
-    def __init__(self, values=None):
-        self._values = {str(k).lower(): dict(v) for k, v in (values or {}).items() if isinstance(v, dict)}
+    def __init__(self, all_strings=None):
+        self._values = {str(k).lower(): dict(v) for k, v in (all_strings or {}).items() if isinstance(v, dict)}
 
     @property
     def all_strings(self):
@@ -570,7 +581,7 @@ class Strings:
     def _locale(self):
         return self.get_current_language()
 
-    def get_with_locale(self, key, locale=None, default=None):
+    def get_with_locale(self, key, default=None, locale=None):
         for code in (locale or self._locale(), "en"):
             value = self._values.get(code, {}).get(key)
             if value is not None:
@@ -578,7 +589,7 @@ class Strings:
         return key if default is None else default
 
     def get(self, key, default=None):
-        return self.get_with_locale(key, None, default)
+        return self.get_with_locale(key, default)
 
     def __getitem__(self, key):
         return self.get(key)
@@ -588,8 +599,8 @@ class Strings:
             raise AttributeError(key)
         return self.get(key)
 
-    def __call__(self, key, *args, default=None, **kwargs):
-        value = self.get(key, default)
+    def __call__(self, key, *args, default=None, locale=None, **kwargs):
+        value = self.get_with_locale(key, default, locale)
         if isinstance(value, str) and (args or kwargs):
             try:
                 return value.format(*args, **kwargs)
@@ -597,7 +608,8 @@ class Strings:
                 return value
         return value
 
-    def pluralize(self, count, key):
+    def pluralize(self, number, key):
+        count = number
         forms = self.get(key)
         if not isinstance(forms, (list, tuple)) or not forms:
             return "%s %s" % (count, key)
@@ -617,9 +629,37 @@ class Strings:
         return bool(self._values)
 
 
+class _CurrentStrings:
+    _empty = Strings()
+
+    def _target(self):
+        try:
+            return _caller_context()["strings"] or self._empty
+        except Exception:
+            return self._empty
+
+    def __getattr__(self, name):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return getattr(self._target(), name)
+
+    def __getitem__(self, key):
+        return self._target()[key]
+
+    def __setitem__(self, key, value):
+        self._target()[key] = value
+
+    def __call__(self, key, *args, **kwargs):
+        return self._target()(key, *args, **kwargs)
+
+
 class SettingsController:
     def __init__(self, plugin_id):
         self._id = plugin_id
+
+    @property
+    def plugin_id(self):
+        return self._id
 
     def get_settings(self):
         return _host.export_settings(self._id)
@@ -917,6 +957,7 @@ def _ensure_api():
     }
     parts["assets"].update({"load_data_file": load_data_file, "normalize_name": normalize_name})
     parts["_plugin"] = {"ElyxPlugin": ElyxPlugin}
+    parts["localization"]["strings"] = _CurrentStrings()
     parts["_plugin_engine"] = {"ElyxEngine": ElyxEngine}
     top = {"Asset": Asset, "Assets": Assets, "AssetNotFoundException": AssetNotFoundException,
            "AssetsDirNotFoundException": AssetsDirNotFoundException, "Strings": Strings,

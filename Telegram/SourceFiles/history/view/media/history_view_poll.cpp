@@ -8,6 +8,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/media/history_view_poll.h"
 
 #include "exd/exd_config.h"
+#include "exd/exd_plugins.h"
+#include "exd/exd_widgets.h"
+#include <QtCore/QJsonObject>
 #include "api/api_polls.h"
 #include "apiwrap.h"
 #include "base/qt/qt_key_modifiers.h"
@@ -1586,7 +1589,21 @@ void Poll::Header::draw(
 		tshift += solutionHeight + st::historyPollExplanationSkip;
 	}
 
-	p.setPen(stm->historyTextFg);
+	const auto active = Exd::Widgets::PartsActive("message.poll_question")
+		|| Exd::Widgets::PartsActive("message.poll_votes");
+	const auto question = !active
+		? Exd::Widgets::PartLook()
+		: Exd::Widgets::Part(
+		"message.poll_question",
+		_question.toString(),
+		{
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(
+				_owner->_parent->data()->history()->peer)) },
+			{ u"message_id"_q, double(_owner->_parent->data()->id.bare) },
+		});
+	p.setPen(question.color.isValid()
+		? QPen(question.color)
+		: stm->historyTextFg->p);
 	_owner->_parent->prepareCustomEmojiPaint(_question);
 	_question.draw(p, {
 		.position = { left, tshift },
@@ -1601,7 +1618,17 @@ void Poll::Header::draw(
 	tshift += _question.countHeight(innerWidth)
 		+ st::historyPollSubtitleSkip;
 
-	p.setPen(stm->msgDateFg);
+	const auto votes = !active
+		? Exd::Widgets::PartLook()
+		: Exd::Widgets::Part(
+		"message.poll_votes",
+		_subtitle.toString(),
+		{
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(
+				_owner->_parent->data()->history()->peer)) },
+			{ u"message_id"_q, double(_owner->_parent->data()->id.bare) },
+		});
+	p.setPen(votes.color.isValid() ? QPen(votes.color) : stm->msgDateFg->p);
 	_subtitle.draw(
 		p,
 		{
@@ -4031,7 +4058,17 @@ void Poll::Options::paintAnswer(
 			}
 		}
 	}
-	p.setPen(stm->historyTextFg);
+	const auto look = !Exd::Widgets::PartsActive("message.poll_answer")
+		? Exd::Widgets::PartLook()
+		: Exd::Widgets::Part(
+		"message.poll_answer",
+		answer.text.toString(),
+		{
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(
+				_owner->_parent->data()->history()->peer)) },
+			{ u"message_id"_q, double(_owner->_parent->data()->id.bare) },
+		});
+	p.setPen(look.color.isValid() ? QPen(look.color) : stm->historyTextFg->p);
 	answer.text.draw(p, {
 		.position = { aleft, top + textPadding },
 		.outerWidth = outerWidth,
@@ -4661,12 +4698,16 @@ bool Poll::Footer::timerFooterMultiline(int paintw) const {
 	const auto full = _totalVotesLabel.toString()
 		+ sep
 		+ timerText;
-	return centeredOverlapsInfo(st::msgDateFont->width(full), paintw);
+	const auto fullWidth = st::msgDateFont->width(full);
+	return (fullWidth > paintw) || centeredOverlapsInfo(fullWidth, paintw);
 }
 
 bool Poll::Footer::centeredOverlapsInfo(
 		int textWidth,
 		int innerWidth) const {
+	if (!_owner->isBubbleBottom()) {
+		return false;
+	}
 	const auto skipw = _owner->_parent->skipBlockWidth();
 	return (innerWidth + textWidth) / 2 > innerWidth - skipw;
 }

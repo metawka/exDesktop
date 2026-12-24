@@ -8,6 +8,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "info/info_layer_widget.h"
 
 #include "core/application.h"
+#include "exd/exd_wide_settings.h"
+#include "settings/sections/settings_exd.h"
+#include "info/info_controller.h"
+#include "lang/lang_keys.h"
+#include "ui/painter.h"
+#include "ui/ui_utility.h"
 #include "info/info_content_widget.h"
 #include "info/info_memento.h"
 #include "main/main_session.h"
@@ -32,6 +38,7 @@ LayerWidget::LayerWidget(
 , _contentWrap(this, controller, Wrap::Layer, memento) {
 	controller->registerActiveLayerSection(_contentWrap.data());
 	setupHeightConsumers();
+	setupWide();
 	controller->window().replaceFloatPlayerDelegate(floatPlayerDelegate());
 }
 
@@ -42,6 +49,7 @@ LayerWidget::LayerWidget(
 , _contentWrap(memento->takeContent(this, Wrap::Layer)) {
 	controller->registerActiveLayerSection(_contentWrap.data());
 	setupHeightConsumers();
+	setupWide();
 	controller->window().replaceFloatPlayerDelegate(floatPlayerDelegate());
 }
 
@@ -160,6 +168,9 @@ void LayerWidget::showFinished() {
 	}
 	floatPlayerShowVisible();
 	_contentWrap->showFast();
+	if (_widePage) {
+		_contentWrap->hide();
+	}
 }
 
 void LayerWidget::parentResized() {
@@ -204,7 +215,11 @@ void LayerWidget::parentResized() {
 	//} else if (_controller->canShowThirdSectionWithoutResize()) {
 	//	takeToThirdSection();
 	} else {
-		resizeToWidth(MaxVisibleSize(parentSize).width());
+		if (_wideSettings) {
+			refreshWide();
+		} else {
+			resizeToWidth(wantedWidth());
+		}
 	}
 }
 
@@ -243,6 +258,25 @@ bool LayerWidget::takeToThirdSection() {
 bool LayerWidget::showSectionInternal(
 		not_null<Window::SectionMemento*> memento,
 		const Window::SectionShow &params) {
+	const auto info = dynamic_cast<Memento*>(memento.get());
+	const auto next = (info && _contentWrap && _contentWrap->content())
+		? info->content()->section()
+		: Section(Section::Type::Profile);
+	if (_wideSettings
+		&& next.type() == Section::Type::Settings
+		&& !_controller->highlightControlId().isEmpty()) {
+		const auto now = _contentWrap->controller()->section();
+		if (now.type() == Section::Type::Settings
+			&& now.settingsType() == next.settingsType()) {
+			_contentWrap->content()->showFinished();
+			if (_controller->highlightControlId().isEmpty()) {
+				if (params.activation != anim::activation::background) {
+					_controller->parentController()->hideLayer();
+				}
+				return true;
+			}
+		}
+	}
 	if (_contentWrap && _contentWrap->showInternal(memento, params)) {
 		if (params.activation != anim::activation::background) {
 			_controller->parentController()->hideLayer();
@@ -257,6 +291,10 @@ bool LayerWidget::closeByOutsideClick() const {
 }
 
 bool LayerWidget::closeByBackButton() {
+	if (_widePage) {
+		closePage();
+		return true;
+	}
 	return _contentWrap
 		? _contentWrap->closeByBackButton()
 		: Ui::LayerWidget::closeByBackButton();
@@ -277,6 +315,246 @@ QSize LayerWidget::MaxVisibleSize(QSize parent) {
 			parent.width() - 2 * st::infoMinimalLayerMargin,
 			st::infoDesiredWidth),
 		parent.height() - top);
+}
+
+bool LayerWidget::wide() const {
+	return _wideSettings
+		&& Exd::WideSettings::Enabled(_controller);
+}
+
+int LayerWidget::wantedWidth() const {
+	const auto parentSize = parentWidget()->size();
+	return wide()
+		? Exd::WideSettings::LayerSize(parentSize).width()
+		: MaxVisibleSize(parentSize).width();
+}
+
+void LayerWidget::setupWide() {
+	_contentWrap->setExdBeforeShow([=](const Section &section) {
+		return beforeShow(section);
+	});
+	const auto checkClose = [=] {
+		const auto section = _contentWrap->controller()->section();
+		_wideCloseMissing = (section.type() == Section::Type::Settings)
+			&& Exd::WideSettings::Enabled(_controller)
+			&& Exd::WideSettings::HasPreview(section.settingsType());
+	};
+	checkClose();
+	_contentWrap->contentChanged() | rpl::on_next([=] {
+		checkClose();
+		crl::on_main(this, [=] { refreshWide(); });
+	}, lifetime());
+	refreshWide();
+}
+
+void LayerWidget::refreshWide() {
+	if (!_contentWrap) {
+		return;
+	}
+	if (!_widePage) {
+		applyWide(_contentWrap->controller()->section());
+	} else {
+		if (!wide()) {
+			hidePage();
+			applyWide(_contentWrap->controller()->section());
+		} else {
+			resizeToWidth(wantedWidth());
+		}
+	}
+	if (parentWidget() && wide()) {
+		const auto pending = Exd::WideSettings::TakePendingPage();
+		if (pending != Exd::WideSettings::Page::None) {
+			showPage(pending);
+		}
+	}
+	if (const auto cover = _wideCover.data()) {
+		_wideCover = nullptr;
+		cover->fade();
+	}
+}
+
+bool LayerWidget::beforeShow(const Section &section) {
+	if (!wide() || !_wideSide || isHidden()) {
+		return false;
+	}
+	coverWide();
+	hidePage();
+	applyWide(section);
+	_wideCover->raise();
+	return true;
+}
+
+void LayerWidget::coverWide() {
+	delete _wideCover.data();
+	_wideCover = Ui::CreateChild<Exd::WideSettings::Cover>(
+		this,
+		Ui::GrabWidget(this));
+}
+
+void LayerWidget::hidePage() {
+	if (!_widePage) {
+		return;
+	}
+	_widePageBody = nullptr;
+	_widePage.destroy();
+	if (_contentWrap) {
+		_contentWrap->show();
+	}
+}
+
+void LayerWidget::closePage() {
+	if (!_widePage) {
+		return;
+	}
+	const auto section = _contentWrap->controller()->section();
+	if (section.type() == Section::Type::Settings
+		&& (section.settingsType() == ::Settings::ExdPluginsId()
+			|| section.settingsType() == ::Settings::ExdPluginsEngineId())) {
+		_controller->showSettings(
+			::Settings::ExdId(),
+			Window::SectionShow::Way::ClearStack);
+		return;
+	}
+	coverWide();
+	hidePage();
+	refreshWide();
+	setInnerFocus();
+}
+
+void LayerWidget::showPage(Exd::WideSettings::Page page) {
+	if (!_contentWrap || !_wideSide || !wide()) {
+		return;
+	}
+	if (!isHidden()) {
+		coverWide();
+	}
+	hidePage();
+	_widePage.create(this);
+	_widePageBody = Ui::CreateChild<Ui::RpWidget>(_widePage.data());
+	_widePreview->hide();
+	_wideClose->hide();
+	resizeToWidth(wantedWidth());
+	Exd::WideSettings::FillPage(
+		_widePageBody,
+		_controller,
+		crl::guard(this, [=] { closePage(); }));
+	_widePageBody->show();
+	_widePage->show();
+	_contentWrap->hide();
+	_wideSide->hide();
+	if (_wideCover) {
+		base::take(_wideCover)->fade();
+	}
+}
+
+void LayerWidget::applyWide(const Section &section) {
+	const auto settings = (section.type() == Section::Type::Settings);
+	const auto was = _wideSettings;
+	if (settings) {
+		_wideSettings = true;
+	}
+	if (!_wideSettings) {
+		return;
+	}
+	if (!_wideSide) {
+		_wideSide = Ui::CreateChild<Exd::WideSettings::Side>(
+			this,
+			_controller,
+			[=](::Settings::Type type) {
+				if (!_contentWrap || !_contentWrap->content()) {
+					return;
+				}
+				_contentWrap->content()->checkBeforeClose(crl::guard(this, [=] {
+					_controller->showSettings(
+						type,
+						Window::SectionShow::Way::ClearStack);
+				}));
+			});
+		Exd::WideSettings::SetPageHandler(
+			this,
+			_controller,
+			[=](Exd::WideSettings::Page page) { showPage(page); });
+		_widePreview = Ui::CreateChild<Exd::WideSettings::Preview>(
+			this,
+			_controller);
+		_widePreview->hide();
+		_widePreview->watch(_contentWrap.data());
+		_wideClose = Ui::CreateChild<Ui::IconButton>(
+			this,
+			st::infoLayerTopBarClose);
+		_wideClose->setAccessibleName(tr::lng_sr_close_panel(tr::now));
+		_wideClose->setClickedCallback([=] {
+			if (_contentWrap && _contentWrap->content()) {
+				_contentWrap->content()->checkBeforeClose(crl::guard(this, [=] {
+					_controller->hideSpecialLayer();
+				}));
+			}
+		});
+	}
+	if (settings) {
+		_wideSide->setCurrent(section.settingsType());
+	}
+	const auto preview = settings
+		&& Exd::WideSettings::HasPreview(section.settingsType());
+	_wideSide->setVisible(wide());
+	setProperty("exdWide", wide());
+	const auto previewWas = !_widePreview->isHidden();
+	_widePreview->setVisible(preview && wide());
+	_wideClose->setVisible(_wideCloseMissing);
+	if (was || parentWidget()) {
+		resizeToWidth(wantedWidth());
+		update();
+	}
+	if (!previewWas && !_widePreview->isHidden()) {
+		_widePreview->refreshNow();
+	}
+}
+
+QRect LayerWidget::countWideGeometry() {
+	const auto parentSize = parentWidget()->size();
+	const auto size = Exd::WideSettings::LayerSize(parentSize);
+	const auto side = Exd::WideSettings::SideWidth();
+	const auto preview = _widePreview && !_widePreview->isHidden();
+	const auto radius = st::boxRadius;
+	const auto width = preview
+		? Exd::WideSettings::ListWidth()
+		: (size.width() - side);
+	_tillBottom = _contentTillBottom = false;
+	_wideSide->setGeometry(0, 0, side, size.height());
+	_contentWrap->updateGeometry(
+		{ side, 0, width, size.height() - radius },
+		false,
+		false,
+		0,
+		size.height());
+	const auto top = _wideClose->height();
+	if (preview) {
+		const auto skip = style::ConvertScale(14);
+		const auto left = side + width + style::ConvertScale(4);
+		_widePreview->setGeometry(
+			left,
+			top,
+			size.width() - left - skip,
+			size.height() - top - skip);
+	}
+	if (_widePage) {
+		const auto x = style::ConvertScale(4);
+		const auto y = style::ConvertScale(8);
+		_widePage->setGeometry(QRect(QPoint(), size));
+		_widePageBody->setGeometry(
+			x,
+			y,
+			size.width() - 2 * x,
+			size.height() - 2 * y);
+		_widePage->raise();
+	}
+	_wideClose->moveToRight(0, 0, size.width());
+	_wideClose->raise();
+	return QRect(
+		QPoint(
+			(parentSize.width() - size.width()) / 2,
+			(parentSize.height() - size.height()) / 2),
+		size);
 }
 
 int LayerWidget::resizeGetHeight(int newWidth) {
@@ -306,6 +584,13 @@ int LayerWidget::resizeGetHeight(int newWidth) {
 }
 
 QRect LayerWidget::countGeometry(int newWidth) {
+	if (wide() && _wideSide) {
+		return countWideGeometry();
+	}
+	if (_wideClose && !_wideClose->isHidden()) {
+		_wideClose->moveToRight(0, 0, newWidth);
+		_wideClose->raise();
+	}
 	const auto &parentSize = parentWidget()->size();
 	const auto windowWidth = parentSize.width();
 	const auto windowHeight = parentSize.height();
@@ -352,7 +637,11 @@ QRect LayerWidget::countGeometry(int newWidth) {
 }
 
 void LayerWidget::doSetInnerFocus() {
-	if (_contentWrap) {
+	if (_widePage) {
+		if (!Ui::InFocusChain(_widePage.data())) {
+			_widePage->setFocus();
+		}
+	} else if (_contentWrap) {
 		_contentWrap->setInnerFocus();
 	}
 }
@@ -366,6 +655,13 @@ void LayerWidget::paintEvent(QPaintEvent *e) {
 	}
 	auto p = QPainter(this);
 
+	if (wide() && _wideSide) {
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(st::boxBg);
+		p.drawRoundedRect(rect(), st::boxRadius, st::boxRadius);
+		return;
+	}
 	const auto clip = e->rect();
 	const auto radius = st::boxRadius;
 	const auto &corners = Ui::CachedCornerPixmaps(Ui::BoxCorners);

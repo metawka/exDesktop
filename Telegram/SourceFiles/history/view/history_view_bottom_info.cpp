@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/history_view_bottom_info.h"
 
+#include "exd/exd_widgets.h"
 #include "ayu/features/message_shot/message_shot.h"
 
 #include "base/unixtime.h"
@@ -43,6 +44,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_settings.h"
 
 #include <QtGui/QPainter>
+
+#include <QtCore/QJsonObject>
 
 namespace HistoryView {
 namespace {
@@ -651,6 +654,15 @@ void BottomInfo::layoutViewsText() {
 		text.append(u"   "_q);
 		text.append(Ui::Text::IconEmoji(&st::exdForwardsIconEmoji));
 		text.append(Lang::FormatCountToShort(*_data.forwardsCount).string);
+	}
+	if (Exd::Widgets::PartsActive("message.views")) {
+		const auto look = Exd::Widgets::Part("message.views", text.text, {});
+		if (look.hidden) {
+			_views.clear();
+			return;
+		} else if (look.changed) {
+			text = { look.text };
+		}
 	}
 	_views.setMarkedText(
 		st::msgDateTextStyle,

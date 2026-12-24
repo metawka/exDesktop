@@ -21,6 +21,8 @@ class RpWidget;
 	LayerWidget *underlying = nullptr,
 	Fn<void()> beforeRender = nullptr);
 
+[[nodiscard]] QImage CaptureWindowUnder(not_null<LayerWidget*> layer);
+
 // Content covered by a layer skips its paint as overlapped, except while
 // CaptureUnderLayer renders it.
 [[nodiscard]] bool CapturingUnderLayer();

@@ -36,6 +36,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "media/streaming/media_streaming_player.h"
 #include "media/view/media_view_playback_progress.h"
 #include "storage/storage_account.h"
+#include "exd/exd_player_queue.h"
 #include "exd/exd_plugins.h"
 #include "window/window_controller.h"
 
@@ -653,6 +654,22 @@ bool Instance::moveInPlaylist(
 		not_null<Data*> data,
 		int delta,
 		bool autonext) {
+	if (data->type == AudioMsgId::Type::Song) {
+		const auto neighbor = Exd::PlayerQueue::Neighbor(
+			data->current,
+			delta,
+			(repeat(data) == RepeatMode::All));
+		if (neighbor) {
+			if (!neighbor->audio()) {
+				return false;
+			}
+			if (autonext) {
+				_switchToNext.fire({ data->current, neighbor->contextId() });
+			}
+			play(*neighbor);
+			return true;
+		}
+	}
 	if (moveInItem(data, delta, autonext)) {
 		return true;
 	} else if (!data->history) {
@@ -875,6 +892,14 @@ bool Instance::previousAvailable(AudioMsgId::Type type) const {
 	const auto data = getData(type);
 	Assert(data != nullptr);
 
+	if (type == AudioMsgId::Type::Song) {
+		if (const auto neighbor = Exd::PlayerQueue::Neighbor(
+				data->current,
+				-1,
+				(repeat(data) == RepeatMode::All))) {
+			return neighbor->audio() != nullptr;
+		}
+	}
 	if (trackInItem(data, -1)) {
 		return true;
 	} else if (!data->playlistIndex || !data->playlistSlice) {
@@ -894,6 +919,14 @@ bool Instance::nextAvailable(AudioMsgId::Type type) const {
 	const auto data = getData(type);
 	Assert(data != nullptr);
 
+	if (type == AudioMsgId::Type::Song) {
+		if (const auto neighbor = Exd::PlayerQueue::Neighbor(
+				data->current,
+				1,
+				(repeat(data) == RepeatMode::All))) {
+			return neighbor->audio() != nullptr;
+		}
+	}
 	if (trackInItem(data, 1)) {
 		return true;
 	} else if (!data->playlistIndex || !data->playlistSlice) {
@@ -1385,26 +1418,29 @@ void Instance::startSeeking(AudioMsgId::Type type) {
 
 crl::time Instance::streamedDuration(not_null<Streamed*> streamed) const {
 	const auto known = [](crl::time duration) {
-		return (duration > 0)
+		return ((duration > 0)
 			&& (duration != kTimeUnknown)
-			&& (duration != kDurationUnavailable);
+			&& (duration != kDurationUnavailable))
+			? duration
+			: crl::time(0);
 	};
 	const auto &info = streamed->instance.info();
-	if (known(info.audio.state.duration)) {
-		return info.audio.state.duration;
-	} else if (known(info.video.state.duration)) {
-		return info.video.state.duration;
+	const auto streams = std::max(
+		known(info.audio.state.duration),
+		known(info.video.state.duration));
+	if (streams > 0) {
+		return streams;
 	}
 	// Information is reset while a seek is being applied.
 	const auto document = streamed->id.audio();
-	const auto duration = document ? document->duration() : 0;
-	return known(duration) ? duration : 0;
+	return document ? known(document->duration()) : crl::time(0);
 }
 
 void Instance::seekStreamed(
 		not_null<Data*> data,
 		float64 progress,
-		bool keepPaused) {
+		bool keepPaused,
+		std::optional<crl::time> position) {
 	const auto streamed = data->streamed.get();
 	if (!streamed) {
 		return;
@@ -1413,9 +1449,9 @@ void Instance::seekStreamed(
 	if (duration <= 0) {
 		return;
 	}
-	const auto position = crl::time(base::SafeRound(
-		std::clamp(progress, 0., 1.) * duration));
-	streamed->instance.play(streamingOptions(streamed->id, position));
+	const auto target = position.value_or(crl::time(base::SafeRound(
+		std::clamp(progress, 0., 1.) * duration)));
+	streamed->instance.play(streamingOptions(streamed->id, target));
 	if (keepPaused && streamed->instance.active()) {
 		streamed->instance.pause();
 	}
@@ -1428,21 +1464,27 @@ void Instance::updateSeeking(AudioMsgId::Type type, float64 progress) {
 	}
 }
 
-void Instance::finishSeeking(AudioMsgId::Type type, float64 progress) {
-    if (Exd::Plugins::HasUiHook(u"player_seek"_q)) {
-        const auto before = current(type);
-        if (const auto document = before.audio()) {
-            const auto adjusted = Exd::Plugins::FilterPlayerSeek(
-                document->session().data().message(before.contextId()), progress);
-            if (!adjusted || current(type) != before) {
-                cancelSeeking(type);
-                return;
-            }
-            progress = *adjusted;
-        }
-    }
+void Instance::finishSeeking(
+		AudioMsgId::Type type,
+		float64 progress,
+		std::optional<crl::time> position) {
+	if (Exd::Plugins::HasUiHook(u"player_seek"_q)) {
+		const auto before = current(type);
+		if (const auto document = before.audio()) {
+			const auto adjusted = Exd::Plugins::FilterPlayerSeek(
+				document->session().data().message(before.contextId()), progress);
+			if (!adjusted || current(type) != before) {
+				cancelSeeking(type);
+				return;
+			}
+			if (*adjusted != progress) {
+				progress = *adjusted;
+				position = std::nullopt;
+			}
+		}
+	}
 	if (const auto data = getData(type)) {
-		seekStreamed(data, progress, false);
+		seekStreamed(data, progress, false, position);
 	}
 	cancelSeeking(type);
 	_seekingChanges.fire({ .seeking = Seeking::Finish, .type = type });

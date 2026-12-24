@@ -183,7 +183,7 @@ private:
 	auto p = QPainter(&result);
 
 	const auto column = st::filterLinkPreviewColumn;
-	p.fillRect(0, 0, column, size, st::sideBarBg);
+	p.fillRect(0, 0, column, size, st::windowFiltersButton.textBg);
 	p.fillRect(column, 0, size - column, size, st::emojiPanCategories);
 
 	const auto &st = st::windowFiltersButton;

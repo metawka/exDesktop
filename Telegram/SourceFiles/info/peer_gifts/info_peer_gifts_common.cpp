@@ -7,6 +7,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/peer_gifts/info_peer_gifts_common.h"
 
+#include "exd/exd_widgets.h"
+#include <QtCore/QJsonObject>
+
 #include "api/api_global_privacy.h"
 #include "api/api_premium.h"
 #include "base/unixtime.h"
@@ -221,7 +224,8 @@ rpl::producer<std::vector<GiftTypeStars>> GiftsStars(
 			i = Map.emplace(session, Session()).first;
 			session->lifetime().add([=] { Map.remove(session); });
 		}
-		if (!i->second.last.empty()) {
+		const auto hadLast = !i->second.last.empty();
+		if (hadLast) {
 			consumer.put_next(filtered(i->second.last));
 		}
 
@@ -248,7 +252,7 @@ rpl::producer<std::vector<GiftTypeStars>> GiftsStars(
 			});
 
 			auto &map = Map[session];
-			if (map.last != list || list.empty()) {
+			if (!hadLast || map.last != list || list.empty()) {
 				map.last = list;
 				consumer.put_next(filtered(std::move(list)));
 			}
@@ -1035,7 +1039,27 @@ void GiftButton::paint(QPainter &p, float64 craftProgress) {
 		&& !stargift->resale
 		&& !stargift->info.unique
 		&& stargift->info.auction();
-	const auto hidden = stargift && stargift->hidden;
+	const auto owned = stargift && (stargift->date > 0)
+		&& !stargift->resale;
+	const auto exdLook = [&](const char *part, const QString &text) {
+		if (!Exd::Widgets::PartsActive(part)) {
+			return Exd::Widgets::PartLook{ .text = text };
+		}
+		return Exd::Widgets::Part(part, text, {
+			{ u"gift_id"_q, stargift
+				? QString::number(stargift->info.id)
+				: QString() },
+			{ u"slug"_q, unique ? unique->slug : QString() },
+			{ u"title"_q, unique ? unique->title : QString() },
+			{ u"number"_q, unique ? unique->number : 0 },
+			{ u"pinned"_q, stargift && stargift->pinned },
+			{ u"hidden"_q, stargift && stargift->hidden },
+			{ u"owned"_q, owned },
+		});
+	};
+	const auto hidden = stargift
+		&& stargift->hidden
+		&& !exdLook("gift.hidden_mark", QString()).hidden;
 	const auto soldOut = stargift
 		&& !(stargift->pinned || stargift->pinnedSelection)
 		&& !unique
@@ -1086,6 +1110,16 @@ void GiftButton::paint(QPainter &p, float64 craftProgress) {
 		const auto radius = st::giftBoxGiftRadius;
 		p.drawRoundedRect(outer.marginsRemoved(extend), radius, radius);
 	}
+	const auto card = exdLook("gift.card", QString());
+	if (card.background.isValid()) {
+		auto hq = PainterHighQualityEnabler(p);
+		p.setPen(Qt::NoPen);
+		p.setBrush(card.background);
+		p.drawRoundedRect(
+			QRect(0, 0, width, height).marginsRemoved(extend),
+			st::giftBoxGiftRadius,
+			st::giftBoxGiftRadius);
+	}
 	auto inset = 0;
 	if (_selectionMode == GiftSelectionMode::Inset) {
 		const auto progress = _selectedAnimation.value(_selected ? 1. : 0.);
@@ -1120,7 +1154,9 @@ void GiftButton::paint(QPainter &p, float64 craftProgress) {
 		}
 		const auto image = _userpic->image(st::giftBoxUserpicSize);
 		const auto skip = st::giftBoxUserpicSkip;
-		p.drawImage(extend.left() + skip, extend.top() + skip, image);
+		if (!exdLook("gift.sender", QString()).hidden) {
+			p.drawImage(extend.left() + skip, extend.top() + skip, image);
+		}
 	} else if (_check) {
 		const auto skip = st::giftBoxUserpicSkip;
 		_check->paint(
@@ -1168,7 +1204,7 @@ void GiftButton::paint(QPainter &p, float64 craftProgress) {
 	} else if (!_player && _createPlayer) {
 		_createPlayer();
 	}
-	if (!frame.isNull()) {
+	if (!frame.isNull() && !exdLook("gift.sticker", QString()).hidden) {
 		const auto target = QRect(
 			(width - size.width()) / 2,
 			((_mode == Mode::CraftPreview
@@ -1320,6 +1356,22 @@ void GiftButton::paint(QPainter &p, float64 craftProgress) {
 		badge = OnCardBadge(unique->backdrop);
 	}
 
+	if (badge && (owned || unique)) {
+		const auto look = exdLook("gift.number", badge.text);
+		if (look.hidden) {
+			badge = GiftBadge();
+		} else {
+			badge.text = look.text;
+			if (look.color.isValid()) {
+				badge.fg = look.color;
+			}
+			if (look.background.isValid()) {
+				badge.bg1 = look.background;
+				badge.bg2 = QColor(0, 0, 0, 0);
+			}
+		}
+	}
+
 	if (badge) {
 		const auto rubberOut = st::lineWidth;
 		const auto inner = rect().marginsRemoved(extend);
@@ -1407,8 +1459,13 @@ void GiftButton::paint(QPainter &p, float64 craftProgress) {
 		p.drawText(x + space, y + font->ascent, percent);
 	}
 
-	if (!_button.isEmpty()) {
-		p.setBrush(onsale
+	const auto price = (owned && !_button.isEmpty())
+		? exdLook("gift.price", _price.toString())
+		: Exd::Widgets::PartLook();
+	if (!_button.isEmpty() && !price.hidden) {
+		p.setBrush(price.background.isValid()
+			? QBrush(price.background)
+			: onsale
 			? QBrush(unique->backdrop.patternColor)
 			: unique
 			? QBrush(QColor(255, 255, 255, .2 * 255))
@@ -1440,8 +1497,11 @@ void GiftButton::paint(QPainter &p, float64 craftProgress) {
 		}
 	}
 
-	if (!_text.isEmpty()) {
-		p.setPen(st::windowFg);
+	const auto label = _text.isEmpty()
+		? Exd::Widgets::PartLook()
+		: exdLook("gift.text", _text.toString());
+	if (!_text.isEmpty() && !label.hidden) {
+		p.setPen(label.color.isValid() ? QPen(label.color) : st::windowFg->p);
 		_text.draw(p, {
 			.position = (position + QPoint(0, _byStars.isEmpty()
 				? st::giftBoxPremiumTextTop
@@ -1451,18 +1511,25 @@ void GiftButton::paint(QPainter &p, float64 craftProgress) {
 		});
 	}
 
-	if (!_button.isEmpty()) {
+	if (!_button.isEmpty() && !price.hidden) {
 		const auto padding = st::giftBoxButtonPadding;
-		p.setPen(unique
+		p.setPen(price.color.isValid()
+			? QPen(price.color)
+			: unique
 			? QPen(QColor(255, 255, 255))
 			: premium
-			? st::windowActiveTextFg
-			: st::creditsFg);
-		_price.draw(p, {
-			.position = (_button.topLeft()
-				+ QPoint(padding.left(), padding.top())),
-			.availableWidth = _price.maxWidth(),
-		});
+			? st::windowActiveTextFg->p
+			: st::creditsFg->p);
+		if (price.changed) {
+			p.setFont(st::semiboldFont);
+			p.drawText(_button, price.text, style::al_center);
+		} else {
+			_price.draw(p, {
+				.position = (_button.topLeft()
+					+ QPoint(padding.left(), padding.top())),
+				.availableWidth = _price.maxWidth(),
+			});
+		}
 
 		if (!_byStars.isEmpty()) {
 			p.setPen(st::creditsFg);

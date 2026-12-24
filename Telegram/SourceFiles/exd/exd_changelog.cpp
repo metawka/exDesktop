@@ -2,6 +2,7 @@
 #include "exd/exd_loading_skeleton.h"
 #include "exd/exd_grouped_row.h"
 #include "exd/exd_update_box.h"
+#include "exd/exd_wide_settings.h"
 
 #include "base/call_delayed.h"
 #include "boxes/translate_box.h"
@@ -243,7 +244,7 @@ void Fill(
 		auto title = Ui::Text::Bold(u"exDesktop "_q + release.version);
 		if (release.date.isValid()) {
 			title.append(QString::fromUtf8("  \xC2\xB7  ")).append(
-				QLocale().toString(release.date, QLocale::LongFormat));
+				langDayOfMonthFull(release.date));
 		}
 		const auto row = style::Md3Grouped()
 			? Md3::AddGroupedCard(content, QMargins(
@@ -344,7 +345,13 @@ void Start() {
 	}) | rpl::take(1) | rpl::on_next([](Main::Session *session) {
 		const auto seen = Int(u"changelog_seen"_q);
 		const auto current = CurrentKey();
-		if (seen >= current || (!seen && !Bool(u"wizard_shown"_q))) {
+		const auto fresh = !seen && !Bool(u"wizard_shown"_q);
+		if (fresh) {
+			Config::Instance().setBool(
+				u"settings_wide_intro_shown"_q,
+				true);
+		}
+		if (seen >= current || fresh) {
 			Config::Instance().setInt(u"changelog_seen"_q, current);
 			return;
 		}
@@ -356,8 +363,13 @@ void Start() {
 				if (Md3::ShowIntroIfNeeded(controller)) {
 					return;
 				}
-				Config::Instance().setInt(u"changelog_seen"_q, current);
-				Exd::ShowUpdateBox(controller, true);
+				const auto show = [=] {
+					Config::Instance().setInt(u"changelog_seen"_q, current);
+					Exd::ShowUpdateBox(controller, true);
+				};
+				if (!WideSettings::ShowIntroIfNeeded(controller, show)) {
+					show();
+				}
 			}
 		});
 	}, Instance().lifetime);

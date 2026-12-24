@@ -16,7 +16,12 @@
 #include <QtGui/QPainter>
 #include <QtWidgets/QAbstractButton>
 #include <QtWidgets/QCheckBox>
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QLayout>
+#include <QtWidgets/QLineEdit>
+#include <QtWidgets/QPlainTextEdit>
+#include <QtWidgets/QScrollBar>
+#include <QtWidgets/QStyleOption>
 #include <QtWidgets/QPushButton>
 
 namespace Exd::Kit {
@@ -101,6 +106,341 @@ private:
 	Ui::Animations::Simple _hover;
 	std::unique_ptr<Ui::RippleAnimation> _ripple;
 	bool _over = false;
+
+};
+
+// Field
+class Field final : public QWidget {
+public:
+	Field(QWidget *parent, Fn<void(QString)> changed, Fn<void()> resized)
+	: QWidget(parent)
+	, _line(new QLineEdit(this))
+	, _plain(new QPlainTextEdit(this))
+	, _changed(std::move(changed))
+	, _resized(std::move(resized)) {
+		setMouseTracking(true);
+		setCursor(Qt::IBeamCursor);
+		setFocusPolicy(Qt::StrongFocus);
+		setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+		setFont(st::normalFont->f);
+		_line->setFrame(false);
+		_line->setTextMargins(0, 0, 0, 0);
+		_plain->setFrameShape(QFrame::NoFrame);
+		_plain->setTabChangesFocus(true);
+		_plain->document()->setDocumentMargin(0);
+		_plain->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		_plain->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+		_plain->viewport()->setAutoFillBackground(false);
+		_line->installEventFilter(this);
+		_plain->installEventFilter(this);
+		QObject::connect(_line, &QLineEdit::textChanged, this, [=] {
+			if (single()) {
+				notify();
+			}
+		});
+		QObject::connect(_plain, &QPlainTextEdit::textChanged, this, [=] {
+			if (!single()) {
+				limit();
+				notify();
+			}
+		});
+		QObject::connect(
+			_plain->verticalScrollBar(),
+			&QScrollBar::valueChanged,
+			this,
+			[=] { fitScroll(); });
+		refreshColors();
+		refreshMode();
+	}
+
+	[[nodiscard]] QString text() const {
+		return single() ? _line->text() : _plain->toPlainText();
+	}
+	void setText(const QString &text) {
+		if (this->text() != text) {
+			if (single()) {
+				_line->setText(text);
+			} else {
+				_plain->setPlainText(text);
+				_plain->moveCursor(QTextCursor::End);
+			}
+		}
+	}
+	void setInitial(const QString &text) {
+		const auto line = QSignalBlocker(_line);
+		const auto plain = QSignalBlocker(_plain);
+		setText(text);
+		relayout();
+	}
+	void setPlaceholder(const QString &text) {
+		_line->setPlaceholderText(text);
+		_plain->setPlaceholderText(text);
+		setAccessibleName(text);
+	}
+	void setPassword(bool password) {
+		_password = password;
+		_line->setEchoMode(password ? QLineEdit::Password : QLineEdit::Normal);
+		refreshMode();
+	}
+	void setSingle(bool single) {
+		_singleLine = single;
+		refreshMode();
+	}
+	void setMaxLines(int lines) {
+		_maxLines = std::max(lines, 1);
+		refreshMode();
+	}
+	void setMaxLength(int length) {
+		_maxLength = std::max(length, 0);
+		_line->setMaxLength(_maxLength);
+		limit();
+	}
+	void setRange(int from, int till) {
+		if (single()) {
+			if (from == till) {
+				_line->setCursorPosition(from);
+			} else {
+				_line->setSelection(from, till - from);
+			}
+			return;
+		}
+		const auto size = int(_plain->toPlainText().size());
+		auto cursor = _plain->textCursor();
+		cursor.setPosition(std::clamp(from, 0, size));
+		cursor.setPosition(std::clamp(till, 0, size), QTextCursor::KeepAnchor);
+		_plain->setTextCursor(cursor);
+	}
+	void refreshColors() {
+		const auto apply = [&](QWidget *widget) {
+			widget->setFont(font());
+			auto palette = widget->palette();
+			palette.setColor(
+				QPalette::Text,
+				OwnColor(this).value_or(st::windowFg->c));
+			palette.setColor(QPalette::Base, Qt::transparent);
+			palette.setColor(QPalette::Highlight, st::windowBgActive->c);
+			palette.setColor(QPalette::HighlightedText, st::windowFgActive->c);
+			if (!testAttribute(Qt::WA_SetPalette)) {
+				palette.setColor(
+					QPalette::PlaceholderText,
+					st::windowSubTextFg->c);
+			}
+			widget->setPalette(palette);
+		};
+		apply(_line);
+		apply(_plain);
+		update();
+	}
+
+	QSize sizeHint() const override {
+		const auto height = QFontMetrics(font()).lineSpacing();
+		const auto lines = single()
+			? 1
+			: std::clamp(
+				int(std::ceil(_plain->document()->size().height())),
+				1,
+				_maxLines);
+		return QSize(Px(220), height * lines + 2 * Px(11) + 2 * skip());
+	}
+	QSize minimumSizeHint() const override {
+		return QSize(
+			Px(80),
+			QFontMetrics(font()).lineSpacing()
+				+ 2 * Px(11)
+				+ 2 * skip());
+	}
+
+protected:
+	bool eventFilter(QObject *object, QEvent *e) override {
+		const auto type = e->type();
+		if (type == QEvent::KeyPress) {
+			_passed = false;
+			QCoreApplication::sendEvent(this, e);
+			if (!base::take(_passed)) {
+				return true;
+			}
+			e->ignore();
+			return false;
+		} else if (type == QEvent::FocusIn || type == QEvent::FocusOut) {
+			_focused = (type == QEvent::FocusIn);
+			_focus.start(
+				[=] { update(); },
+				_focused ? 0. : 1.,
+				_focused ? 1. : 0.,
+				st::universalDuration);
+			if (!_forwarding) {
+				_forwarding = true;
+				QCoreApplication::sendEvent(this, e);
+				_forwarding = false;
+			}
+		}
+		return false;
+	}
+	void keyPressEvent(QKeyEvent *e) override {
+		_passed = true;
+		e->accept();
+	}
+	void mousePressEvent(QMouseEvent *e) override {
+		active()->setFocus(Qt::MouseFocusReason);
+	}
+	void changeEvent(QEvent *e) override {
+		QWidget::changeEvent(e);
+		if (e->type() == QEvent::FontChange) {
+			_line->setFont(font());
+			_plain->setFont(font());
+			relayout();
+		}
+	}
+	void resizeEvent(QResizeEvent *e) override {
+		const auto inner = pill().marginsRemoved(
+			{ Px(14), Px(11), Px(14), Px(11) });
+		_line->setGeometry(inner);
+		_plain->setGeometry(inner);
+		fitScroll();
+		if (e->oldSize().width() != width()) {
+			relayout();
+		}
+	}
+	void paintEvent(QPaintEvent *e) override {
+		auto p = QPainter(this);
+		if (!PlainBackground(this)) {
+			auto option = QStyleOption();
+			option.initFrom(this);
+			style()->drawPrimitive(QStyle::PE_Widget, &option, &p, this);
+			return;
+		}
+		p.setRenderHint(QPainter::Antialiasing);
+		const auto focus = _focus.value(_focused ? 1. : 0.);
+		const auto radius = Px(14) * 1.;
+		p.setPen(Qt::NoPen);
+		p.setBrush(anim::color(
+			st::windowBg->c,
+			st::windowFg->c,
+			.1 + .02 * focus));
+		p.drawRoundedRect(pill(), radius, radius);
+		if (focus > 0.) {
+			const auto line = style::ConvertScaleExact(1.5);
+			auto color = st::windowBgActive->c;
+			color.setAlphaF(color.alphaF() * focus);
+			p.setPen(QPen(color, line));
+			p.setBrush(Qt::NoBrush);
+			p.drawRoundedRect(
+				QRectF(pill()).marginsRemoved(
+					QMarginsF(line, line, line, line) / 2.),
+				radius - line / 2.,
+				radius - line / 2.);
+		}
+	}
+
+private:
+	[[nodiscard]] int skip() const {
+		return PlainBackground(this) ? Px(4) : 0;
+	}
+	[[nodiscard]] QRect pill() const {
+		if (!PlainBackground(this)) {
+			return rect();
+		}
+		auto side = 0;
+		for (auto up = parentWidget(); up; up = up->parentWidget()) {
+			if (up->property("exdSheet").toBool()) {
+				const auto left = mapTo(up, QPoint()).x();
+				const auto right = up->width() - left - width();
+				side = (std::min(left, right) < Px(8)) ? Px(16) : 0;
+				break;
+			}
+		}
+		return rect().marginsRemoved({ side, skip(), side, skip() });
+	}
+	[[nodiscard]] bool single() const {
+		return _singleLine || _password || (_maxLines == 1);
+	}
+	[[nodiscard]] QWidget *active() const {
+		return single()
+			? static_cast<QWidget*>(_line)
+			: static_cast<QWidget*>(_plain);
+	}
+	void refreshMode() {
+		const auto now = single();
+		if (_shown == now) {
+			relayout();
+			return;
+		}
+		const auto text = _shown.value_or(false)
+			? _line->text()
+			: _plain->toPlainText();
+		const auto focused = _focused;
+		_shown = now;
+		{
+			const auto line = QSignalBlocker(_line);
+			const auto plain = QSignalBlocker(_plain);
+			if (now) {
+				_line->setText(QString(text).replace('\n', ' '));
+			} else {
+				_plain->setPlainText(text);
+			}
+		}
+		_line->setVisible(now);
+		_plain->setVisible(!now);
+		setFocusProxy(active());
+		if (focused) {
+			active()->setFocus();
+		}
+		relayout();
+	}
+	void limit() {
+		if (_maxLength < 0 || single()) {
+			return;
+		}
+		const auto text = _plain->toPlainText();
+		if (text.size() <= _maxLength) {
+			return;
+		}
+		const auto blocker = QSignalBlocker(_plain);
+		const auto position = _plain->textCursor().position();
+		_plain->setPlainText(text.left(_maxLength));
+		auto cursor = _plain->textCursor();
+		cursor.setPosition(std::min(position, _maxLength));
+		_plain->setTextCursor(cursor);
+	}
+	void notify() {
+		relayout();
+		if (_changed) {
+			_changed(text());
+		}
+	}
+	void fitScroll() {
+		const auto lines = int(std::ceil(
+			_plain->document()->size().height()));
+		if (lines <= _maxLines && _plain->verticalScrollBar()->value()) {
+			_plain->verticalScrollBar()->setValue(0);
+		}
+	}
+	void relayout() {
+		const auto wanted = sizeHint().height();
+		if (_wanted == wanted) {
+			return;
+		}
+		_wanted = wanted;
+		updateGeometry();
+		if (_resized) {
+			_resized();
+		}
+	}
+
+	QLineEdit *_line = nullptr;
+	QPlainTextEdit *_plain = nullptr;
+	const Fn<void(QString)> _changed;
+	const Fn<void()> _resized;
+	std::optional<bool> _shown;
+	bool _singleLine = false;
+	bool _password = false;
+	bool _focused = false;
+	bool _passed = false;
+	bool _forwarding = false;
+	int _maxLines = 6;
+	int _maxLength = -1;
+	int _wanted = 0;
+	Ui::Animations::Simple _focus;
 
 };
 

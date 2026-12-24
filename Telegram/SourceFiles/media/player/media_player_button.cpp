@@ -373,6 +373,11 @@ void SettingsButton::setSpeed(float64 speed) {
 	}
 }
 
+void SettingsButton::setExdChip() {
+	_exdChip = true;
+	update();
+}
+
 void SettingsButton::setQuality(Media::VideoQuality quality) {
 	if (_quality != quality) {
 		_quality = quality;
@@ -404,6 +409,36 @@ void SettingsButton::onStateChanged(State was, StateChangeSource source) {
 
 void SettingsButton::paintEvent(QPaintEvent *e) {
 	auto p = QPainter(this);
+	if (_exdChip) {
+		const auto over = _overAnimation.value(isOver() ? 1. : 0.);
+		const auto active = _activeAnimation.value(_active ? 1. : 0.);
+		if (const auto shown = std::max(over, active); shown > 0.) {
+			auto hq = PainterHighQualityEnabler(p);
+			p.setPen(Qt::NoPen);
+			p.setBrush(QColor(255, 255, 255, int(26 * shown)));
+			p.drawRoundedRect(rect(), _st.rippleRadius, _st.rippleRadius);
+		}
+		const auto speed = QString::number(
+			base::SafeRound(_speed * 10) / 10.) + QChar(0xD7);
+		const auto quality = _quality.height
+			? (QString::number(_quality.height) + 'p')
+			: QString();
+		p.setFont(_st.font);
+		p.setPen(anim::color(_st.fg, _st.activeFg, active));
+		if (quality.isEmpty()) {
+			p.drawText(rect(), speed, style::al_center);
+			return;
+		}
+		const auto skip = style::ConvertScale(12);
+		const auto full = _st.font->width(speed)
+			+ skip
+			+ _st.font->width(quality);
+		const auto left = (width() - full) / 2;
+		const auto top = (height() - _st.font->height) / 2 + _st.font->ascent;
+		p.drawText(left, top, speed);
+		p.drawText(left + full - _st.font->width(quality), top, quality);
+		return;
+	}
 
 	paintRipple(
 		p,

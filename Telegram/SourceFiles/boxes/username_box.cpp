@@ -19,6 +19,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/sender.h"
 #include "ui/layers/generic_box.h"
 #include "ui/text/text_variant.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/special_fields.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/follow_slide_wrap.h"
@@ -96,6 +97,7 @@ UsernameEditor::UsernameEditor(
 
 	connect(_username, &Ui::MaskedInputField::changed, [=] { changed(); });
 
+	_username->setProperty("exdMd3Plain", true);
 	resize(width(), (_padding.top() + _username->height()));
 }
 
@@ -122,10 +124,13 @@ void UsernameEditor::setEnabled(bool value) {
 }
 
 void UsernameEditor::resizeEvent(QResizeEvent *e) {
+	const auto shift = _username->property("exdMd3Field").toBool()
+		? style::ConvertScale(14)
+		: 0;
 	_username->resize(
-		width() - _padding.left() - _padding.right(),
+		width() - _padding.left() - _padding.right() + 2 * shift,
 		_username->height());
-	_username->moveToLeft(_padding.left(), _padding.top());
+	_username->moveToLeft(_padding.left() - shift, _padding.top());
 }
 
 rpl::producer<> UsernameEditor::save() {
@@ -322,6 +327,7 @@ void UsernamesBox(
 	const auto editor = box->addRow(
 		object_ptr<UsernameEditor>(box, peer),
 		style::margins());
+	Ui::SetupGroupedRowBackground(editor);
 	editor->setEnabled(!isBot);
 	box->setFocusCallback([=] { editor->setInnerFocus(); });
 

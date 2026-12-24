@@ -6,6 +6,9 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "boxes/sticker_set_box.h"
+
+#include "exd/exd_widgets.h"
+#include <QtCore/QJsonObject>
 #include <QtGui/QClipboard>
 #include <QtGui/QGuiApplication>
 
@@ -2461,6 +2464,14 @@ void StickerSetBox::Inner::paintSticker(
 		QPoint position,
 		bool paused,
 		crl::time now) const {
+	const auto exdRow = Exd::Widgets::RowScope("sticker", p, QRect(position, _singleSize), [&] {
+		return QJsonObject{
+			{ u"document_id"_q, QString::number(_elements[index].document->id) },
+		};
+	});
+	if (exdRow.replaced()) {
+		return;
+	}
 	if (_dragging.index != index) {
 		const auto over = _elements[index].overAnimation.value(
 			(index == _selected) ? 1. : 0.);

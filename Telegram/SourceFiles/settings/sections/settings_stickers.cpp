@@ -70,18 +70,31 @@ private:
 	void load(uint64 offset, int seen, int stickerCount, int emojiCount);
 
 	MTP::Sender _api;
+	uint64 _sessionId = 0;
 	mtpRequestId _request = 0;
 	rpl::lifetime _lifetime;
 
 };
 
+[[nodiscard]] auto &CreatedPacksCache() {
+	static auto result = base::flat_map<uint64, std::pair<int, int>>();
+	return result;
+}
+
 CreatedPacks::CreatedPacks(not_null<Main::Session*> session)
-: _api(&session->mtp()) {
-	auto &stickers = session->data().stickers();
+: _api(&session->mtp())
+, _sessionId(session->uniqueId()) {
+	const auto &cache = CreatedPacksCache();
+	const auto i = cache.find(_sessionId);
+	if (i != end(cache)) {
+		stickers = i->second.first;
+		emoji = i->second.second;
+	}
+	auto &updates = session->data().stickers();
 	rpl::single() | rpl::then(
 		rpl::merge(
-			stickers.updated(StickersType::Stickers),
-			stickers.updated(StickersType::Emoji))
+			updates.updated(StickersType::Stickers),
+			updates.updated(StickersType::Emoji))
 	) | rpl::on_next([=] {
 		_api.request(_request).cancel();
 		load(0, 0, 0, 0);
@@ -111,6 +124,7 @@ void CreatedPacks::load(
 		}
 		const auto total = seen + int(sets.size());
 		if (next == offset || total >= result.data().vcount().v) {
+			CreatedPacksCache()[_sessionId] = { stickerCount, emojiCount };
 			emoji = emojiCount;
 			stickers = stickerCount;
 		} else {
@@ -137,6 +151,13 @@ public:
 	[[nodiscard]] auto selectedListValue()
 		-> rpl::producer<Info::SelectedItems> override;
 	void selectionAction(Info::SelectionAction action) override;
+
+	void showFinished() override {
+		if (_tabs && !this->controller()->highlightControlId().isEmpty()) {
+			_tab = (&Meta == &kEmoji) ? u"emoji"_q : u"stickers"_q;
+		}
+		Section<StickerPage<Title, Meta>>::showFinished();
+	}
 
 	void sectionSaveState(std::any &state) override {
 		state = _tab.current();

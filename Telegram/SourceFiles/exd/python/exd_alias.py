@@ -1,3 +1,4 @@
+import collections
 import json
 
 import _extera
@@ -65,10 +66,11 @@ def _none(call):
 
 class Alias:
     def __init__(self, function, this=_none, args=None, read=None, write=None, match=None, only=None,
-                 change=None, late=False):
+                 change=None, late=False, back=None, default=None, early=False):
         self.function, self.this, self.args = function, this, args or (lambda call: [])
         self.read, self.write = read or (lambda value: value), write or (lambda value: value)
         self.match, self.only, self.change, self.late = match, only, change, late
+        self.back, self.default, self.early = back, default, early
 
 
 def _flip(value):
@@ -208,7 +210,10 @@ class Found:
         import base_plugin
 
         def shown(element):
-            this, args = self.build(element)
+            built = self.build(element)
+            if built is None:
+                return
+            this, args = built
             param = base_plugin.VirtualParam(list(args), this, target)
             _call(handler, "before_hooked_method", param)
             if param.returnEarly:
@@ -520,6 +525,124 @@ def _web(call):
     return exd_hook_sites.instance("WebView")
 
 
+def _choice(element):
+    rows = [item.text for item in element.find_all("Ui::Radio(button|enum).*", visible="any") if item.text]
+    return (_sheet(element), [rows, None]) if rows else None
+
+
+def _bag(**fields):
+    value = type("Bag", (exd_java.JavaObject,), {})()
+    value.__dict__.update(fields)
+    return value
+
+
+def _within(element, prefix, depth=8):
+    for _ in range(depth):
+        element = element.parent() if element is not None else None
+        if element is None:
+            return False
+        if element.cls.startswith(prefix):
+            return True
+    return False
+
+
+def _root(call):
+    import tgnet_bridge
+    return tgnet_bridge.navigation.root()
+
+
+def _gift_button(call):
+    import android_views
+    button = android_views.ImageView(None)
+    button.setContentDescription("Gift")
+    return [button, None]
+
+
+def _seek(action):
+    def build(call):
+        point = getattr(call.args[1], "_data", {}) if len(call.args) > 1 else {}
+        return [exd_java.MotionEvent(action, float(point.get("x") or 0), float(point.get("y") or 0))]
+    return build
+
+
+def _kicked(call):
+    chat = _chat(call.args[0])
+    return bool(getattr(chat, "kicked", False))
+
+
+def _extra_width(call, param):
+    try:
+        extra = int(param.getResult() or 0)
+    except (TypeError, ValueError):
+        return None
+    return int(call.result) + extra if extra else None
+
+
+_closed = collections.OrderedDict()
+
+
+def _box(call):
+    element = call.this.element if call.this else None
+    if element is None:
+        return None
+    _closed[element.id] = True
+    while len(_closed) > 64:
+        _closed.popitem(last=False)
+    return _sheet(element)
+
+
+def _left(call):
+    element = call.this.element if call.this else None
+    return element is not None and element.id not in _closed
+
+
+def _with_gifts(call):
+    element = call.this.element if call.this else None
+    return element is not None and bool(element.find("Info::PeerGifts::GiftButton", visible="any"))
+
+
+def _left_sheet(call):
+    return _sheet(call.this.element)
+
+
+def _full_name(call):
+    return " ".join(_text_of(value) for value in call.args[:2] if _text_of(value))
+
+
+def _renamed(call, param, first):
+    name = param.getResult()
+    if name is None or str(name) == first:
+        return None
+    return [str(name), "", *call.args[2:]]
+
+
+FLAG_SECURE = 8192
+
+
+def _secure(call, param, first):
+    kept = not param.returnEarly and bool(int(param.args[0] or 0) & FLAG_SECURE)
+    return [call.args[0], kept] if kept != bool(call.args[1]) else None
+
+
+def _window(call):
+    import exd_hook_sites
+    return exd_hook_sites.instance("Window")
+
+
+def _plain_owner():
+    owner = exd_java._MessageOwner({})
+    owner.flags2 = 0
+    return owner
+
+
+def _topic(call):
+    return _bag(id=0, title="", unread_count=0)
+
+
+def _own_account(call):
+    return _open_fragment() or _fragment()
+
+
 _LISTS = ("Dialogs::InnerWidget", "HistoryInner", "HistoryView::ListWidget")
 
 
@@ -542,7 +665,7 @@ TABLE = {
     ("TextSettingsCell", "setTextAndValue"): Cell("Ui::SettingsButton", lambda e: [e.text, "", True]),
     ("TextCheckCell", "setTextAndCheck"): Cell("Ui::SettingsButton", lambda e: [e.text, False, True]),
     ("TextCheckCell", "setTextAndValueAndCheck"): Cell(
-        "DetailedSettingsButton", lambda e: [e.text, "", False, True, True]),
+        ".*DetailedSettingsButton", lambda e: [e.text, "", False, True, True]),
     ("HeaderCell", "setText"): Cell("Ui::FlatLabel", lambda e: [e.text], lambda e: _is_header(e)),
     ("ChatActivityEnterView", "dispatchDraw"): Drawn(("HistoryWidget", "HistoryView::ChatWidget"), _composer),
     ("ChatAvatarContainer", "dispatchDraw"): Drawn("HistoryView::TopBarWidget", _avatar_box),
@@ -577,7 +700,8 @@ TABLE = {
                                   change=lambda c, p: [str(p.args[1]), *c.args[1:]]),
     ("ItemOptions", "addIf"): Alias("Ui::PopupMenu::addAction", _options,
                                     lambda c: [True, 0, _text_of(c.args[0]), None], match="QString", only=_has_text),
-    ("ItemOptions", "makeOptions"): Alias("Ui::PopupMenu::popup", _none, lambda c: [_fragment(), _view(c)]),
+    ("ItemOptions", "makeOptions"): Alias("Ui::PopupMenu::popup", _none, lambda c: [_fragment(), _view(c)],
+                                         match="TriggeredSource"),
     ("MediaController", "playMessageAtIndex"): Alias(
         "Media::Player::Instance::moveInPlaylist", _controller("MediaController"), lambda c: [int(c.args[1])]),
     ("MediaDataController", "addRecentGif"): Alias(
@@ -602,7 +726,7 @@ TABLE = {
         "HistoryView::Message::animateReaction",
         args=lambda c: [_fragment(), None, _cell(c), None, 0.0, 0.0, None, 0, 0]),
     ("DownloadController", "canDownloadMedia"): Alias(
-        "Data::AutoDownload::Should", _controller("DownloadController"), lambda c: [None],
+        "Data::AutoDownload::Should", _controller("DownloadController"), lambda c: [_plain_owner()],
         lambda v: int(bool(v)), bool, match="PhotoData"),
     ("PopupWindow", "showAtLocation"): Found("Ui::PopupMenu", lambda e: (_popup(e), [None, 51, e.x, e.y])),
     ("PopupWindow", "showAsDropDown"): Found("Ui::PopupMenu", lambda e: (_popup(e), [None, e.x, e.y])),
@@ -678,6 +802,150 @@ TABLE = {
     ("EmojiView", "updateColors"): Alias("ChatHelpers::EmojiListWidget::refreshSearchColors", _view),
     ("ActionBarMenuItem", "closeSearchField"): Alias("Dialogs::Widget::cancelSearch", _view, lambda c: [True]),
     ("ActionBarMenuItem", "toggleSearch"): Alias("Dialogs::Widget::processSearchFocusChange", _view, lambda c: [True]),
+    ("DialogsActivity", "switchToCurrentSelectedMode"): Alias(
+        "Dialogs::Widget::switchToChatsFilter", _root, lambda c: [False]),
+    ("DialogsActivity", "openAccountSelector"): Alias(
+        "Window::MainMenu::setupAccounts", _root, lambda c: [_view(c)], late=True, default=lambda c: False),
+    ("DialogsActivity", "hideActionMode"): Alias("Dialogs::Selection::clear", _root, lambda c: [True]),
+    ("DialogsActivity", "createActionMode"): Alias("Dialogs::Selection::setupBar", _root, lambda c: [None], late=True),
+    ("EmojiView", "setAllow"): Alias(
+        "ChatHelpers::TabbedSelector::setCurrentPeer", _view, lambda c: [True, True, False], late=True),
+    ("EmojiView", "checkGridVisibility"): Alias(
+        "ChatHelpers::TabbedSelector::switchTab", _view, lambda c: [0, 0], late=True),
+    ("ChatMessageCell", "getExtraTimeX"): Alias(
+        "HistoryView::Message::infoWidth", _cell, lambda c: [], late=True, default=lambda c: 0, back=_extra_width),
+    ("ChatMessageCell", "calcBackgroundWidth"): Alias(
+        "HistoryView::Message::infoWidth", _cell, lambda c: [0, int(c.result), 0], late=True,
+        back=lambda c, p: int(p.args[1]) if int(p.args[1]) != int(c.result) else None),
+    ("ChatMessageCell", "checkRoundSeekbar"): (
+        Alias("HistoryView::Gif::startRoundSeeking", _named("ChatMessageCell"), _seek(0), lambda v: True),
+        Alias("HistoryView::Gif::updateRoundSeeking", _named("ChatMessageCell"), _seek(2), lambda v: True)),
+    ("ListAdapter", "moveElementToStart"): Alias(
+        "Data::ChatFilters::moveAllToFront", _named("ListAdapter"), lambda c: [0]),
+    ("ChatActivity", "updateChatListViewTopPadding"): Alias(
+        "HistoryWidget::updateHistoryGeometry", lambda c: _open_fragment(), late=True),
+    ("ChatActivity", "animateToNextChat"): Alias(
+        "HistoryView::PullToNextChannel::jumpTo", lambda c: _open_fragment()),
+    ("ActionBar", "setBackButtonDrawable"): Alias(
+        "HistoryView::TopBarWidget::updateControlsVisibility",
+        lambda c: _own_account(c).getActionBar(), lambda c: [None], late=True),
+    ("ChatActionCell", "drawReactionsLayoutOverlay"): Alias(
+        "HistoryView::Reactions::InlineList::paint", _named("ChatActionCell"), lambda c: [None, 1.0]),
+    ("PhotoViewer", "updateQualityItems"): Alias(
+        "Media::View::OverlayWidget::playbackControlsQualities", _named("PhotoViewer"), late=True),
+    ("PhotoViewer", "openPhotoForSelect"): Found(
+        "SendFilesBox", lambda e: (_named("PhotoViewer")(None), [exd_java.ArrayList(), 0, 0, False, None, _open_fragment()])),
+    ("AdminLogFilterAlert2", "onClick"): Alias(
+        "AdminLog::Widget::applyFilter", _named("AdminLogFilterAlert2"), lambda c: [None, None, 0, 0.0, 0.0], late=True),
+    ("AdminLogFilterAlert2", "fillItems"): Alias(
+        "AdminLog::InnerWidget::showFilter", _named("AdminLogFilterAlert2"),
+        lambda c: [exd_java.ArrayList(), None], late=True),
+    ("ChannelAdminLogActivity", "filterDeletedMessages"): Alias(
+        "AdminLog::InnerWidget::addEvents", _named("ChannelAdminLogActivity"), late=True),
+    ("WebActionBar", "setTitle"): Alias(
+        "Ui::BotWebView::Panel::setTitle", _named("WebActionBar"), lambda c: [0, ""], late=True),
+    ("WebActionBar", "setColors"): (
+        Alias("Ui::BotWebView::Panel::processHeaderColor", _named("WebActionBar"), lambda c: [0, 0, False], late=True),
+        Alias("Ui::BotWebView::Panel::updateColorOverrides", _named("WebActionBar"), lambda c: [0, 0, False], late=True)),
+    ("ContextLinkCell", "setLink"): tuple(
+        Alias("InlineBots::Layout::internal::%s::initDimensions" % kind, _named("ContextLinkCell"),
+              lambda c: [None, None, True, False, False], late=True) for kind in ("Photo", "Gif", "Article")),
+    ("MessagesController", "processNewDifferenceParams"): Alias(
+        "Api::Updates::differenceDone", _controller("MessagesController"), lambda c: [-1, -1, -1, -1], late=True),
+    ("TopicsController", "saveTopics"): Alias(
+        "Data::Forum::reorderLastTopics", _named("TopicsController"), late=True),
+    ("DialogCell", "setForumTopic"): Alias(
+        "Data::ForumTopic::applyTopic", _named("DialogCell"), lambda c: [_topic(c), 0, None, False, False], late=True),
+    ("SharedPhotoVideoCell2", "setMessageObject"): (
+        Alias("Overview::Layout::Photo::initDimensions", _named("SharedPhotoVideoCell2"), lambda c: [None, 3], late=True),
+        Alias("Overview::Layout::Video::initDimensions", _named("SharedPhotoVideoCell2"), lambda c: [None, 3], late=True)),
+    ("SharedMediaLayout", "updateFastScrollVisibility"): Alias(
+        "Info::Media::ListWidget::resizeGetHeight", _view,
+        lambda c: [_bag(selectedType=0, fastScrollEnabled=True), False], late=True),
+    ("ChatActivityEnterView", "setStickersExpanded"): (
+        Alias("HistoryWidget::pushTabbedSelectorToThirdSection", _enter, lambda c: [True, True, False],
+              lambda v: None, lambda v: False),
+        Alias("HistoryView::ComposeControls::pushTabbedSelectorToThirdSection", _enter, lambda c: [True, True, False],
+              lambda v: None, lambda v: False)),
+    ("ChatActivityEnterView", "addView"): (
+        Alias("HistoryWidget::refreshSendGiftToggle", _enter, _gift_button),
+        Alias("HistoryView::ComposeControls::refreshSendGiftToggle", _enter, _gift_button)),
+    ("ActionBarPopupWindowLayout", "setBackAlpha"): Alias(
+        "Ui::PopupMenu::prepareCache", _view, lambda c: [255], late=True),
+    ("AboutLinkCell", "setTextAndValue"): Cell(
+        "Ui::FlatLabel", lambda e: [e.text, "", False], lambda e: _within(e, "Info::Profile::")),
+    ("FragmentSearchField", "checkCloseButtonVisible"): Alias("Dialogs::Widget::updateCancelSearch", _view, late=True),
+    ("FragmentSearchField", "updateColors"): Alias("Ui::SearchFieldController::createField", _view, late=True),
+    ("SearchTextWatcher", "toggleSearch"): Alias(
+        "ChatHelpers::EmojiListWidget::showSearchResults", _named("SearchTextWatcher"), lambda c: [True], late=True),
+    ("BotWebViewSheet", "onCheckDismissByUser"): Alias(
+        "Ui::BotWebView::Panel::closeWithConfirmation", _named("BotWebViewSheet"), read=lambda v: True),
+    ("Sheet", "dismiss"): Alias("Iv::Controller::close", _named("Sheet"), lambda c: [True]),
+    ("AvatarView", "setImage"): Alias(
+        "PeerData::loadUserpic", _named("AvatarView"),
+        lambda c: [None, None, None, None, None, None, None, 0, _peer(c.this)], late=True),
+    ("ImageReceiver", "setImage"): Alias(
+        "PeerData::loadUserpic", _named("ImageReceiver"),
+        lambda c: [None, None, None, None, None, None, None, 0, _peer(c.this), 0], late=True),
+    ("ChatObject", "isKickedFromChat"): Alias(
+        "Data::CanSendAnyOf", args=lambda c: [_chat(c.args[0])], match="PeerData", only=_is_chat, late=True,
+        default=_kicked, back=lambda c, p: False if p.getResult() is True and not _kicked(c) else None),
+    ("AnimatedLinearLayout", "setViewVisible"): Alias(
+        "HistoryView::BusinessBotStatus::show", _named("AnimatedLinearLayout"), lambda c: [None, True, True]),
+    ("ApplicationLoader", "isNetworkOnline"): Alias(
+        "Window::ConnectionState::refreshState", late=True, default=lambda c: True),
+    ("StoryViewer", "allowScreenshots"): Alias(
+        "Media::View::OverlayWidget::refreshScreenshotProtection", _named("StoryViewer"),
+        lambda c: [not bool(c.args[0])]),
+    ("BottomSheet", "dismiss"): (
+        Alias("Ui::BoxLayerWidget::closeBox", _box),
+        Alias("Ui::BoxLayerWidget::closeHook", _left_sheet, only=_left)),
+    ("BottomSheet", "dismissWithButtonClick"): Alias("Ui::BoxLayerWidget::closeBox", _box, lambda c: [0], late=True),
+    ("AnimatedTextView", "setText"): Alias(
+        "Ui::NumbersAnimation::setText", _named("AnimatedTextView"), lambda c: [_text_of(c.args[0]), True],
+        change=lambda c, p: [str(p.args[0]), c.args[1]]),
+    ("ItemOptions", "addGap"): Alias("Ui::PopupMenu::addSeparator", _options, late=True),
+    ("ContactsController", "formatName"): Alias(
+        "UserData::setName", args=lambda c: [_text_of(c.args[0]), _text_of(c.args[1])], early=True,
+        default=_full_name, change=_renamed),
+    ("MediaDataController", "getRecentStickers"): Alias(
+        "ChatHelpers::StickersListWidget::refreshRecentStickers", _controller("MediaDataController"),
+        lambda c: [0, False], late=True, default=lambda c: exd_java.ArrayList()),
+    ("MediaDataController", "getRecentStickersNoCopy"): Alias(
+        "ChatHelpers::StickersListWidget::refreshRecentStickers", _controller("MediaDataController"),
+        lambda c: [0], late=True, default=lambda c: exd_java.ArrayList()),
+    ("MediaController", "isDownloadingCurrentMessage"): Alias(
+        "DocumentData::loading", _controller("MediaController"), late=True, default=lambda c: bool(c.result)),
+    ("MessagesController", "getChatFull"): Alias(
+        "ApiWrap::processFullPeer", _controller("MessagesController"), lambda c: [abs(_peer_of(c))], only=_is_chat,
+        late=True, default=lambda c: __import__("tgnet_bridge").get_chat_full(abs(_peer_of(c)))),
+    ("ActionBarMenu", "onItemClick"): Alias(
+        "Ui::PopupMenu::handleTriggered", _named("ActionBarMenu"), lambda c: [0], late=True),
+    ("DialogsSearchAdapter", "getItemCount"): Alias(
+        "Dialogs::InnerWidget::searchReceived", _named("DialogsSearchAdapter"), late=True,
+        default=lambda c: int(c.args[3])),
+    ("DialogsActivity", "getPinnedCount"): Alias(
+        "Data::Session::pinnedChatsLimit", _root, match="Data::Folder", late=True, default=lambda c: int(c.result),
+        back=lambda c, p: int(p.getResult()) if p.getResult() is not None and int(p.getResult()) > int(c.result) else None),
+    ("FragmentContextView", "dispatchDraw"): Drawn("Media::Player::Widget", _list_view),
+    ("PlayerCoverView", "onDraw"): Drawn("Exd::FullPlayer::PlayerBox", _list_view),
+    ("TextDetailCell", "setTextWithEmojiAndValue"): Cell(
+        "Ui::FlatLabel", lambda e: [e.text, "", False], lambda e: _within(e, "Info::Profile::")),
+    ("TextDetailCell", "setImage"): Found("Info::Profile::FloatingIcon", lambda e: (_list_view(e), [None])),
+    ("Window", "addFlags"): Alias(
+        "Core::ScreenshotProtection::apply", _window, lambda c: [FLAG_SECURE], only=lambda c: bool(c.args[1]),
+        early=True, change=_secure),
+    ("Window", "setFlags"): Alias(
+        "Core::ScreenshotProtection::apply", _window,
+        lambda c: [FLAG_SECURE if c.args[1] else 0, FLAG_SECURE], early=True, change=_secure),
+    ("SelectGiftsBottomSheet", "dismiss"): (
+        Alias("Ui::BoxLayerWidget::closeBox", _box, only=_with_gifts),
+        Alias("Ui::BoxLayerWidget::closeHook", _left_sheet, only=lambda c: _left(c) and _with_gifts(c))),
+    ("TextDetailProxyCell", "setProxy"): Found("ProxyRow", lambda e: (_list_view(e), [None])),
+    ("ProfileHoursCell", "set"): Found(
+        "Ui::SlideWrap<.*RoundButton.*>", lambda e: (_list_view(e), [None, False, False, False])),
+    ("Builder", "setItems"): Found("Ui::BoxLayerWidget", _choice),
+    ("RichEditor", "onBackPressed"): Alias("Iv::Editor::WindowHost::close", _named("RichEditor"), lambda c: [True]),
 }
 
 
@@ -755,13 +1023,37 @@ def _install(plugin, alias, key, target, handler):
         if param.getResult() != first:
             call.result = alias.write(param.getResult())
     def late(call):
+        if alias.only is not None and not alias.only(call):
+            return
         param = param_of(call)
+        if param is None:
+            return
+        first = alias.default(call) if alias.default is not None else None
         _call(handler, "before_hooked_method", param)
         if not param.returnEarly:
+            param.setResult(first)
             _call(handler, "after_hooked_method", param)
+        if alias.back is not None:
+            value = alias.back(call, param)
+            if value is not None:
+                call.result = value
+    def early(call):
+        if alias.only is not None and not alias.only(call):
+            return
+        param = param_of(call)
+        if param is None:
+            return
+        first = alias.default(call) if alias.default is not None else None
+        _call(handler, "before_hooked_method", param)
+        if not param.returnEarly:
+            param.setResult(first)
+            _call(handler, "after_hooked_method", param)
+        values = alias.change(call, param, first)
+        if values is not None:
+            call.args = list(values)
     wanted = {"before": before if _wants(handler, "before_hooked_method") else None,
               "after": after if _wants(handler, "after_hooked_method") else None}
-    phases = {"after": late} if alias.late else wanted if any(wanted.values()) else {"after": after}
+    phases = {"before": early} if alias.early else {"after": late} if alias.late else wanted if any(wanted.values()) else {"after": after}
     try:
         return exd_ui.functions._attach(alias.function, phases, _variant(alias))
     except (exd_ui.UiError, PermissionError) as error:

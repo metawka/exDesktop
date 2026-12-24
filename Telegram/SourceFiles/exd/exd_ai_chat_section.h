@@ -6,6 +6,8 @@ class SessionController;
 
 namespace Exd {
 
-void ShowAiChatSection(not_null<Window::SessionController*> controller);
+void ShowAiChatSection(
+	not_null<Window::SessionController*> controller,
+	const QString &topic = QString());
 
 } // namespace Exd

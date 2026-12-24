@@ -35,6 +35,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/controls/userpic_button.h"
 #include "ui/text/format_values.h"
 #include "ui/toast/toast.h"
+#include "ui/widgets/buttons.h"
 #include "ui/widgets/fields/input_field.h"
 #include "ui/widgets/fields/special_fields.h"
 #include "ui/widgets/checkbox.h"
@@ -558,6 +559,11 @@ GroupInfoBox::GroupInfoBox(
 
 void GroupInfoBox::prepare() {
 	setMouseTracking(true);
+	if (style::Md3Grouped()) {
+		setTitle((_type == Type::Channel)
+			? tr::lng_create_channel_title()
+			: tr::lng_create_group_title());
+	}
 
 	_photo.create(
 		this,
@@ -659,6 +665,24 @@ void GroupInfoBox::prepare() {
 		});
 	}
 
+	if (style::Md3Grouped()) {
+		const auto skip = style::ConvertScale(8);
+		_title->setProperty("exdMd3Plain", true);
+		Ui::SetupGroupedRowBackground(
+			_photo.data(),
+			style::margins(0, skip, 0, skip));
+		if (_description) {
+			_description->setProperty("exdMd3Plain", true);
+			Ui::SetupGroupedRowBackground(
+				_description.data(),
+				style::margins(
+					0,
+					style::ConvertScale(4),
+					0,
+					style::ConvertScale(4)));
+		}
+	}
+
 	updateMaxHeight();
 }
 
@@ -669,38 +693,38 @@ void GroupInfoBox::setInnerFocus() {
 void GroupInfoBox::resizeEvent(QResizeEvent *e) {
 	BoxContent::resizeEvent(e);
 
-	_photo->moveToLeft(
-		st::boxPadding.left() + st::newGroupInfoPadding.left(),
-		st::boxPadding.top() + st::newGroupInfoPadding.top());
+	const auto grouped = style::Md3Grouped();
+	const auto left = st::boxPadding.left() + st::newGroupInfoPadding.left();
+	const auto top = st::boxPadding.top()
+		+ st::newGroupInfoPadding.top()
+		- (grouped ? style::ConvertScale(2) : 0);
+	const auto inset = grouped ? style::ConvertScale(14) : 0;
+	_photo->moveToLeft(left, top);
 
-	const auto nameLeft = st::defaultUserpicButton.size.width()
-		+ st::newGroupNamePosition.x();
+	const auto photo = st::defaultUserpicButton.size;
+	const auto nameLeft = photo.width()
+		+ (grouped
+			? (style::ConvertScale(16) - inset)
+			: st::newGroupNamePosition.x());
 	_title->resize(
-		width()
-			- st::boxPadding.left()
-			- st::newGroupInfoPadding.left()
-			- st::boxPadding.right()
-			- nameLeft,
+		width() - left - st::boxPadding.right() - nameLeft,
 		_title->height());
 	_title->moveToLeft(
-		st::boxPadding.left() + st::newGroupInfoPadding.left() + nameLeft,
-		st::boxPadding.top()
-			+ st::newGroupInfoPadding.top()
-			+ st::newGroupNamePosition.y());
+		left + nameLeft,
+		top + (grouped
+			? ((photo.height() - _title->height()) / 2)
+			: st::newGroupNamePosition.y()));
 	if (_description) {
 		_description->resize(
-			width()
-				- st::boxPadding.left()
-				- st::newGroupInfoPadding.left()
-				- st::boxPadding.right(),
+			width() - left - st::boxPadding.right() + 2 * inset,
 			_description->height());
-		const auto descriptionLeft = st::boxPadding.left()
-			+ st::newGroupInfoPadding.left();
-		const auto descriptionTop = st::boxPadding.top()
-			+ st::newGroupInfoPadding.top()
-			+ st::defaultUserpicButton.size.height()
-			+ st::newGroupDescriptionPadding.top();
-		_description->moveToLeft(descriptionLeft, descriptionTop);
+		_description->moveToLeft(
+			left - inset,
+			(top
+				+ photo.height()
+				+ (grouped
+					? style::ConvertScale(12)
+					: st::newGroupDescriptionPadding.top())));
 	}
 }
 
@@ -983,6 +1007,9 @@ void GroupInfoBox::updateMaxHeight() {
 		newHeight += st::newGroupDescriptionPadding.top()
 			+ _description->height()
 			+ st::newGroupDescriptionPadding.bottom();
+	}
+	if (style::Md3Grouped()) {
+		newHeight += style::ConvertScale(_description ? 6 : 12);
 	}
 	setDimensions(st::boxWideWidth, newHeight);
 }

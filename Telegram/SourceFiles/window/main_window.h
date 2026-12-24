@@ -125,6 +125,9 @@ public:
 		setFocus();
 	}
 
+	void exdRelayout() {
+		updateControlsGeometry();
+	}
 	Ui::RpWidget *bodyWidget() {
 		return _body.data();
 	}

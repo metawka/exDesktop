@@ -7,6 +7,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "info/media/info_media_list_section.h"
 
+#include "exd/exd_plugins.h"
+#include "history/history.h"
+#include "history/history_item.h"
+#include "exd/exd_widgets.h"
+#include <QtCore/QJsonObject>
+
 #include "layout/layout_selection.h"
 #include "storage/storage_shared_media.h"
 #include "ui/rect.h"
@@ -288,6 +294,7 @@ void ListSection::paint(
 		fromIt,
 		clip.y() + clip.height());
 	const auto cache = (context.scrollCache
+		&& !Exd::Widgets::RowsActive("media")
 		&& context.scrollCache->scrolling()
 		&& isOneColumn())
 		? context.scrollCache
@@ -326,11 +333,23 @@ void ListSection::paint(
 							&localContext);
 					});
 			} else {
-				item->paint(
-					p,
-					clip.translated(-rect.topLeft()),
-					selection,
-					&localContext);
+				const auto draw = [&] {
+					item->paint(
+						p,
+						clip.translated(-rect.topLeft()),
+						selection,
+						&localContext);
+				};
+				if (Exd::Widgets::RowsActive("media")) {
+					const auto data = item->getItem();
+					Exd::Widgets::PaintKeyRow("media", {
+						{ u"dialog_id"_q, double(Exd::Plugins::DialogId(
+							data->history()->peer)) },
+						{ u"message_id"_q, double(data->id.bare) },
+					}, p, QRect(QPoint(), rect.size()), draw);
+				} else {
+					draw();
+				}
 			}
 			p.translate(-rect.topLeft());
 

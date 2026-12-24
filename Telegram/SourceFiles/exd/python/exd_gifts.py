@@ -67,8 +67,25 @@ class _GiftSheet(av.BottomSheet):
         av.BottomSheet.__init__(self)
         self.dialogId = 0
 
+    @property
+    def element(self):
+        import exd_ui
+        ident = self.__dict__.get("_exd_element")
+        return exd_ui.Element({"id": ident}).refresh() if ident else None
+
+    def _client(self):
+        import exd_more8
+        element = self.element
+        return exd_more8.client_view(element) if element is not None else None
+
+    containerView = property(lambda self: self._client() or self.__dict__.get("_exd_container"),
+                             lambda self, value: self.__dict__.__setitem__("_exd_container", value))
+    container = containerView
+
     def show(self):
-        return None
+        import _extera
+        if self.dialogId:
+            _extera.open_url("tg://user?id=%d" % abs(int(self.dialogId)))
 
     def dismiss(self, *args):
         import exd_ui
@@ -87,8 +104,19 @@ class StarGiftSheet(_GiftSheet):
         self.savedStarGift = self.starGift = self.messageObject = self.onGiftUpdatedListener = None
         self.tableView = TableView()
 
-    def set(self, *args):
+    def set(self, gift=None, *args):
+        if gift is not None:
+            self.starGift = getattr(gift, "gift", None) or gift
+            self.savedStarGift = gift if hasattr(gift, "gift") else None
         return self
+
+    def show(self):
+        slug = getattr(self.starGift, "slug", None)
+        if not slug:
+            import exd_absent
+            return exd_absent.note("StarGiftSheet.show without a collectible gift")
+        import _extera
+        _extera.open_url("tg://nft?slug=" + str(slug))
 
     def getGift(self):
         return self.starGift
@@ -138,10 +166,15 @@ def saved_gift(c, gift=None):
     return saved
 
 
+def _attach(sheet, c):
+    sheet.__dict__["_exd_element"] = c.int("element")
+
+
 def _info(c, call):
     from org.telegram.tgnet.tl import TL_stars
     sheet, gift = StarGiftSheet(), _gift(c)
     sheet.dialogId, sheet.starGift = c.dialog, gift
+    _attach(sheet, c)
     saved = sheet.savedStarGift = saved_gift(c, gift)
     first = gift if isinstance(gift, TL_stars.TL_starGiftUnique) else saved
     call("StarGiftSheet", "set", sheet, [first, False] if first is gift else [first, None], sheet)
@@ -152,6 +185,7 @@ def _info(c, call):
 def _send(c, call):
     sheet = SendGiftSheet()
     sheet.dialogId, sheet.starGift = c.dialog, _gift(c)
+    _attach(sheet, c)
     items = exd_java.ArrayList()
     call("SendGiftSheet", "fillItems", sheet, [items, sheet.adapter])
     views = []

@@ -22,16 +22,20 @@ void AddSkip(not_null<Ui::VerticalLayout*> container) {
 }
 
 void AddSkip(not_null<Ui::VerticalLayout*> container, int skip) {
-	container->add(object_ptr<Ui::FixedHeightWidget>(container, skip));
+	Ui::VerticalLayout::SetColumnRole(
+		container->add(object_ptr<Ui::FixedHeightWidget>(container, skip)),
+		Ui::VerticalLayout::ColumnRole::Skip);
 }
 
 void AddDivider(
 		not_null<Ui::VerticalLayout*> container,
 		const style::DividerBar &st) {
-	container->add(object_ptr<Ui::BoxContentDivider>(
-		container,
-		st::boxDividerHeight,
-		st));
+	Ui::VerticalLayout::SetColumnRole(
+		container->add(object_ptr<Ui::BoxContentDivider>(
+			container,
+			st::boxDividerHeight,
+			st)),
+		Ui::VerticalLayout::ColumnRole::Skip);
 }
 
 not_null<Ui::FlatLabel*> AddDividerText(
@@ -59,12 +63,14 @@ not_null<Ui::FlatLabel*> AddDividerText(
 		std::move(text),
 		st.label);
 	const auto result = label.data();
-	container->add(object_ptr<Ui::DividerLabel>(
-		container,
-		std::move(label),
-		margins,
-		st.bar,
-		parts));
+	Ui::VerticalLayout::SetColumnRole(
+		container->add(object_ptr<Ui::DividerLabel>(
+			container,
+			std::move(label),
+			margins,
+			st.bar,
+			parts)),
+		Ui::VerticalLayout::ColumnRole::About);
 	return result;
 }
 
@@ -73,12 +79,16 @@ not_null<Ui::FlatLabel*> AddSubsectionTitle(
 		rpl::producer<QString> text,
 		style::margins addPadding,
 		const style::FlatLabel *st) {
-	return container->add(
+	const auto result = container->add(
 		object_ptr<Ui::FlatLabel>(
 			container,
 			std::move(text),
 			st ? *st : st::defaultSubsectionTitle),
 		st::defaultSubsectionTitlePadding + addPadding);
+	Ui::VerticalLayout::SetColumnRole(
+		result,
+		Ui::VerticalLayout::ColumnRole::Title);
+	return result;
 }
 
 } // namespace Ui

@@ -604,6 +604,15 @@ QString FormatImageSizeText(const QSize &size) {
 		+ QString::number(size.height());
 }
 
+[[nodiscard]] Fn<QString(QString, QString)> &PhoneFilter() {
+	static auto result = Fn<QString(QString, QString)>();
+	return result;
+}
+
+void SetPhoneFilter(Fn<QString(QString phone, QString text)> filter) {
+	PhoneFilter() = std::move(filter);
+}
+
 QString FormatPhone(QString phone) {
 	if (phone.isEmpty()) {
 		return QString();
@@ -612,9 +621,13 @@ QString FormatPhone(QString phone) {
 		return phone;
 	}
 	phone = phone.remove(QChar::Space);
-	return Countries::Instance().format({
+	auto result = Countries::Instance().format({
 		.phone = (phone.at(0) == '+') ? phone.mid(1) : phone,
 	}).formatted;
+	if (const auto &filter = PhoneFilter()) {
+		return filter(phone, result);
+	}
+	return result;
 }
 
 QString FormatTTL(float64 ttl) {

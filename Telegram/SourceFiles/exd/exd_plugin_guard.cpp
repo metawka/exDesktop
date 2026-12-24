@@ -2,6 +2,7 @@
 
 #include "exd/exd_badges.h"
 #include "exd/exd_config.h"
+#include "exd/exd_plugin_porter.h"
 #include "exd/exd_plugins.h"
 #include "lang/lang_keys.h"
 #include "lang/lang_instance.h"
@@ -60,6 +61,7 @@ const auto kProviders = std::array{
 	Provider{
 		u"https://api.mistral.ai/v1/chat/completions"_q,
 		u"mistral-small-latest"_q },
+	Provider(),
 };
 
 const auto kKeywords = std::array{
@@ -524,11 +526,16 @@ void Arbitrate(
 		0,
 		int(kProviders.size()) - 1);
 	const auto key = String(u"guard_llm_key"_q).trimmed();
-	if (!provider || key.isEmpty()) {
+	const auto own = String(u"guard_llm_endpoint"_q).trimmed();
+	const auto endpoint = own.isEmpty()
+		? kProviders[provider].endpoint
+		: Exd::PluginPorter::ChatEndpoint(own);
+	if (!provider
+		|| endpoint.isEmpty()
+		|| (key.isEmpty() && own.isEmpty())) {
 		done(std::move(report));
 		return;
 	}
-	auto endpoint = kProviders[provider].endpoint;
 	auto model = String(u"guard_llm_model"_q).trimmed();
 	if (model.isEmpty()) {
 		model = kProviders[provider].model;
@@ -553,7 +560,9 @@ void Arbitrate(
 	request.setHeader(
 		QNetworkRequest::ContentTypeHeader,
 		u"application/json"_q);
-	request.setRawHeader("Authorization", "Bearer " + key.toUtf8());
+	if (!key.isEmpty()) {
+		request.setRawHeader("Authorization", "Bearer " + key.toUtf8());
+	}
 	request.setTransferTimeout(30000);
 	auto body = QJsonObject{
 		{ u"model"_q, model },
@@ -769,9 +778,10 @@ void Scan(const QString &path, Fn<void(Report)> done) {
 	EnsureModel([=] {
 		auto report = Report();
 		report.sha256 = FileHash(path);
-		const auto scan = Exd::Plugins::Call(u"guard_scan"_q, QJsonObject{
+		Exd::Plugins::CallAsync(u"guard_scan"_q, QJsonObject{
 			{ u"path"_q, path },
-		}).toObject();
+		}, [=, report = std::move(report)](QJsonValue value) mutable {
+		const auto scan = value.toObject();
 		if (scan.isEmpty()) {
 			report.error = u"scan failed"_q;
 			done(std::move(report));
@@ -857,6 +867,7 @@ void Scan(const QString &path, Fn<void(Report)> done) {
 					done(std::move(result));
 				});
 			});
+		});
 		});
 	});
 }

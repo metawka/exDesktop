@@ -1056,6 +1056,10 @@ def install():
         android = SHIMS.setdefault("org.telegram.messenger", {})["AndroidUtilities"]
         android.displaySize = android_views.displaySize
         android.density = android_views.density()
+        import exd_more11
+        exd_more11.install()
+        import exd_absent
+        exd_absent.mark()
         sys.meta_path.append(_Finder())
     if sys.platform == "win32" and "fcntl" not in sys.modules:
         sys.modules["fcntl"] = _fcntl_module()

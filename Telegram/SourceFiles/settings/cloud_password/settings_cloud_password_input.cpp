@@ -80,7 +80,10 @@ namespace {
 	) | rpl::on_next([=] {
 		const auto topLeft = input->mapTo(content, input->pos());
 		button->moveToLeft(
-			input->pos().x(),
+			(input->pos().x()
+				+ (input->property("exdMd3Field").toBool()
+					? style::ConvertScale(14)
+					: 0)),
 			topLeft.y() + input->height() + st::passcodeTextLine);
 	}, button->lifetime());
 	return button;
@@ -225,7 +228,12 @@ void Input::setupContent() {
 			newInput->geometryValue()
 		) | rpl::on_next([=](QRect r, QRect input) {
 			hintInfo->resizeToWidth(input.width());
-			hintInfo->moveToLeft(input.x(), r.y());
+			hintInfo->moveToLeft(
+				(input.x()
+					+ (newInput->property("exdMd3Field").toBool()
+						? style::ConvertScale(14)
+						: 0)),
+				r.y());
 		}, hintInfo->lifetime());
 		error->shownValue(
 		) | rpl::on_next([=](bool shown) {

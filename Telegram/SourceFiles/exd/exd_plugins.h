@@ -58,6 +58,11 @@ int ExportAll(const QString &folder);
 	const QString &method,
 	const QJsonObject &args = QJsonObject());
 
+void CallAsync(
+	const QString &method,
+	const QJsonObject &args,
+	Fn<void(QJsonValue)> done);
+
 QJsonValue SandboxQuery(
 	const QString &method,
 	const QString &first,
@@ -85,6 +90,9 @@ void NotifyScreen(const QString &screen, int64 dialogId, int64 viewId = 0);
 [[nodiscard]] bool InterceptFileOpen(const QString &path, HistoryItem *item);
 [[nodiscard]] bool HasUiHook(const QString &kind);
 [[nodiscard]] int UiHookGeneration();
+void RefreshInterface();
+[[nodiscard]] rpl::producer<> InterfaceChanges();
+void EditRecordedFrame(int16 *data, int samples);
 [[nodiscard]] QJsonObject ChatHeaderLayout(PeerData *peer, QJsonObject input);
 void NotifyPlayback(
     bool voice,

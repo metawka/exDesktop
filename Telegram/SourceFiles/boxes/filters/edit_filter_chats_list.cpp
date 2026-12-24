@@ -393,7 +393,9 @@ object_ptr<Ui::RpWidget> CreatePeerListSectionSubtitle(
 	const auto label = Ui::CreateChild<Ui::FlatLabel>(
 		raw,
 		std::move(text),
-		st::windowFilterChatsSectionSubtitle);
+		(style::Md3Grouped()
+			? st::defaultSubsectionTitle
+			: st::windowFilterChatsSectionSubtitle));
 	raw->widthValue(
 	) | rpl::on_next([=](int width) {
 		const auto padding = st::windowFilterChatsSectionSubtitlePadding;

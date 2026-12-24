@@ -108,8 +108,14 @@ void Glass::syncBands(const GlassLayout &layout) {
 		wanted = wanted.intersected(rect());
 		if (band.rect != wanted) {
 			band.rect = wanted;
-			band.sharp = QImage();
+			band.covered = band.covered.intersected(wanted);
 			band.dirty = true;
+			if (wanted.isEmpty()) {
+				band.sharp = QImage();
+				band.sharpArea = QRect();
+				band.blurred = QImage();
+				band.blurredRect = QRect();
+			}
 		}
 	};
 	apply(_bands[0], top ? QRect(0, 0, width(), top + skip) : QRect());
@@ -120,7 +126,7 @@ void Glass::syncBands(const GlassLayout &layout) {
 
 const Glass::Band *Glass::bandFor(QRect rect) const {
 	for (const auto &band : _bands) {
-		if (!band.blurred.isNull() && band.rect.contains(rect)) {
+		if (!band.blurred.isNull() && band.blurredRect.contains(rect)) {
 			return &band;
 		}
 	}
@@ -155,12 +161,29 @@ void Glass::captureBand(
 	if (area.isEmpty()) {
 		return;
 	}
-	if (band.sharp.size() != area.size()
+	if (band.sharpArea != area
+		|| band.sharp.size() != area.size()
 		|| band.sharp.format() != source.format()) {
-		band.sharp = QImage(area.size(), source.format());
-		band.sharp.fill(st::windowBg->c);
+		auto sharp = QImage(area.size(), source.format());
+		sharp.fill(st::windowBg->c);
+		const auto common = band.sharpArea.intersected(area);
+		if (!band.sharp.isNull()
+			&& band.sharp.format() == source.format()
+			&& !common.isEmpty()) {
+			auto q = QPainter(&sharp);
+			q.setCompositionMode(QPainter::CompositionMode_Source);
+			q.drawImage(
+				common.topLeft() - area.topLeft(),
+				band.sharp,
+				common.translated(-band.sharpArea.topLeft()));
+		} else {
+			band.covered = QRegion();
+		}
+		band.sharp = std::move(sharp);
+		band.sharpArea = area;
 		band.dirty = true;
 	}
+	band.covered += region.intersected(band.rect);
 	const auto bits = band.sharp.bits();
 	const auto perLine = band.sharp.bytesPerLine();
 	for (const auto &part : region.intersected(band.rect)) {
@@ -185,8 +208,10 @@ void Glass::captureBand(
 		band.force = false;
 		return;
 	}
-	const auto full = QRegion(band.rect).subtracted(region).isEmpty();
-	if (!full && !band.force) {
+	const auto whole = QRegion(band.rect);
+	const auto full = whole.subtracted(region).isEmpty();
+	const auto ready = whole.subtracted(band.covered).isEmpty();
+	if (!ready || (!full && !band.force)) {
 		if (!_refreshTimer.isActive()) {
 			_refreshTimer.callOnce(kRefreshDelay);
 		}
@@ -199,6 +224,7 @@ void Glass::captureBand(
 		Qt::IgnoreAspectRatio,
 		Qt::SmoothTransformation);
 	band.blurred = Images::BlurLargeImage(std::move(small), kBlurRadius);
+	band.blurredRect = band.rect;
 	band.dirty = false;
 	band.force = false;
 }
@@ -250,7 +276,7 @@ void Glass::paintOutside(
 		if (blur) {
 			paintMasked(p, area, mask, [&](QPainter &q) {
 				q.setRenderHint(QPainter::SmoothPixmapTransform);
-				q.drawImage(band.rect, band.blurred);
+				q.drawImage(band.blurredRect, band.blurred);
 			});
 			mask.from *= kOutsideWallpaper;
 			mask.till *= kOutsideWallpaper;
@@ -307,11 +333,11 @@ void Glass::paintShape(
 	const auto inside = shape.rect.intersected(rect());
 	if (const auto band = glass ? bandFor(inside) : nullptr) {
 		auto transform = QTransform::fromTranslate(
-			band->rect.x(),
-			band->rect.y());
+			band->blurredRect.x(),
+			band->blurredRect.y());
 		transform.scale(
-			band->rect.width() / float64(band->blurred.width()),
-			band->rect.height() / float64(band->blurred.height()));
+			band->blurredRect.width() / float64(band->blurred.width()),
+			band->blurredRect.height() / float64(band->blurred.height()));
 		auto brush = QBrush(band->blurred);
 		brush.setTransform(transform);
 		p.setBrush(brush);

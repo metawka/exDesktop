@@ -90,6 +90,7 @@ not_null<FilterChatsPreview*> SetupChatsPreview(
 		content,
 		rules.flags() & flags,
 		(rules.*peers)()));
+	Ui::SetupGroupedRowBackground(preview);
 
 	preview->flagRemoved(
 	) | rpl::on_next([=](Flag flag) {
@@ -331,9 +332,15 @@ void CreateIconSelector(
 
 	input->geometryValue(
 	) | rpl::on_next([=](QRect geometry) {
+		const auto plain = input->property("exdMd3Plain").toBool();
 		toggle->move(
-			geometry.x() - st::windowFilterIconUserpicSkip - size,
-			geometry.y() + st::windowFilterIconUserpicTop);
+			(geometry.x()
+				- st::windowFilterIconUserpicSkip
+				- size
+				+ style::ConvertScale(plain ? 12 : 0)),
+			geometry.y() + (plain
+				? ((geometry.height() - size) / 2)
+				: st::windowFilterIconUserpicTop));
 	}, toggle->lifetime());
 
 	toggle->paintRequest(

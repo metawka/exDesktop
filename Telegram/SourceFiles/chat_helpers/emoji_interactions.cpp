@@ -16,6 +16,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_peer.h"
 #include "data/data_session.h"
 #include "exd/exd_config.h"
+#include "exd/exd_chat_rules.h"
 #include "history/view/media/history_view_sticker.h"
 #include "history/view/history_view_element.h"
 #include "history/history.h"
@@ -318,7 +319,7 @@ void EmojiInteractions::sendAccumulatedOutgoing(
 	if (bunch.interactions.empty()) {
 		return;
 	}
-	if (Exd::GhostTyping()) {
+	if (Exd::ChatRules::HideTyping(item->history()->peer->id.value)) {
 		animations.erase(from, till);
 		return;
 	}
@@ -480,7 +481,8 @@ void EmojiInteractions::playStarted(not_null<PeerData*> peer, QString emoji) {
 	const auto now = crl::now();
 	if (i != end(map) && now - i->second < kAccumulateSeenRequests) {
 		return;
-	} else if (Exd::GhostRead() || Exd::GhostTyping()) {
+	} else if (Exd::ChatRules::HideRead(peer->id.value)
+		|| Exd::ChatRules::HideTyping(peer->id.value)) {
 		return;
 	}
 	_session->api().request(MTPmessages_SetTyping(

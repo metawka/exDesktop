@@ -249,6 +249,11 @@ class JavaObject(metaclass=_LenientJavaMeta):
         return JavaClassInfo(getattr(cls, "_java_name", cls.__name__), cls)
 
     @hybridmethod
+    def isInstance(target, value):
+        cls = target if isinstance(target, type) else type(target)
+        return isinstance(value, str) if cls.__name__ == "String" else isinstance(value, cls)
+
+    @hybridmethod
     def getDeclaredMethod(target, name, *args):
         cls = target if isinstance(target, type) else type(target)
         return shim_method(cls, name) or _missing("%s.%s" % (_java_name_of(target), name))
@@ -637,13 +642,17 @@ class Thread(JavaObject):
         self._thread.join(timeout / 1000 if timeout else None)
 
     def setDaemon(self, value):
-        return None
+        if not self._thread.is_alive():
+            self._thread.daemon = bool(value)
 
     def setName(self, name):
         self._thread.name = str(name)
 
     def interrupt(self):
-        return None
+        self._interrupted = True
+
+    def isInterrupted(self):
+        return bool(self.__dict__.get("_interrupted"))
 
     def isAlive(self):
         return self._thread.is_alive()
@@ -1651,10 +1660,11 @@ class ByteBuffer(JavaObject):
             self._position += size
         return self
 
-    def get(self, index=None):
+    def get(self, index=None, offset=0, length=None):
         if isinstance(index, (bytearray, list)):
-            for i in range(len(index)):
-                index[i] = self._read("b")
+            for i in range(int(offset), len(index) if length is None else int(offset) + int(length)):
+                value = self._read("b")
+                index[i] = value & 0xFF if isinstance(index, bytearray) else value
             return self
         return self._read("b", index)
 
@@ -1676,6 +1686,8 @@ class ByteBuffer(JavaObject):
     def put(self, value, *args):
         if isinstance(value, (bytes, bytearray, list)):
             data = bytes(bytearray(v & 0xFF for v in value)) if isinstance(value, list) else bytes(value)
+            if len(args) == 2:
+                data = data[int(args[0]):int(args[0]) + int(args[1])]
             self._data[self._position:self._position + len(data)] = data
             self._position += len(data)
             return self
@@ -2693,7 +2705,7 @@ def _entity(data):
 def _media(data):
     if not data:
         return None
-    kind = str(data.get("type") or "")
+    kind = "webpage" if data.get("webpage") else str(data.get("type") or "")
     if kind == "photo":
         photo = _tl("TL_photo", id=int(data.get("photo_id") or 0))
         return _tl("TL_messageMediaPhoto", photo=photo)
@@ -2719,7 +2731,10 @@ def _media(data):
         return _tl("TL_messageMediaDocument", document=document, video=kind == "video", round=kind == "round",
                    voice=kind == "voice")
     if kind == "webpage":
-        return _tl("TL_messageMediaWebPage")
+        page = data.get("webpage") or {}
+        return _tl("TL_messageMediaWebPage", webpage=_tl(
+            "TL_webPage", url=str(page.get("url") or ""), title=str(page.get("title") or ""),
+            site_name=str(page.get("site") or ""), description=str(page.get("description") or "")))
     if kind == "poll":
         return _tl("TL_messageMediaPoll")
     if kind == "contact":
@@ -2821,6 +2836,8 @@ class MessageObject(JavaObject):
         self.messageOwner = owner if owner is not None else _MessageOwner({})
         data = getattr(self.messageOwner, "_exd_data", {}) or {}
         self._media_data = data.get("media") or {}
+        if self._media_data.get("webpage"):
+            self._media_data = dict(self._media_data, type="webpage")
         text = getattr(self.messageOwner, "message", "") or ""
         has_media = bool(self._media_data) and self._media_data.get("type") not in ("webpage",)
         self.messageText = String(text)

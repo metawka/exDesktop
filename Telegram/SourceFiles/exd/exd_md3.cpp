@@ -5,6 +5,8 @@
 #include "exd/exd_ai_chat.h"
 #include "exd/exd_feed.h"
 #include "exd/exd_full_player.h"
+#include "exd/exd_grouped_row.h"
+#include "exd/exd_icon_packs.h"
 #include "exd/exd_pdf_viewer.h"
 #include "window/window_controller.h"
 #include "core/core_settings.h"
@@ -270,7 +272,7 @@ void ApplyBeforeStyles() {
 	const auto on = Enabled();
 	style::SetMd3(on, on ? 1 : 0, false);
 	style::SetMd3Grouped(on && Bool(u"md3_grouped"_q));
-	style::SetMd3Icons(Bool(u"md3_icons"_q));
+	IconPacks::Apply();
 	Ui::SetSmoothScroll(Bool(u"smooth_scroll"_q));
 	const auto speedFor = [](int index) {
 		constexpr auto kSpeeds = std::array{ 0.6, 1., 1.5, 2.2 };
@@ -486,88 +488,6 @@ void ShowSettingsBox(not_null<Window::SessionController*> controller) {
 				});
 			}));
 		});
-		Ui::AddSkip(leftColumn);
-		Ui::AddSubsectionTitle(leftColumn, tr::lng_exd_md3_icons());
-		const auto cardHeight = st::exdIconsCardHeight;
-		const auto labelSkip = style::ConvertScale(8);
-		const auto labelHeight = st::semiboldFont->height;
-		const auto picker = leftColumn->add(
-			object_ptr<Ui::FixedHeightWidget>(
-				leftColumn,
-				cardHeight + labelSkip + labelHeight + style::ConvertScale(6)),
-			st::boxRowPadding);
-		picker->setProperty("exdMd3Key", u"icons"_q);
-		const auto selected = picker->lifetime().make_state<
-			rpl::variable<bool>>(Bool(u"md3_icons"_q));
-		for (auto i = 0; i != 2; ++i) {
-			const auto md3 = (i == 1);
-			const auto button = Ui::CreateChild<Ui::AbstractButton>(picker);
-			picker->sizeValue(
-			) | rpl::on_next([=](QSize size) {
-				const auto gap = style::ConvertScale(12);
-				const auto width = (size.width() - gap) / 2;
-				button->setGeometry(i * (width + gap), 0, width, size.height());
-			}, button->lifetime());
-			button->paintRequest(
-			) | rpl::on_next([=] {
-				auto p = QPainter(button);
-				PainterHighQualityEnabler hq(p);
-				const auto active = (selected->current() == md3);
-				const auto accent = st::windowActiveTextFg->c;
-				const auto border = style::ConvertScale(2);
-				const auto card = QRectF(button->rect().left(), 0, button->width(), cardHeight)
-					.marginsRemoved(QMarginsF(border, border, border, border) / 2.);
-				const auto radius = card.height() / 2.;
-				p.setPen(active ? QPen(accent, border) : Qt::NoPen);
-				p.setBrush(active ? Mix(st::windowBgOver->c, accent, 0.12) : st::windowBgOver->c);
-				p.drawRoundedRect(card, radius, radius);
-				const auto icons = md3
-					? std::array{
-						&st::exdIconsNoMd3MgFolder,
-						&st::exdIconsNoMd3MgChats,
-						&st::exdIconsNoMd3MgSend }
-					: std::array{
-						&st::exdIconsNoMd3StdFolder,
-						&st::exdIconsNoMd3StdChats,
-						&st::exdIconsNoMd3StdSend };
-				const auto gap = style::ConvertScale(16);
-				auto total = gap * 2;
-				for (const auto icon : icons) {
-					total += icon->width();
-				}
-				auto x = int(card.center().x()) - total / 2;
-				const auto color = active ? accent : st::windowSubTextFg->c;
-				for (const auto icon : icons) {
-					icon->paint(
-						p,
-						x,
-						int(card.center().y()) - icon->height() / 2,
-						button->width(),
-						color);
-					x += icon->width() + gap;
-				}
-				p.setFont(st::semiboldFont);
-				p.setPen(active ? accent : st::windowFg->c);
-				p.drawText(
-					QRect(0, cardHeight + labelSkip, button->width(), labelHeight),
-					md3
-						? tr::lng_exd_md3_icons_material(tr::now)
-						: tr::lng_exd_md3_icons_standard(tr::now),
-					style::al_top);
-			}, button->lifetime());
-			selected->changes(
-			) | rpl::on_next([=] {
-				button->update();
-			}, button->lifetime());
-			button->setClickedCallback([=] {
-				if (selected->current() == md3) {
-					return;
-				}
-				*selected = md3;
-				Config::Instance().setBool(u"md3_icons"_q, md3);
-				*restart = true;
-			});
-		}
 		Ui::AddSkip(rightColumn);
 		AddOption(
 			rightColumn,

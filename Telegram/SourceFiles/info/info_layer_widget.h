@@ -14,10 +14,22 @@ namespace Window {
 class SessionController;
 } // namespace Window
 
+namespace Ui {
+class IconButton;
+} // namespace Ui
+
+namespace Exd::WideSettings {
+enum class Page;
+class Side;
+class Preview;
+class Cover;
+} // namespace Exd::WideSettings
+
 namespace Info {
 
 class Memento;
 class MoveMemento;
+class Section;
 class WrapWidget;
 class TopBar;
 
@@ -74,9 +86,29 @@ private:
 	void setContentHeight(int height);
 	void unregisterActiveLayerSection();
 	[[nodiscard]] QRect countGeometry(int newWidth);
+	[[nodiscard]] int wantedWidth() const;
+	[[nodiscard]] bool wide() const;
+	[[nodiscard]] QRect countWideGeometry();
+	void setupWide();
+	void refreshWide();
+	void showPage(Exd::WideSettings::Page page);
+	void hidePage();
+	void closePage();
+	void coverWide();
+	void applyWide(const Section &section);
+	[[nodiscard]] bool beforeShow(const Section &section);
 
 	not_null<Window::SessionController*> _controller;
 	object_ptr<WrapWidget> _contentWrap;
+
+	Exd::WideSettings::Side *_wideSide = nullptr;
+	Exd::WideSettings::Preview *_widePreview = nullptr;
+	Ui::IconButton *_wideClose = nullptr;
+	QPointer<Exd::WideSettings::Cover> _wideCover;
+	object_ptr<Ui::RpWidget> _widePage = { nullptr };
+	Ui::RpWidget *_widePageBody = nullptr;
+	bool _wideSettings = false;
+	bool _wideCloseMissing = false;
 
 	int _desiredHeight = 0;
 	int _contentWrapHeight = 0;

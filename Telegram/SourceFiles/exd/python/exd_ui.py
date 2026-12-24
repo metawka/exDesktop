@@ -70,6 +70,19 @@ def _query(cls=None, text=None, name=None, inside=None, visible=None, index=None
 
 # Painting
 
+def _argb(color):
+    if not isinstance(color, str):
+        return int(color)
+    if not color.startswith("#"):
+        return android_views.theme_color(color)
+    digits = color[1:]
+    if len(digits) == 3:
+        digits = "".join(digit * 2 for digit in digits)
+    if len(digits) not in (6, 8):
+        raise ValueError("color must be #RGB, #RRGGBB or #AARRGGBB")
+    return int(digits, 16) | (0xFF000000 if len(digits) == 6 else 0)
+
+
 class Painter:
     def __init__(self, width, height):
         self.width = width
@@ -79,7 +92,7 @@ class Painter:
 
     @staticmethod
     def _paint(color, size=None, bold=False, align="left", stroke=None):
-        value = android_views.theme_color(color) if isinstance(color, str) else int(color)
+        value = _argb(color)
         data = {"color": value & 0xFFFFFFFF, "style": 1 if stroke else 0}
         if stroke:
             data["stroke_width"] = float(stroke)
@@ -230,7 +243,8 @@ class Element:
 
     def reset(self):
         return self.change(**{key: None for key in ("visible", "x", "y", "dx", "dy", "width", "height", "text",
-                                                    "opacity", "enabled", "tooltip", "icon", "color")})
+                                                    "opacity", "enabled", "tooltip", "icon", "color",
+                                                    "placeholder")})
 
     def on(self, events, handler):
         events = [events] if isinstance(events, str) else list(events)
@@ -255,6 +269,18 @@ class Element:
             for method in ("invalidate", "requestLayout"):
                 getattr(item, method)()
         return result
+
+    def insert_row(self, view, index=None, height=0):
+        data = {"id": self.id, "view": android_views._node(view), "height": int(height)}
+        if index is not None:
+            data["index"] = int(index)
+        return _placed(view, _command("insert_row", **data))
+
+    def set_placeholder(self, text):
+        return self.change(placeholder=str(text))
+
+    def set_background(self, color, radius=0):
+        return self.paint(lambda painter, element: painter.fill(color, radius), "before", dynamic=True)
 
     def remove(self):
         _command("remove", id=self.id)
@@ -318,6 +344,121 @@ def paint_row(kind, handler, mode="after", **match):
 
 def update():
     _command("update")
+
+
+# Parts
+
+PARTS = ("message.tag", "message.name", "message.date", "message.unread_bar", "message.views", "message.button",
+         "message.reaction", "message.poll_question", "message.poll_answer", "message.poll_votes",
+         "dialog.name", "dialog.text", "dialog.counter", "list.status", "list.tag", "topic.name",
+         "gift.card", "gift.number", "gift.price", "gift.text", "gift.sticker", "gift.sender", "gift.hidden_mark",
+         "viewer.title", "viewer.name", "viewer.date")
+
+
+class Part:
+    def __init__(self, data):
+        self.name = data.get("part")
+        self.text = data.get("text")
+        for key in ("dialog_id", "message_id", "user_id", "row", "column", "topic_id", "number", "gift_id",
+                    "custom_id"):
+            setattr(self, key, int(data.get(key) or 0))
+        for key in ("slug", "title", "emoji"):
+            setattr(self, key, str(data.get(key) or ""))
+        for key in ("pinned", "hidden", "owned"):
+            setattr(self, key, bool(data.get(key)))
+        self.muted = bool(data.get("muted"))
+        self.color = self.background = None
+        self.visible = True
+
+    def hide(self):
+        self.visible = False
+
+    def answer(self, before):
+        props = {}
+        if self.text is not None and self.text != before:
+            props["text"] = str(self.text)
+        for key in ("color", "background"):
+            value = getattr(self, key)
+            if value is not None:
+                props[key] = _color(value)
+        if not self.visible:
+            props["visible"] = False
+        return props
+
+
+def _color(value):
+    return value if isinstance(value, str) else "#%08X" % (int(value) & 0xFFFFFFFF)
+
+
+def part(name, handler=None, text=None, color=None, background=None, visible=None, **match):
+    if name not in PARTS:
+        raise ValueError("unknown part %s, available: %s" % (name, ", ".join(PARTS)))
+    if handler is not None and not callable(handler):
+        raise TypeError("handler must be callable")
+    if handler is None:
+        props = {}
+        if text is not None:
+            props["text"] = str(text)
+        if color is not None:
+            props["color"] = _color(color)
+        if background is not None:
+            props["background"] = _color(background)
+        if visible is not None:
+            props["visible"] = bool(visible)
+        token = _token(_owner(), None)
+        _command("part", token=token, part=name, match=match, props=props)
+        return Handle(token)
+
+    def shown(data):
+        item = Part(data)
+        before = item.text
+        result = handler(item)
+        if isinstance(result, str):
+            item.text = result
+        elif result is False:
+            item.hide()
+        return item.answer(before)
+    token = _token(_owner(), shown)
+    _command("part", token=token, part=name, match=match, dynamic=True)
+    return Handle(token)
+
+
+# Texts
+
+class Texts:
+    def get(self, key):
+        return _command("lang_get", key=str(key))["text"]
+
+    def set(self, key, value):
+        token = _token(_owner(), None)
+        _command("lang", token=token, key=str(key), value=str(value))
+        return Handle(token)
+
+    def replace(self, find, value, regex=False, exact=False):
+        token = _token(_owner(), None)
+        _command("texts", token=token, find=str(find), value=str(value),
+                 mode="regex" if regex else "equal" if exact else "contains")
+        return Handle(token)
+
+
+texts = Texts()
+
+
+# Panels
+
+def dock(view, side="right", size=280):
+    if side not in ("left", "right", "top", "bottom"):
+        raise ValueError("side must be left, right, top or bottom")
+    return _placed(view, _command("dock", view=android_views._node(view), side=side, size=int(size)))
+
+
+def _placed(view, data):
+    result = Element(data)
+    android_views._mark_live(view, -result.id)
+    for item in _family(view):
+        for method in ("invalidate", "requestLayout"):
+            getattr(item, method)()
+    return result
 
 
 # Functions
@@ -508,14 +649,16 @@ def dispatch(args):
     with _lock:
         entry = _handlers.get(int(args.get("token") or 0))
     if entry is None or entry[1] is None:
-        return [] if args.get("type") == "widget_paint" else False
+        return [] if args.get("type") == "widget_paint" else {} if args.get("type") == "widget_part" else False
     owner, handler = entry
     try:
         with extera_host._plugin_context(owner):
             result = handler(args)
     except Exception:
         extera_host.log("[%s] interface handler failed:\n%s" % (owner, traceback.format_exc(limit=4)))
-        return [] if args.get("type") == "widget_paint" else False
+        return [] if args.get("type") == "widget_paint" else {} if args.get("type") == "widget_part" else False
+    if args.get("type") == "widget_part":
+        return result or {}
     return (result or []) if args.get("type") == "widget_paint" else result is True
 
 

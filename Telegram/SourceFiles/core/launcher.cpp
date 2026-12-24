@@ -26,10 +26,13 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 extern "C" {
 #include <libavutil/log.h>
+#include <libavutil/mem.h>
 } // extern "C"
 
 namespace Core {
 namespace {
+
+constexpr auto kFFmpegMaxAllocation = size_t(320) * 1024 * 1024;
 
 uint64 InstallationTag = 0;
 
@@ -402,6 +405,7 @@ int Launcher::exec() {
 	// Must be called after options are inited.
 	initHighDpi();
 	initFFmpegMessageLogging();
+	av_max_alloc(kFFmpegMaxAllocation);
 
 	if (Logs::DebugEnabled()) {
 		const auto openalLogPath = QDir::toNativeSeparators(

@@ -952,6 +952,10 @@ exdFeedSettings: IconButton(exdTopBarPlugins) {
 	icon: icon {{ "menu/settings", menuIconFg }};
 	iconOver: icon {{ "menu/settings", menuIconFgOver }};
 }
+exdAiNewTopic: IconButton(exdTopBarPlugins) {
+	icon: icon {{ "menu/add", menuIconFg }};
+	iconOver: icon {{ "menu/add", menuIconFgOver }};
+}
 exdAiClear: IconButton(exdTopBarPlugins) {
 	icon: icon {{ "menu/delete", menuIconFg }};
 	iconOver: icon {{ "menu/delete", menuIconFgOver }};

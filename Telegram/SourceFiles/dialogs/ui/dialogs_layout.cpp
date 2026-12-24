@@ -6,10 +6,13 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "dialogs/ui/dialogs_layout.h"
+#include "exd/exd_widgets.h"
+#include "exd/exd_plugins.h"
 #include "exd/exd_md3.h"
 
 #include <QtGui/QPainterPath>
 #include "exd/exd_config.h"
+#include "exd/exd_badges.h"
 #include "exd/exd_streamer.h"
 
 #include "base/options.h"
@@ -54,6 +57,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_widgets.h"
 #include "styles/style_settings.h"
 #include "styles/style_window.h"
+
+#include <QtCore/QJsonObject>
 
 namespace Dialogs::Ui {
 
@@ -237,13 +242,18 @@ int PaintBadges(
 		st.active = context.active;
 		st.selected = context.selected;
 		st.muted = badgesState.unreadMuted;
-		const auto counter = FormatUnreadCounter(
-			badgesState.unreadCounter,
-			badgesState.mention || badgesState.reaction || badgesState.poll,
-			narrow);
-		const auto badge = PaintUnreadBadge(p, counter, right, top, st);
-		right -= badge.width() + st.padding;
-		++painted;
+		const auto look = Exd::Widgets::Part(
+			"dialog.counter",
+			FormatUnreadCounter(
+				badgesState.unreadCounter,
+				badgesState.mention || badgesState.reaction || badgesState.poll,
+				narrow),
+			{ { u"muted"_q, bool(badgesState.unreadMuted) } });
+		if (!look.hidden) {
+			const auto badge = PaintUnreadBadge(p, look.text, right, top, st);
+			right -= badge.width() + st.padding;
+			++painted;
+		}
 	} else if (const auto used = PaintRightButton(p, context)) {
 		return used - st::dialogsUnreadPadding;
 	} else if (displayPinnedIcon) {
@@ -579,6 +589,16 @@ void PaintStreamerRow(
 		bar / 2.);
 }
 
+[[nodiscard]] bool PinnedShown(not_null<Entry*> entry, FilterId filterId) {
+	const auto pinned = entry->isPinnedDialog(filterId);
+	const auto history = entry->asHistory();
+	return (history && Exd::Plugins::HasUiHook(u"dialog_pinned"_q))
+		? Exd::Plugins::SiteValue(u"dialog_pinned"_q, pinned, {
+			{ u"dialog_id"_q, double(Exd::Plugins::DialogId(history->peer)) },
+		}).toBool(pinned)
+		: pinned;
+}
+
 template <typename PaintItemCallback>
 void PaintRow(
 		QPainter &p,
@@ -812,7 +832,7 @@ void PaintRow(
 		// Unlike the Archive folder (fixed on top), a collapsed community is
 		// a movable pinned entry, so it shows the pinned icon when pinned and
 		// without an unread counter, exactly like an ordinary chat.
-		const auto displayPinnedIcon = entry->isPinnedDialog(context.filter)
+		const auto displayPinnedIcon = PinnedShown(entry, context.filter)
 			&& (context.filter || !entry->fixedOnTopIndex());
 		const auto availableWidth = PaintWideCounter(
 			p,
@@ -860,7 +880,7 @@ void PaintRow(
 		auto availableWidth = namewidth;
 		if (const auto used = PaintRightButton(p, context)) {
 			availableWidth -= used;
-		} else if (entry->isPinnedDialog(context.filter)
+		} else if (PinnedShown(entry, context.filter)
 			&& (context.filter || !entry->fixedOnTopIndex())) {
 			auto &icon = ThreeStateIcon(
 				st::dialogsPinnedIcon,
@@ -962,7 +982,7 @@ void PaintRow(
 		auto availableWidth = namewidth;
 		if (const auto used = PaintRightButton(p, context)) {
 			availableWidth -= used;
-		} else if (entry->isPinnedDialog(context.filter)
+		} else if (PinnedShown(entry, context.filter)
 			&& (context.filter || !entry->fixedOnTopIndex())) {
 			auto &icon = ThreeStateIcon(
 				st::dialogsPinnedIcon,
@@ -1007,7 +1027,7 @@ void PaintRow(
 		if (hintDateShown) {
 			PaintDialogDate(p, entry, fakeRow, date, rectForName, context);
 		}
-		if (entry->isPinnedDialog(context.filter)
+		if (PinnedShown(entry, context.filter)
 			&& (context.filter || !entry->fixedOnTopIndex())) {
 			auto &icon = ThreeStateIcon(
 				st::dialogsPinnedIcon,
@@ -1095,7 +1115,9 @@ void PaintRow(
 				: context.selected
 				? &st::dialogsVerifiedIconBgOver
 				: &st::dialogsVerifiedIconBg),
-			.customEmojiRepaint = customEmojiRepaint,
+			.customEmojiRepaint = (fakeRow
+				? customEmojiRepaint
+				: Fn<void()>([=] { Exd::RequestBadgeRepaint(entry); })),
 			.now = context.now,
 			.paused = context.paused,
 			.spam = (history && history->peer->isSpamMarked()),
@@ -1161,6 +1183,15 @@ void PaintRow(
 			: context.selected
 			? st::dialogsNameFgOver
 			: st::dialogsNameFg);
+		if (Exd::Widgets::PartsActive("dialog.name")) {
+			const auto look = Exd::Widgets::Part(
+				"dialog.name",
+				from->name(),
+				{ { u"dialog_id"_q, double(Exd::Plugins::DialogId(from)) } });
+			if (look.color.isValid()) {
+				p.setPen(look.color);
+			}
+		}
 		rowName.draw(p, {
 			.position = rectForName.topLeft(),
 			.availableWidth = rectForName.width(),
@@ -1203,11 +1234,30 @@ void PaintRow(
 			: (context.selected
 				? st::dialogsNameFgOver
 				: st::dialogsNameFg));
-		rowName.draw(p, {
-			.position = rectForName.topLeft(),
-			.availableWidth = rectForName.width(),
-			.elisionLines = 1,
-		});
+		const auto topic = entry->asTopic();
+		const auto look = (topic && Exd::Widgets::PartsActive("topic.name"))
+			? Exd::Widgets::Part("topic.name", rowName.toString(), {
+				{ u"dialog_id"_q, double(
+					Exd::Plugins::DialogId(topic->channel())) },
+				{ u"topic_id"_q, double(topic->rootId().bare) },
+			})
+			: Exd::Widgets::PartLook();
+		if (look.color.isValid()) {
+			p.setPen(look.color);
+		}
+		if (look.changed && !look.hidden) {
+			p.setFont(st::semiboldFont);
+			p.drawText(
+				rectForName.left(),
+				rectForName.top() + st::semiboldFont->ascent,
+				st::semiboldFont->elided(look.text, rectForName.width()));
+		} else if (!look.hidden) {
+			rowName.draw(p, {
+				.position = rectForName.topLeft(),
+				.availableWidth = rectForName.width(),
+				.elisionLines = 1,
+			});
+		}
 	}
 
 	if (const auto tags = context.chatsFilterTags) {
@@ -1275,8 +1325,13 @@ void PaintRow(
 		const auto ripple = ResolveQuickActionBg(quick->label);
 		const auto size = st::dialogsQuickActionRippleSize;
 		const auto x = geometry.width() - size;
-		quick->ripple->paint(p, x, 0, size, &ripple->c);
-		quick->rippleFg->paint(p, x, 0, size, &st::premiumButtonFg->c);
+		quick->ripple->paint(p, x, 0, geometry.width(), &ripple->c);
+		quick->rippleFg->paint(
+			p,
+			x,
+			0,
+			geometry.width(),
+			&st::premiumButtonFg->c);
 		if (quick->ripple->empty()) {
 			quick->ripple.reset();
 		}
@@ -1388,7 +1443,7 @@ void RowPainter::Paint(
 		return std::max({ itemDate, draftDate, hintDate });
 	}();
 	const auto displayPinnedIcon = badgesState.empty()
-		&& entry->isPinnedDialog(context.filter)
+		&& PinnedShown(entry, context.filter)
 		&& (context.filter || !entry->fixedOnTopIndex());
 
 	const auto from = history

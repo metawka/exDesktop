@@ -73,6 +73,7 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"guard_llm_provider"_q, 0 },
 		{ u"guard_llm_key"_q, QString() },
 		{ u"guard_llm_model"_q, QString() },
+		{ u"guard_llm_endpoint"_q, QString() },
 		{ u"port_llm_provider"_q, 0 },
 		{ u"port_llm_key"_q, QString() },
 		{ u"port_llm_model"_q, QString() },
@@ -167,6 +168,7 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"sbx_leak_tokens"_q, false },
 		{ u"exd_profile_music_card"_q, true },
 		{ u"player_lyrics"_q, true },
+		{ u"player_side_hidden"_q, false },
 		{ u"keep_locally_peers"_q, QString() },
 		{ u"chars_counter"_q, true },
 		{ u"select_service"_q, true },
@@ -177,6 +179,14 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"quote_reply"_q, false },
 		{ u"name_accent"_q, false },
 		{ u"inline_math"_q, true },
+		{ u"inline_calc"_q, true },
+		{ u"inline_currency"_q, true },
+		{ u"inline_units"_q, true },
+		{ u"inline_time"_q, true },
+		{ u"inline_grouping"_q, false },
+		{ u"inline_radians"_q, false },
+		{ u"inline_measure"_q, 0 },
+		{ u"inline_money"_q, QString() },
 		{ u"hide_send_as"_q, false },
 		{ u"remove_message_tail"_q, false },
 		{ u"edited_icon"_q, true },
@@ -204,6 +214,17 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"md3_google_sans"_q, true },
 		{ u"md3_grouped"_q, true },
 		{ u"md3_icons"_q, true },
+		{ u"icon_pack"_q, -1 },
+		{ u"icon_base"_q, u""_q },
+		{ u"icon_layers"_q, u""_q },
+		{ u"winter_mode"_q, 0 },
+		{ u"chat_rules"_q, u""_q },
+		{ u"editor_sound"_q, false },
+		{ u"winter_snow"_q, true },
+		{ u"winter_hat"_q, true },
+		{ u"winter_density"_q, 1 },
+		{ u"exd_update_attempt"_q, u""_q },
+		{ u"exd_update_attempts"_q, 0 },
 		{ u"smooth_scroll"_q, true },
 		{ u"exd_text_preview"_q, true },
 		{ u"md3_intro_shown"_q, false },
@@ -239,6 +260,7 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"notify_sound"_q, QString() },
 		{ u"local_premium_emoji"_q, true },
 		{ u"local_premium"_q, false },
+		{ u"local_folder_tags"_q, false },
 		{ u"premium_no_ads"_q, true },
 		{ u"transcribe_provider"_q, 0 },
 		{ u"premium_wizard_shown"_q, false },
@@ -269,6 +291,8 @@ constexpr auto kSaveDelay = crl::time(1000);
 		{ u"ai_chat_llm_model"_q, QString() },
 		{ u"ai_chat_llm_endpoint"_q, QString() },
 		{ u"plugins_unknown_sources"_q, false },
+		{ u"settings_wide"_q, true },
+		{ u"settings_wide_intro_shown"_q, false },
 		{ u"plugins_safe_mode"_q, false },
 		{ u"plugins_guard_level"_q, 0 },
 	};
@@ -760,7 +784,7 @@ bool GhostOffline() {
 }
 
 bool GhostReadAfterAction() {
-	return GhostRead() && Bool(u"ayu_ghost_read_after"_q);
+	return Bool(u"ayu_ghost_read_after"_q);
 }
 
 bool SaveDeleted() {

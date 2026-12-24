@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "data/data_saved_sublist.h"
 #include "exd/exd_config.h"
+#include "exd/exd_chat_rules.h"
 
 #include "api/api_unread_things.h"
 #include "apiwrap.h"
@@ -658,7 +659,7 @@ void SavedSublist::sendReadTillRequest() {
 	}
 	const auto api = &_parent->session().api();
 	api->request(base::take(_readRequestId)).cancel();
-	if (Exd::GhostRead()
+	if (Exd::ChatRules::HideRead(parentChat->id.value)
 		&& !Exd::ConsumeGhostRead(parentChat->id.value)) {
 		return;
 	}

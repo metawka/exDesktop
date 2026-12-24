@@ -195,7 +195,7 @@ RUN <<EOF
 git init patches
 cd patches
 git remote add origin https://github.com/desktop-app/patches.git
-git fetch --depth=1 origin 9fe617ab53d7699e9f7d39c6f6f4104b1b48e50b
+git fetch --depth=1 origin cd9c2782daac50d674a02c696dae4d257a1ea4b2
 git reset --hard FETCH_HEAD
 rm -rf .git
 EOF
@@ -651,7 +651,7 @@ RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 git init FFmpeg
 cd FFmpeg
 git remote add origin https://github.com/FFmpeg/FFmpeg.git
-git fetch --depth=1 origin b591b1fc0f69af869a2462963b96ef8aeeb456b6
+git fetch --depth=1 origin ffe6cbcbb34c2e352d18ca16b998e4887354a418
 git reset --hard FETCH_HEAD
 find ../patches/ffmpeg -type f -name '*.patch' -print0 | sort -z | xargs -r0 git apply
 ./configure \
@@ -945,10 +945,8 @@ RUN --mount=type=cache,target=/var/cache/ccache <<EOF
 curl -fL -o boost_1_92_0.tar.gz https://archives.boost.io/release/1.92.0/source/boost_1_92_0.tar.gz
 echo "c4a3b310ddd2472416e091067166b0713be97c63f38c212c484ada022fd296ce  boost_1_92_0.tar.gz" | sha256sum -c -
 tar -xf boost_1_92_0.tar.gz
-cd boost_1_92_0
-./bootstrap.sh --prefix=/usr/src/boost-cache/usr/local --with-libraries=regex
-./b2 release link=static cflags="$CFLAGS" cxxflags="$CXXFLAGS" linkflags="$LDFLAGS" -j$(nproc) install
-cd ..
+mkdir -p /usr/src/boost-cache/usr/local/include
+mv boost_1_92_0/boost /usr/src/boost-cache/usr/local/include
 rm -rf boost_*
 EOF
 
@@ -1054,7 +1052,7 @@ git init tinyasr
 cd tinyasr
 git remote add origin https://github.com/dkaraush/tinyasr.git
 git sparse-checkout set --cone include src
-git fetch --depth=1 --filter=blob:none origin e034289132667fa8e87dd8d474a4dc59d447b2dc
+git fetch --depth=1 --filter=blob:none origin bd8e59900de75a18ce1dc0041d6afb703a53c117
 git checkout FETCH_HEAD
 cd ..
 git init tinylid

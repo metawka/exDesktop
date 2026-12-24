@@ -151,7 +151,10 @@ public:
 	}
 	void startSeeking(AudioMsgId::Type type);
 	void updateSeeking(AudioMsgId::Type type, float64 progress);
-	void finishSeeking(AudioMsgId::Type type, float64 progress);
+	void finishSeeking(
+		AudioMsgId::Type type,
+		float64 progress,
+		std::optional<crl::time> position = {});
 	void cancelSeeking(AudioMsgId::Type type);
 
 	void updatePlaybackSpeed();
@@ -256,7 +259,8 @@ private:
 	void seekStreamed(
 		not_null<Data*> data,
 		float64 progress,
-		bool keepPaused);
+		bool keepPaused,
+		std::optional<crl::time> position = {});
 
 	// Observed notifications.
 	void handleSongUpdate(const AudioMsgId &audioId);

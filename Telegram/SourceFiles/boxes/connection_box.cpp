@@ -771,6 +771,9 @@ private:
 	void save();
 	void share();
 	void setupControls(const ProxyData &data);
+	[[nodiscard]] not_null<Ui::VerticalLayout*> editRow(
+		not_null<Ui::VerticalLayout*> parent) const;
+	[[nodiscard]] style::margins editFieldPadding() const;
 	void setupTypes();
 	void setupSocketAddress(const ProxyData &data);
 	void setupWebAddress(const ProxyData &data);
@@ -2046,6 +2049,19 @@ ProxyData ProxyBox::collectData() {
 	return ProxyData();
 }
 
+not_null<Ui::VerticalLayout*> ProxyBox::editRow(
+		not_null<Ui::VerticalLayout*> parent) const {
+	return style::Md3Grouped()
+		? Exd::Md3::AddGroupedCard(parent, st::proxyEditCardMargin)
+		: parent;
+}
+
+style::margins ProxyBox::editFieldPadding() const {
+	return style::Md3Grouped()
+		? st::proxyEditCardFieldPadding
+		: st::proxyEditInputPadding;
+}
+
 void ProxyBox::setupTypes() {
 	const auto types = std::vector<std::pair<Type, QString>>{
 		{ Type::Mtproto, u"MTPROTO"_q },
@@ -2054,13 +2070,12 @@ void ProxyBox::setupTypes() {
 		{ Type::Web, u"WEB"_q },
 	};
 	for (const auto &[type, label] : types) {
-		_content->add(
-			object_ptr<Ui::Radioenum<Type>>(
-				_content,
-				_type,
-				type,
-				label),
-			st::proxyEditTypePadding);
+		const auto row = editRow(_content);
+		row->add(
+			object_ptr<Ui::Radioenum<Type>>(row, _type, type, label),
+			(row == _content.data())
+				? st::proxyEditTypePadding
+				: st::proxyEditCardRadioPadding);
 	}
 	auto warning = _type->value(
 	) | rpl::map([](Type type) {
@@ -2086,11 +2101,13 @@ void ProxyBox::setupSocketAddress(const ProxyData &data) {
 			object_ptr<Ui::VerticalLayout>(_content)));
 	const auto content = _socketAddress->entity();
 	addLabel(content, tr::lng_proxy_address_label(tr::now));
-	const auto address = content->add(
+	const auto grouped = style::Md3Grouped();
+	const auto row = editRow(content);
+	const auto address = row->add(
 		object_ptr<Ui::FixedHeightWidget>(
-			content,
+			row,
 			st::connectionHostInputField.heightMin),
-		st::proxyEditInputPadding);
+		grouped ? style::margins() : st::proxyEditInputPadding);
 	_host = Ui::CreateChild<HostInput>(
 		address,
 		st::connectionHostInputField,
@@ -2098,11 +2115,28 @@ void ProxyBox::setupSocketAddress(const ProxyData &data) {
 		data.host);
 	_port = Ui::CreateChild<Ui::NumberInput>(
 		address,
-		st::connectionPortInputField,
+		(grouped
+			? st::connectionPortWideInputField
+			: st::connectionPortInputField),
 		tr::lng_connection_port_ph(),
 		data.port ? QString::number(data.port) : QString(),
 		65535);
-	{
+	if (grouped) {
+		const auto padding = st::proxyEditCardFieldPadding;
+		address->resize(
+			address->width(),
+			address->height() + padding.top() + padding.bottom());
+		_host->setProperty("exdMd3Plain", true);
+		_port->setProperty("exdMd3Plain", true);
+		address->paintRequest() | rpl::on_next([=] {
+			QPainter(address).fillRect(
+				_port->x() - Exd::Md3::RowGap(),
+				0,
+				Exd::Md3::RowGap(),
+				address->height(),
+				st::windowBg);
+		}, address->lifetime());
+	} else {
 		// The field is at least as wide as its placeholder.
 		const auto &st = st::connectionPortInputField;
 		const auto placeholder = st.placeholderFont->width(
@@ -2117,11 +2151,14 @@ void ProxyBox::setupSocketAddress(const ProxyData &data) {
 	}
 	address->widthValue(
 	) | rpl::on_next([=](int width) {
-		_port->moveToRight(0, 0);
+		const auto top = grouped ? st::proxyEditCardFieldPadding.top() : 0;
+		_port->moveToRight(0, top);
 		_host->resize(
-			width - _port->width() - st::proxyEditSkip,
+			(width
+				- _port->width()
+				- (grouped ? Exd::Md3::RowGap() : st::proxyEditSkip)),
 			_host->height());
-		_host->moveToLeft(0, 0);
+		_host->moveToLeft(0, top);
 	}, address->lifetime());
 }
 
@@ -2132,13 +2169,15 @@ void ProxyBox::setupWebAddress(const ProxyData &data) {
 			object_ptr<Ui::VerticalLayout>(_content)));
 	const auto content = _webAddress->entity();
 	addLabel(content, tr::lng_proxy_web_server_label(tr::now));
-	_webHost = content->add(
+	const auto row = editRow(content);
+	_webHost = row->add(
 		object_ptr<Ui::InputField>(
-			content,
+			row,
 			st::connectionUserInputField,
 			tr::lng_proxy_web_host_ph(),
 			(data.type == Type::Web) ? data.webAddress() : QString()),
-		st::proxyEditInputPadding);
+		editFieldPadding());
+	_webHost->setProperty("exdMd3Plain", style::Md3Grouped());
 	_webHost->setInputMethodHints(Qt::ImhUrlCharactersOnly
 		| Qt::ImhNoAutoUppercase
 		| Qt::ImhNoPredictiveText);
@@ -2151,17 +2190,20 @@ void ProxyBox::setupCredentials(const ProxyData &data) {
 			object_ptr<Ui::VerticalLayout>(_content)));
 	const auto credentials = _credentials->entity();
 	addLabel(credentials, tr::lng_proxy_credentials_optional(tr::now));
-	_user = credentials->add(
+	const auto userRow = editRow(credentials);
+	_user = userRow->add(
 		object_ptr<Ui::InputField>(
-			credentials,
+			userRow,
 			st::connectionUserInputField,
 			tr::lng_connection_user_ph(),
 			data.user),
-		st::proxyEditInputPadding);
+		editFieldPadding());
+	_user->setProperty("exdMd3Plain", style::Md3Grouped());
 	_user->setInputMethodHints(Qt::ImhNoAutoUppercase
 		| Qt::ImhNoPredictiveText);
 
-	auto passwordWrap = object_ptr<Ui::RpWidget>(credentials);
+	const auto passwordRow = editRow(credentials);
+	auto passwordWrap = object_ptr<Ui::RpWidget>(passwordRow);
 	_password = Ui::CreateChild<Ui::PasswordInput>(
 		passwordWrap.data(),
 		st::connectionPasswordInputField,
@@ -2169,6 +2211,7 @@ void ProxyBox::setupCredentials(const ProxyData &data) {
 		(data.type == Type::Mtproto || data.type == Type::Web)
 			? QString()
 			: data.password);
+	_password->setProperty("exdMd3Plain", style::Md3Grouped());
 	_password->move(0, 0);
 	_password->heightValue(
 	) | rpl::on_next([=, wrap = passwordWrap.data()](int height) {
@@ -2178,7 +2221,7 @@ void ProxyBox::setupCredentials(const ProxyData &data) {
 	) | rpl::on_next([=](int width) {
 		_password->resize(width, _password->height());
 	}, _password->lifetime());
-	credentials->add(std::move(passwordWrap), st::proxyEditInputPadding);
+	passwordRow->add(std::move(passwordWrap), editFieldPadding());
 }
 
 void ProxyBox::setupMtprotoCredentials(const ProxyData &data) {
@@ -2189,7 +2232,8 @@ void ProxyBox::setupMtprotoCredentials(const ProxyData &data) {
 	const auto mtproto = _mtprotoCredentials->entity();
 	addLabel(mtproto, tr::lng_proxy_credentials(tr::now));
 
-	auto secretWrap = object_ptr<Ui::RpWidget>(mtproto);
+	const auto row = editRow(mtproto);
+	auto secretWrap = object_ptr<Ui::RpWidget>(row);
 	_secret = Ui::CreateChild<Base64UrlInput>(
 		secretWrap.data(),
 		st::connectionUserInputField,
@@ -2197,6 +2241,7 @@ void ProxyBox::setupMtprotoCredentials(const ProxyData &data) {
 		(data.type == Type::Mtproto || data.type == Type::Web)
 			? data.password
 			: QString());
+	_secret->setProperty("exdMd3Plain", style::Md3Grouped());
 	_secret->move(0, 0);
 	_secret->heightValue(
 	) | rpl::on_next([=, wrap = secretWrap.data()](int height) {
@@ -2206,7 +2251,7 @@ void ProxyBox::setupMtprotoCredentials(const ProxyData &data) {
 	) | rpl::on_next([=](int width) {
 		_secret->resize(width, _secret->height());
 	}, _secret->lifetime());
-	mtproto->add(std::move(secretWrap), st::proxyEditInputPadding);
+	row->add(std::move(secretWrap), editFieldPadding());
 }
 
 void ProxyBox::setupControls(const ProxyData &data) {
@@ -2253,6 +2298,11 @@ void ProxyBox::setupControls(const ProxyData &data) {
 void ProxyBox::addLabel(
 		not_null<Ui::VerticalLayout*> parent,
 		const QString &text) const {
+	if (style::Md3Grouped()) {
+		Ui::AddSkip(parent);
+		Ui::AddSubsectionTitle(parent, rpl::single(text));
+		return;
+	}
 	parent->add(
 		object_ptr<Ui::FlatLabel>(
 			parent,

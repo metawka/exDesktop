@@ -442,6 +442,7 @@ class MusicPlayerSheet(AudioPlayerAlert):
         root = self.playerLayout
         root._rects = data["rects"]
         self.coverView.setCornerRadius(data["radius"])
+        self._exd_laid_out = True
         w, h = int(data["width"]), int(data["height"])
         root.setMeasuredDimension(w, h)
         root.layout(0, 0, w, h)
@@ -482,7 +483,9 @@ class MusicPlayerSheet(AudioPlayerAlert):
     def presentation(self):
         import exd_android
         import extera_host
-        result = {"coverRadius": self.coverView.getCornerRadius(),
+        radius = self.coverView.getCornerRadius()
+        known = radius > 0 or self.__dict__.get("_exd_laid_out", False)
+        result = {"coverRadius": radius if known else -1,
                   "coverVisible": self.coverView.getVisibility() == 0}
         for key, label in (("title", self.titleTextView), ("performer", self.authorTextView)):
             result[key] = str(label.getText()) if label.getVisibility() == 0 else ""

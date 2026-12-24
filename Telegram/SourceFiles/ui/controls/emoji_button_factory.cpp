@@ -44,7 +44,11 @@ namespace Ui {
 		) | rpl::on_next([=](const QRect &rect) {
 			auto p = QPainter(fadeTarget);
 			if (fade->animating()) {
-				p.fillRect(fadeTarget->rect(), st::boxBg);
+				p.fillRect(
+					fadeTarget->rect(),
+					(style::Md3Grouped()
+						? anim::color(st::windowBg, st::windowFg, .055)
+						: st::boxBg->c));
 			}
 			fade->paint(p);
 		}, fadeTarget->lifetime());
@@ -100,9 +104,25 @@ namespace Ui {
 		box->sizeValue(),
 		field->geometryValue()
 	) | rpl::on_next([=](QSize outer, QRect inner) {
+		const auto plain = field->property("exdMd3Plain").toBool();
+		const auto material = field->property("exdMd3Field").toBool();
+		const auto inset = style::ConvertScale(plain
+			? 20
+			: material
+			? 6
+			: !style::Md3Grouped()
+			? 0
+			: (shift.x() < -style::ConvertScale(40))
+			? 5
+			: 10);
+		const auto lift = style::ConvertScale(material
+			? 9
+			: style::Md3Grouped()
+			? -2
+			: 0);
 		emojiToggle->moveToLeft(
-			rect::right(inner) + shift.x(),
-			inner.y() + shift.y());
+			rect::right(inner) + shift.x() - inset,
+			inner.y() + shift.y() - lift);
 		emojiToggle->update();
 	}, emojiToggle->lifetime());
 

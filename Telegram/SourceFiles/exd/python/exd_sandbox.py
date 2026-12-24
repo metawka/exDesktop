@@ -302,6 +302,7 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
     home = absolute(os.path.expanduser("~"))
     plugins_root = absolute(plugins_dir)
     settings_root = absolute(settings_dir)
+    bytecode_root = settings_root + os.sep + "_bytecode"
     files_root = absolute(files_dir)
     tdata_root = parent(files_root) if base_name(files_root) == "plugins" else files_root
     sdk_root = absolute(os.path.dirname(os.path.abspath(__file__)))
@@ -1333,6 +1334,8 @@ def install(host, plugins_dir, settings_dir, files_dir, deps_dir, interactive=Tr
         verdict = classify(plugin_id, path, write, importing, listing, chain)
         if verdict == "allow":
             return None
+        if verdict == "hard" and importing and inside(path, bytecode_root):
+            return "exDesktop sandbox: module cache is read-only"
         if verdict == "hard":
             log("%s: protected path %s" % (plugin_id, path))
             journal_block(plugin_id, "path:" + path)

@@ -16,6 +16,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/labels.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/effects/animation_value.h"
+#include "ui/painter.h"
 #include "ui/rect.h"
 #include "ui/vertical_list.h"
 
@@ -193,7 +195,10 @@ not_null<Ui::PasswordInput*> AddPasswordField(
 		const QString &text,
 		const style::InputField &st) {
 	auto container = object_ptr<Ui::RpWidget>(content);
-	container->resize(container->width(), st.heightMin);
+	container->resize(
+		container->width(),
+		(st.heightMin
+			+ (style::Md3Grouped() ? style::ConvertScale(6) : 0)));
 	const auto field = Ui::CreateChild<Ui::PasswordInput>(
 		container.data(),
 		st,

@@ -69,7 +69,7 @@ void ShowFromBox(
 						st::boxPadding.left(),
 						0,
 						st::boxPadding.right(),
-						st::boxOptionListSkip));
+						style::Md3Grouped() ? 0 : st::boxOptionListSkip));
 		};
 		addOption(
 			NotifyFrom::All,

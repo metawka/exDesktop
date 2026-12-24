@@ -557,6 +557,7 @@ _VIRTUAL_THIS = {
     ("MessageObject", "generateCaption"): _this_message,
     ("MessageObject", "generateLayout"): _this_message,
     ("MessageObject", "applyEntities"): _this_message,
+    ("MessageObject", "addEntitiesToText"): _this_message,
     ("MessageObject", "selectReaction"): _this_reaction,
     ("Browser", "openUrlInSystemBrowser"): _this_browser,
     ("MessagesController", "updateInterfaceWithMessages"): _this_update_interface,
@@ -730,6 +731,7 @@ _VIRTUAL_HOOKS.update({
     ("MediaController", "cleanup"): "player_stop",
     ("AndroidUtilities", "addToClipboard"): "clipboard_write",
     ("MessageObject", "applyEntities"): "message_text",
+    ("MessageObject", "addEntitiesToText"): "message_text",
     ("MessageObject", "generateCaption"): "message_text",
     ("MessageObject", "getVoiceTranscription"): "voice_text",
     ("MessageObject", "selectReaction"): "send_reaction",
@@ -866,6 +868,15 @@ _EVENT_KINDS = {
     "messages_deleted": "messages_deleted", "screen_plugins": "screen_open", "screen_settings": "screen_open", "screen_sessions": "screen_open", "screen_proxies": "screen_open",
 }
 _HOST_KINDS = dict(_UI_KINDS, **_EVENT_KINDS)
+
+
+def _refresh_messages():
+    import _extera
+    refresh = getattr(_extera, "refresh_messages", None)
+    if refresh is not None:
+        refresh()
+
+
 import exd_hook_sites
 exd_hook_sites.register(sys.modules[__name__])
 
@@ -1265,6 +1276,13 @@ class BasePlugin:
             hooks.remove(handler_id)
 
 
+    def log_exception(self, message="", error=None):
+        import sys
+        import traceback
+        error = error if error is not None else sys.exc_info()[1]
+        lines = "".join(traceback.format_exception(type(error), error, error.__traceback__)) if error is not None else ""
+        self.log("%s\n%s" % (message, lines) if lines else str(message))
+
     def log(self, message=None, **kwargs):
         if message is None:
             message = kwargs.get("msg", "")
@@ -1404,6 +1422,8 @@ class BasePlugin:
 
     def _exd_target(self, target, method_name=None):
         import exd_java
+        if isinstance(target, (tuple, list)) and len(target) == 2 and isinstance(target[1], str):
+            target, method_name = target[0], method_name or target[1]
         if isinstance(target, exd_java.ShimMember):
             name = target._java_name
             if isinstance(target, exd_java.ShimConstructor):
@@ -1432,6 +1452,9 @@ class BasePlugin:
             except Exception:
                 name = "?"
         name = name.replace("<class ", "").strip("<>' ")
+        head, mark, tail = name.partition(".lambda$")
+        if mark:
+            name, method_name = head, method_name or "lambda$" + tail
         parts = [p for p in name.replace("$", ".").split(".") if p]
         short = ""
         for part in parts:
@@ -1471,11 +1494,40 @@ class BasePlugin:
         self.__dict__.setdefault("_exd_virtual_ids", {})[hook_id] = (kind, registration)
         if kind in _HOST_KINDS:
             _host.sync_ui_hooks()
+        if kind == "message_text":
+            _refresh_messages()
         if kind.startswith("site_") and key[1] != "<init>":
             twin = self._exd_shim_hook(target, method_name, handler_obj, priority)
             if twin is not None:
                 self.__dict__.setdefault("_exd_twins", {})[hook_id] = str(twin)
         return self._exd_index(hook_id, target, handler_obj)
+
+    MESSAGE_KEEP = False
+    MESSAGE_HIDE = True
+
+    def on_message_filter(self, account, message):
+        return self.MESSAGE_KEEP
+
+    def add_message_filter(self, callback=None, priority: int = 0):
+        if isinstance(callback, int) and not isinstance(callback, bool):
+            callback, priority = None, callback
+        if callback is not None and not callable(callback):
+            raise TypeError("add_message_filter requires a callable")
+
+        def hidden(message):
+            if callback is not None:
+                return callback(message)
+            return self.on_message_filter(getattr(message, "currentAccount", 0), message)
+
+        def measured(param):
+            cell = param.thisObject
+            if hidden(cell.getMessageObject()):
+                cell.setMeasuredDimension(cell.getMeasuredWidth(), 0)
+        return self.hook_all_methods("org.telegram.ui.Cells.ChatMessageCell", "onMeasure", after=measured,
+                                     priority=priority)
+
+    def refresh_messages(self):
+        _refresh_messages()
 
     def _exd_alias_hook(self, key, target, handler_obj):
         import exd_alias
@@ -1719,6 +1771,8 @@ class BasePlugin:
                 _host.sync_ui_hooks()
             if kind == "send":
                 self._sync_send_hooks()
+            if kind == "message_text":
+                _refresh_messages()
 
     def _extera_cleanup_resources(self):
         self.stop_event.set()

@@ -168,6 +168,7 @@ pollAttachView: icon {{ "mediaview/views", historyFileThumbIconFg }};
 pollAttachLink: icon {{ "menu/link", historyFileThumbIconFg }};
 
 createPollField: InputField(defaultInputField) {
+	textBg: transparent;
 	textMargins: margins(0px, 4px, 0px, 4px);
 	textAlign: align(left);
 	heightMin: 36px;

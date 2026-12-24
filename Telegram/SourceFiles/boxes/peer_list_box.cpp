@@ -497,6 +497,8 @@ void PeerListController::peerListSearchRefreshRows() {
 	delegate()->peerListRefreshRows();
 }
 
+#include <QtCore/QJsonObject>
+
 namespace {
 
 class PendingPeerRows final : public Ui::FlatLabel {
@@ -1165,7 +1167,17 @@ void PeerListRow::paintDisabledCheckUserpic(
 }
 
 void PeerListRow::setStatusText(const QString &text) {
-	_status.setText(st::defaultTextStyle, text, Ui::NameTextOptions());
+	const auto look = Exd::Widgets::PartsActive("list.status")
+		? Exd::Widgets::Part("list.status", text, {
+			{ u"dialog_id"_q, special()
+				? 0.
+				: double(Exd::Plugins::DialogId(peer())) },
+		})
+		: Exd::Widgets::PartLook{ .text = text };
+	_status.setText(
+		st::defaultTextStyle,
+		look.hidden ? QString() : look.text,
+		Ui::NameTextOptions());
 }
 
 float64 PeerListRow::checkedRatio() {
@@ -2851,7 +2863,7 @@ void PeerListContent::setContexted(Selected contexted) {
 }
 
 void PeerListContent::restoreSelection() {
-	if (_mouseSelection) {
+	if (_mouseSelection && !sectionsShown()) {
 		selectByMouse(QCursor::pos());
 	}
 }

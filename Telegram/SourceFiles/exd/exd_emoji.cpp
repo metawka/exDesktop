@@ -11,6 +11,7 @@
 #include "history/history_item.h"
 #include "main/main_session.h"
 #include "ui/emoji_config.h"
+#include "ui/text/text_utilities.h"
 
 #include <QtCore/QRegularExpression>
 
@@ -110,6 +111,21 @@ void ApplyLocalPremiumEmoji(
 
 void ForgetLocalPremiumEmoji(not_null<const HistoryItem*> item) {
 	Originals().remove(item);
+}
+
+void RestoreQuoteEntities(
+		not_null<const HistoryItem*> item,
+		TextWithEntities &quote,
+		int offset) {
+	const auto i = Originals().find(item);
+	if (i == end(Originals()) || quote.text.isEmpty() || offset < 0) {
+		return;
+	}
+	const auto &original = i->second;
+	const auto size = int(quote.text.size());
+	if (original.text.mid(offset, size) == quote.text) {
+		quote = Ui::Text::Mid(original, offset, size);
+	}
 }
 
 void ReapplyLocalPremiumEmoji(not_null<HistoryItem*> item) {

@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "window/window_main_menu.h"
+#include "exd/exd_winter.h"
 #include "ui/wrap/padding_wrap.h"
 #include "exd/exd_md3.h"
 
@@ -486,7 +487,10 @@ MainMenu::MainMenu(
 
 	initResetScaleButton();
 
-	if (CanCheckSpecialEvent() && CheckSpecialEvent()) {
+	if (CanCheckSpecialEvent()
+		&& CheckSpecialEvent()
+		&& Exd::Int(u"winter_mode"_q) != int(Exd::Winter::Mode::Off)
+		&& !Exd::Winter::Active()) {
 		const auto snowLifetime = lifetime().make_state<rpl::lifetime>();
 		const auto rebuild = [=] {
 			const auto snowRaw = Ui::CreateChild<Ui::RpWidget>(this);

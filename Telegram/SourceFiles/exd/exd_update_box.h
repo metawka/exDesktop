@@ -1,5 +1,9 @@
 #pragma once
 
+namespace Ui {
+class RpWidget;
+} // namespace Ui
+
 namespace Window {
 class SessionController;
 } // namespace Window

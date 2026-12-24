@@ -1,5 +1,6 @@
 #include "exd/exd_ai_chat.h"
 
+#include "exd/exd_ai_topics.h"
 #include "exd/exd_secure.h"
 #include "exd/exd_plugin_porter.h"
 
@@ -73,13 +74,18 @@ struct Message {
 
 struct State {
 	std::vector<Message> history;
-	QNetworkAccessManager *manager = nullptr;
 	QString partial;
 	bool waiting = false;
+	bool loaded = false;
 };
 
-State &Chat() {
-	static auto result = State();
+[[nodiscard]] State &Chat(const QString &topic) {
+	static auto &result = *new std::map<QString, State>();
+	return result[topic];
+}
+
+[[nodiscard]] QNetworkAccessManager *Manager() {
+	static const auto result = new QNetworkAccessManager(qApp);
 	return result;
 }
 
@@ -115,9 +121,10 @@ State &Chat() {
 }
 
 void Request(
+		const QString &topic,
 		Fn<void(QString answer, bool ok)> done,
 		Fn<void(QString partial)> progress) {
-	auto &chat = Chat();
+	auto &chat = Chat(topic);
 	if (CustomProvider()) {
 		auto list = QJsonArray();
 		auto messages = std::vector<Message>();
@@ -143,9 +150,6 @@ void Request(
 			list,
 			std::move(done));
 		return;
-	}
-	if (!chat.manager) {
-		chat.manager = new QNetworkAccessManager(qApp);
 	}
 	auto contents = QJsonArray();
 	auto messages = std::vector<Message>();
@@ -195,7 +199,7 @@ void Request(
 			{ u"temperature"_q, Int(u"ai_chat_temperature"_q) / 10. },
 		} },
 	}).toJson(QJsonDocument::Compact);
-	const auto reply = chat.manager->post(request, body);
+	const auto reply = Manager()->post(request, body);
 	if (streaming) {
 		const auto buffer = std::make_shared<QByteArray>();
 		const auto text = std::make_shared<QString>();
@@ -274,26 +278,17 @@ void Request(
 	});
 }
 
-[[nodiscard]] rpl::event_stream<> &Updates() {
-	static auto result = rpl::event_stream<>();
+[[nodiscard]] rpl::event_stream<QString> &Updates() {
+	static auto result = rpl::event_stream<QString>();
 	return result;
 }
 
-[[nodiscard]] QString HistoryPath() {
-	return cWorkingDir() + u"tdata/exd_ai_chat.json"_q;
-}
-
-[[nodiscard]] bool &HistoryLoaded() {
-	static auto result = false;
-	return result;
-}
-
-void SaveHistory() {
-	if (!HistoryLoaded()) {
+void SaveHistory(const QString &topic) {
+	if (!Chat(topic).loaded) {
 		return;
 	}
 	auto list = QJsonArray();
-	for (const auto &message : Chat().history) {
+	for (const auto &message : Chat(topic).history) {
 		list.push_back(QJsonObject{
 			{ u"user"_q, message.user },
 			{ u"error"_q, message.error },
@@ -302,20 +297,20 @@ void SaveHistory() {
 		});
 	}
 	Exd::Secure::Write(
-		HistoryPath(),
+		AiTopicFile(topic),
 		{ QJsonDocument(list).toJson(QJsonDocument::Compact) },
 		Exd::Secure::AppKey());
 }
 
-void LoadHistory() {
-	if (HistoryLoaded()) {
+void LoadHistory(const QString &topic) {
+	if (Chat(topic).loaded) {
 		return;
 	}
 	const auto key = Exd::Secure::AppKey();
 	if (!key) {
 		return;
 	}
-	const auto records = Exd::Secure::Read(HistoryPath(), key);
+	const auto records = Exd::Secure::Read(AiTopicFile(topic), key);
 	if (!records.valid) {
 		return;
 	}
@@ -328,10 +323,10 @@ void LoadHistory() {
 	if (!data.isEmpty() && !document.isArray()) {
 		return;
 	}
-	HistoryLoaded() = true;
+	Chat(topic).loaded = true;
 	for (const auto &entry : document.array()) {
 		const auto object = entry.toObject();
-		Chat().history.push_back({
+		Chat(topic).history.push_back({
 			.user = object.value(u"user"_q).toBool(),
 			.error = object.value(u"error"_q).toBool(),
 			.text = object.value(u"text"_q).toString(),
@@ -339,7 +334,7 @@ void LoadHistory() {
 		});
 	}
 	if (!records.legacy.isEmpty()) {
-		SaveHistory();
+		SaveHistory(topic);
 	}
 }
 
@@ -377,10 +372,6 @@ void Transcribe(
 		const QByteArray &data,
 		const QString &mime,
 		Fn<void(QString text, bool ok)> done) {
-	auto &chat = Chat();
-	if (!chat.manager) {
-		chat.manager = new QNetworkAccessManager(qApp);
-	}
 	auto request = QNetworkRequest(QUrl(
 		u"https://generativelanguage.googleapis.com/v1beta/models/"_q
 		+ ModelName()
@@ -412,7 +403,7 @@ void Transcribe(
 			{ u"temperature"_q, 0. },
 		} },
 	}).toJson(QJsonDocument::Compact);
-	const auto reply = chat.manager->post(request, body);
+	const auto reply = Manager()->post(request, body);
 	QObject::connect(reply, &QNetworkReply::finished, [=] {
 		reply->deleteLater();
 		const auto bytes = reply->readAll();
@@ -436,10 +427,10 @@ void Transcribe(
 	});
 }
 
-std::vector<AiChatMessage> AiChatHistory() {
-	LoadHistory();
+std::vector<AiChatMessage> AiChatHistory(const QString &topic) {
+	LoadHistory(topic);
 	auto result = std::vector<AiChatMessage>();
-	for (const auto &message : Chat().history) {
+	for (const auto &message : Chat(topic).history) {
 		result.push_back({
 			message.user,
 			message.error,
@@ -450,12 +441,12 @@ std::vector<AiChatMessage> AiChatHistory() {
 	return result;
 }
 
-QString AiChatPartial() {
-	return Chat().partial;
+QString AiChatPartial(const QString &topic) {
+	return Chat(topic).partial;
 }
 
-bool AiChatWaiting() {
-	return Chat().waiting;
+bool AiChatWaiting(const QString &topic) {
+	return Chat(topic).waiting;
 }
 
 QString AiChatModel() {
@@ -464,25 +455,27 @@ QString AiChatModel() {
 		: ModelName();
 }
 
-rpl::producer<> AiChatUpdates() {
+rpl::producer<QString> AiChatUpdates() {
 	return Updates().events();
 }
 
-void AiChatClear() {
-	LoadHistory();
-	if (Chat().waiting) {
+void AiChatClear(const QString &topic) {
+	LoadHistory(topic);
+	if (Chat(topic).waiting) {
 		return;
 	}
-	Chat().history.clear();
-	SaveHistory();
-	Updates().fire({});
+	Chat(topic).history.clear();
+	SaveHistory(topic);
+	AiTopicTouch(topic, QString(), false);
+	Updates().fire_copy(topic);
 }
 
 bool AiChatSend(
 		not_null<Window::SessionController*> controller,
+		const QString &topic,
 		const QString &text) {
-	LoadHistory();
-	if (text.trimmed().isEmpty() || Chat().waiting) {
+	LoadHistory(topic);
+	if (text.trimmed().isEmpty() || Chat(topic).waiting) {
 		return false;
 	} else if (CustomProvider()) {
 		if (!Exd::PluginPorter::ConfiguredFor(u"ai_chat_llm"_q)) {
@@ -493,19 +486,23 @@ bool AiChatSend(
 		ShowKeyBox(controller);
 		return false;
 	}
-	Chat().history.push_back({
+	Chat(topic).history.push_back({
 		.user = true,
 		.text = text.trimmed(),
 		.date = base::unixtime::now(),
 	});
-	Chat().waiting = true;
-	Chat().partial = QString();
-	SaveHistory();
-	Updates().fire({});
-	Request([=](QString answer, bool ok) {
-		Chat().waiting = false;
-		Chat().partial = QString();
-		Chat().history.push_back({
+	Chat(topic).waiting = true;
+	Chat(topic).partial = QString();
+	SaveHistory(topic);
+	Updates().fire_copy(topic);
+	AiTopicTouch(topic, text.trimmed(), true);
+	Request(topic, [=](QString answer, bool ok) {
+		if (!AiTopicFind(topic)) {
+			return;
+		}
+		Chat(topic).waiting = false;
+		Chat(topic).partial = QString();
+		Chat(topic).history.push_back({
 			.error = !ok,
 			.text = (!ok && CustomProvider() && !answer.isEmpty())
 				? tr::lng_exd_ai_provider_error(
@@ -515,11 +512,12 @@ bool AiChatSend(
 				: answer,
 			.date = base::unixtime::now(),
 		});
-		SaveHistory();
-		Updates().fire({});
+		SaveHistory(topic);
+		AiTopicTouch(topic, Chat(topic).history.back().text, false);
+		Updates().fire_copy(topic);
 	}, [=](QString partial) {
-		Chat().partial = partial;
-		Updates().fire({});
+		Chat(topic).partial = partial;
+		Updates().fire_copy(topic);
 	});
 	return true;
 }

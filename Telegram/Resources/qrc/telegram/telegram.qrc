@@ -117,4 +117,12 @@
     <file alias="default_shortcuts-custom.json">../../default_shortcuts-custom.json</file>
     <file alias="org.telegram.desktop.desktop">../../../../lib/xdg/org.telegram.desktop.desktop</file>
   </qresource>
+  <qresource prefix="/exd">
+    <file alias="icon_packs/android.json">../../icon_packs/android.json</file>
+    <file alias="icon_packs/phosphor.json">../../icon_packs/phosphor.json</file>
+    <file alias="icon_packs/phosphor_duotone.json">../../icon_packs/phosphor_duotone.json</file>
+    <file alias="icon_packs/phosphor_fill.json">../../icon_packs/phosphor_fill.json</file>
+    <file alias="icon_packs/tabler.json">../../icon_packs/tabler.json</file>
+    <file alias="icon_packs/lucide.json">../../icon_packs/lucide.json</file>
+  </qresource>
 </RCC>

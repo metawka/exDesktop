@@ -1069,6 +1069,120 @@ JobPtr Create(const QString &path, const QJsonObject &prepared) {
 	return job;
 }
 
+QJsonObject Save(const JobPtr &job) {
+	auto feed = QJsonArray();
+	for (const auto &event : job->feed) {
+		auto shots = QJsonArray();
+		for (const auto &[title, image] : event.shots) {
+			auto bytes = QByteArray();
+			auto buffer = QBuffer(&bytes);
+			buffer.open(QIODevice::WriteOnly);
+			image.save(&buffer, "PNG");
+			shots.push_back(QJsonObject{
+				{ u"title"_q, title },
+				{ u"ratio"_q, image.devicePixelRatio() },
+				{ u"data"_q, QString::fromLatin1(bytes.toBase64()) },
+			});
+		}
+		feed.push_back(QJsonObject{
+			{ u"type"_q, int(event.type) },
+			{ u"state"_q, int(event.state) },
+			{ u"title"_q, event.title },
+			{ u"about"_q, event.about },
+			{ u"value"_q, event.value },
+			{ u"body"_q, event.body },
+			{ u"rows"_q, event.rows },
+			{ u"shots"_q, shots },
+		});
+	}
+	return QJsonObject{
+		{ u"version"_q, 1 },
+		{ u"source"_q, job->path },
+		{ u"system"_q, job->system },
+		{ u"context"_q, job->context },
+		{ u"prepared"_q, job->prepared },
+		{ u"messages"_q, job->messages },
+		{ u"feed"_q, feed },
+		{ u"original"_q, job->original },
+		{ u"applied"_q, job->applied },
+		{ u"tokens"_q, job->tokens },
+		{ u"attempt"_q, job->progress.attempt },
+		{ u"running"_q, job->progress.running },
+		{ u"failed"_q, job->progress.failed },
+		{ u"status"_q, job->progress.status },
+		{ u"path"_q, job->progress.path },
+	};
+}
+
+JobPtr Restore(const QJsonObject &data) {
+	if (data.value(u"version"_q).toInt() != 1) {
+		return nullptr;
+	}
+	const auto job = std::make_shared<Job>();
+	const auto running = data.value(u"running"_q).toBool();
+	job->path = data.value(u"source"_q).toString();
+	job->system = data.value(u"system"_q).toString();
+	job->context = data.value(u"context"_q).toString();
+	job->prepared = data.value(u"prepared"_q).toObject();
+	job->messages = data.value(u"messages"_q).toArray();
+	job->original = data.value(u"original"_q).toBool();
+	job->applied = data.value(u"applied"_q).toBool();
+	job->tokens = data.value(u"tokens"_q).toInt();
+	job->progress.attempt = data.value(u"attempt"_q).toInt();
+	job->progress.failed = running || data.value(u"failed"_q).toBool();
+	job->progress.status = running
+		? tr::lng_exd_port_status_stopped(tr::now)
+		: data.value(u"status"_q).toString();
+	job->progress.path = data.value(u"path"_q).toString();
+	for (const auto &value : data.value(u"feed"_q).toArray()) {
+		const auto object = value.toObject();
+		auto event = Event{
+			.type = Type(std::clamp(
+				object.value(u"type"_q).toInt(),
+				0,
+				int(Type::Note))),
+			.state = EventState(std::clamp(
+				object.value(u"state"_q).toInt(),
+				0,
+				int(EventState::Plain))),
+			.title = object.value(u"title"_q).toString(),
+			.about = object.value(u"about"_q).toString(),
+			.value = object.value(u"value"_q).toString(),
+			.body = object.value(u"body"_q).toString(),
+			.rows = object.value(u"rows"_q).toArray(),
+			.revision = 1,
+		};
+		if (event.state == EventState::Run) {
+			event.state = EventState::Warning;
+			event.value = tr::lng_exd_port_stopped(tr::now);
+		}
+		if (event.type == Type::Report && event.rows.isEmpty()) {
+			continue;
+		}
+		for (const auto &value : object.value(u"shots"_q).toArray()) {
+			const auto shot = value.toObject();
+			auto image = QImage::fromData(QByteArray::fromBase64(
+				shot.value(u"data"_q).toString().toLatin1()));
+			if (!image.isNull()) {
+				image.setDevicePixelRatio(
+					std::max(shot.value(u"ratio"_q).toDouble(), 1.));
+				event.shots.emplace_back(
+					shot.value(u"title"_q).toString(),
+					std::move(image));
+			}
+		}
+		job->feed.push_back(std::move(event));
+	}
+	return job;
+}
+
+void Greet(const JobPtr &job, const QString &text, const QString &path) {
+	job->progress.path = path;
+	job->progress.status = tr::lng_exd_port_bar_done(tr::now);
+	Say(job, text);
+	Add(job, { .type = Type::Actions });
+}
+
 void Send(const JobPtr &job, const QString &text) {
 	if (!job || job->progress.running) {
 		return;
@@ -1252,7 +1366,10 @@ void Complete(
 }
 
 bool Suggested(const QJsonObject &info) {
-	return !info.value(u"desktop"_q).toBool()
+	const auto compat = info.value(u"compat"_q).toObject();
+	const auto partial = compat.value(u"parsed"_q).toBool()
+		&& (compat.value(u"level"_q).toString() != u"full"_q);
+	return (partial || !info.value(u"desktop"_q).toBool())
 		&& ((info.value(u"format"_q).toString() != u"elyx"_q)
 			|| info.value(u"has_dex"_q).toBool());
 }
@@ -1265,6 +1382,15 @@ QString DefaultModel(int provider) {
 	return (provider >= 0 && provider < int(kProviders.size()))
 		? kProviders[provider].model
 		: QString();
+}
+
+QString ChatEndpoint(const QString &address) {
+	return NormalizeEndpoint(address, false);
+}
+
+bool EndpointRequired(int provider) {
+	return (provider > 0 && provider < int(kProviders.size()))
+		&& kProviders[provider].endpoint.isEmpty();
 }
 
 bool ProviderLocal(int provider) {

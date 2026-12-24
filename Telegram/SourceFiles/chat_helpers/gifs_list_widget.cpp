@@ -7,6 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/gifs_list_widget.h"
 #include "exd/exd_config.h"
+#include "exd/exd_widgets.h"
+#include <QtCore/QJsonObject>
 
 #include "api/api_toggling_media.h" // Api::ToggleSavedGif
 #include "base/qt/qt_key_modifiers.h"
@@ -364,10 +366,17 @@ void GifsListWidget::paintInlineItems(QPainter &p, QRect clip) {
 
 	auto paintItem = [&](not_null<const ItemBase*> item, QPoint point) {
 		p.translate(point.x(), point.y());
-		item->paint(
-			p,
-			clip.translated(-point),
-			&context);
+		const auto document = item->getDocument();
+		Exd::Widgets::PaintKeyRow("gif", {
+			{ u"document_id"_q, document
+				? QString::number(document->id)
+				: QString() },
+		}, p, QRect(0, 0, item->width(), item->height()), [&] {
+			item->paint(
+				p,
+				clip.translated(-point),
+				&context);
+		});
 		p.translate(-point.x(), -point.y());
 	};
 	_mosaic.paint(std::move(paintItem), clip);

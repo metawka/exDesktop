@@ -6,6 +6,11 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "settings/settings_builder.h"
+
+#include <QtCore/QRegularExpression>
+
+#include "exd/exd_plugins.h"
+#include <QtCore/QJsonObject>
 #include "exd/exd_plugins_ui.h"
 #include "base/event_filter.h"
 #include "core/deep_links/deep_links_settings.h"
@@ -206,6 +211,11 @@ SectionBuildMethod BuildHelper::Build(Fn<void(SectionBuilder&)> method) {
 			object_ptr<Ui::OverrideMargins>(
 				container,
 				object_ptr<Ui::VerticalLayout>(container)));
+		Ui::VerticalLayout::SetColumnRole(
+			inner,
+			Ui::VerticalLayout::ColumnRole::Full);
+		container->passColumns(
+			static_cast<Ui::VerticalLayout*>(inner->entity()));
 		auto context = WidgetContext{
 			.container = static_cast<Ui::VerticalLayout*>(inner->entity()),
 			.controller = controller,
@@ -446,9 +456,15 @@ Ui::RpWidget *SectionBuilder::addControl(ControlArgs &&args) {
 		scope([&] {
 			result = addControl(std::move(args));
 		}, std::move(shown));
+		if (const auto list = result ? container() : nullptr) {
+			list->setProperty(
+				"exdLastControl",
+				QVariant::fromValue(static_cast<QObject*>(result)));
+		}
 		return result;
 	}
-	return add([&](const WidgetContext &ctx) {
+	const auto exdId = args.id;
+	const auto exdResult = add([&](const WidgetContext &ctx) {
 		return WidgetToAdd{
 			.widget = args.factory ? args.factory(ctx.container) : nullptr,
 			.margin = args.margin,
@@ -464,6 +480,15 @@ Ui::RpWidget *SectionBuilder::addControl(ControlArgs &&args) {
 			.checkIcon = args.searchCheckIcon,
 		};
 	});
+	if (exdResult) {
+		exdResult->setProperty("exdId", exdId);
+		if (const auto list = container()) {
+			list->setProperty(
+				"exdLastControl",
+				QVariant::fromValue(static_cast<QObject*>(exdResult)));
+		}
+	}
+	return exdResult;
 }
 
 Ui::SettingsButton *SectionBuilder::addButton(ButtonArgs &&args) {
@@ -480,7 +505,21 @@ Ui::SettingsButton *SectionBuilder::addButton(ButtonArgs &&args) {
 			st,
 			std::move(args.icon));
 		if (button && args.onClick) {
-			button->addClickHandler(std::move(args.onClick));
+			const auto raw = button.data();
+			raw->addClickHandler([
+				click = std::move(args.onClick),
+				id = args.id,
+				raw
+			] {
+				static const auto closed = QRegularExpression(
+					u"plugin|guard|passw|passcode|passkey|session|2sv"_q);
+				if (id.contains(closed) || !Exd::Plugins::SiteCancelled(u"settings_click"_q, {
+					{ u"id"_q, id },
+					{ u"title"_q, raw->accessibilityName() },
+				})) {
+					click();
+				}
+			});
 		}
 		if (args.label && preview) {
 			AddPreviewValue(button.data(), std::move(args.label));
@@ -532,6 +571,7 @@ void SectionBuilder::addDivider() {
 
 void SectionBuilder::addSkip() {
 	v::match(_context, [&](const WidgetContext &ctx) {
+		ctx.container->setProperty("exdLastTitle", QVariant());
 		Ui::AddSkip(ctx.container);
 	}, [](const SearchContext &) {
 	});
@@ -662,6 +702,9 @@ void SectionBuilder::addSubsectionTitle(SubsectionTitleArgs &&args) {
 		const auto title = AddSubsectionTitle(
 			ctx.container,
 			rpl::duplicate(args.title));
+		ctx.container->setProperty(
+			"exdLastTitle",
+			QVariant::fromValue(static_cast<QObject*>(title.get())));
 		if (!ctx.previewControlId().isEmpty()) {
 			ctx.highlights->subsectionTitle = title->accessibilityName();
 		}

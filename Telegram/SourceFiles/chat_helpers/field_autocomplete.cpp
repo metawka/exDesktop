@@ -1079,6 +1079,31 @@ void FieldAutocomplete::rowsUpdated(
 		_mrows = std::move(mrows);
 		_hrows = std::move(hrows);
 		_brows = std::move(brows);
+		if (Exd::Plugins::HasUiHook(u"mention_user"_q)) {
+			for (auto &row : _mrows) {
+				row.name.setText(
+					st::msgNameStyle,
+					Exd::Plugins::SiteValue(
+						u"mention_user"_q,
+						row.user->name(),
+						{ { u"dialog_id"_q, double(
+							Exd::Plugins::DialogId(row.user)) } }
+					).toString(),
+					Ui::NameTextOptions());
+			}
+		}
+		if (Exd::Plugins::HasUiHook(u"mention_command"_q)) {
+			for (auto &row : _brows) {
+				row.description = Exd::Plugins::SiteValue(
+					u"mention_command"_q,
+					row.description,
+					{
+						{ u"command"_q, row.command },
+						{ u"dialog_id"_q, double(
+							Exd::Plugins::DialogId(row.user)) },
+					}).toString();
+			}
+		}
 		_srows = std::move(srows);
 
 		const auto hidden = _hiding || isHidden();
@@ -2379,7 +2404,9 @@ void InitFieldAutocomplete(
 		if (byTab && data.command.size() > 1) {
 			field->insertTag(data.command);
 		} else if (!shortcut) {
-			sendCommand(data.command);
+			if (!sendCommand(data.command)) {
+				return;
+			}
 			setText(
 				field->getTextWithTagsPart(field->textCursor().position()));
 		} else if (processShortcut) {

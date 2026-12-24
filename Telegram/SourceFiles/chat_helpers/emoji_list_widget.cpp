@@ -6,6 +6,7 @@ For license and copyright information please follow this link:
 https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "chat_helpers/emoji_list_widget.h"
+#include "exd/exd_plugins.h"
 #include "data/stickers/data_stickers_set.h"
 #include "exd/exd_config.h"
 
@@ -1919,7 +1920,11 @@ int EmojiListWidget::countDesiredHeight(int newWidth) {
 		+ st().margin.right();
 	const auto padding = st().padding;
 	const auto innerWidth = fullWidth - padding.left() - padding.right();
-	_columnCount = std::max(innerWidth / st().desiredSize, 1);
+	const auto columns = std::max(innerWidth / st().desiredSize, 1);
+	_columnCount = std::clamp(
+		Exd::Plugins::SiteValue(u"emoji_columns"_q, columns).toInt(columns),
+		1,
+		std::max(innerWidth * 4 / (st().desiredSize * 3), 1));
 	const auto singleWidth = innerWidth / _columnCount;
 	_rowsTop = _search ? _search->height() : padding.top();
 	_rowsLeft = padding.left()

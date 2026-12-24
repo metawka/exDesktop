@@ -6,6 +6,7 @@
 #include <QtCore/QFile>
 #include <QtCore/QJsonArray>
 #include <QtCore/QProcess>
+#include <QtCore/QStorageInfo>
 #include <QtCore/QCryptographicHash>
 #include <QtCore/QUuid>
 #include <QtCore/QSysInfo>
@@ -27,7 +28,7 @@ namespace {
 
 constexpr auto kExdBase = AppVersionStr;
 constexpr auto kExdBaseNumber = AppVersion;
-constexpr auto kExdBuild = 3;
+constexpr auto kExdBuild = 1;
 constexpr auto kExdSuffix = "";
 constexpr auto kCheckInterval = 6 * 60 * 60 * crl::time(1000);
 constexpr auto kFirstCheckDelay = 10 * crl::time(1000);
@@ -224,6 +225,42 @@ void Verify(const QString &path, Fn<void(bool)> done) {
 	return true;
 }
 
+constexpr auto kMaxAttempts = 2;
+constexpr auto kSpaceFactor = 6;
+constexpr auto kCleanAge = 15 * 60;
+
+[[nodiscard]] QString UpdatesFolder() {
+	return QDir::tempPath() + u"/exDesktop/update"_q;
+}
+
+void CleanUpdates(const QString &keep = QString()) {
+	const auto now = QDateTime::currentDateTime();
+	const auto list = QDir(UpdatesFolder()).entryInfoList(
+		QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks);
+	for (const auto &info : list) {
+		if (QUuid(u"{"_q + info.fileName() + u"}"_q).isNull()
+			|| info.absoluteFilePath() == keep
+			|| info.lastModified().secsTo(now) < kCleanAge) {
+			continue;
+		}
+		QDir(info.absoluteFilePath()).removeRecursively();
+	}
+}
+
+[[nodiscard]] int Attempts(const QString &version) {
+	return (Exd::String(u"exd_update_attempt"_q) == version)
+		? Exd::Int(u"exd_update_attempts"_q)
+		: 0;
+}
+
+void AddAttempt(const QString &version) {
+	const auto count = Attempts(version) + 1;
+	auto &config = Exd::Config::Instance();
+	config.setString(u"exd_update_attempt"_q, version);
+	config.setInt(u"exd_update_attempts"_q, count);
+	config.saveNow();
+}
+
 [[nodiscard]] bool StartReplace(const QString &archive) {
 	const auto folder = QFileInfo(archive).absolutePath();
 	const auto stage = folder + u"/stage"_q;
@@ -232,6 +269,10 @@ void Verify(const QString &path, Fn<void(bool)> done) {
 	switch (CurrentKind()) {
 	case Kind::Portable: {
 		const auto exe = QCoreApplication::applicationFilePath();
+		const auto own = QFileInfo(exe).fileName();
+		const auto renamed = own.compare(
+			u"Telegram.exe"_q,
+			Qt::CaseInsensitive) != 0;
 		const auto script = folder + u"/update.ps1"_q;
 		const auto text = QStringList{
 			u"Wait-Process -Id "_q + pid + u" -ErrorAction SilentlyContinue"_q,
@@ -245,10 +286,21 @@ void Verify(const QString &path, Fn<void(bool)> done) {
 				"{ $src = $inner[0].FullName }"_q,
 			u"robocopy $src "_q
 				+ Quoted(QDir::toNativeSeparators(target), false)
+				+ (renamed ? u" /XF Telegram.exe"_q : QString())
 				+ u" /E /R:20 /W:1 /NFL /NDL /NJH /NJS | Out-Null"_q,
-			u"if ($LASTEXITCODE -lt 8) { Start-Process -FilePath "_q
-				+ Quoted(QDir::toNativeSeparators(exe), false)
-				+ u" }"_q,
+			(renamed
+				? (u"Copy-Item -LiteralPath "
+					"(Join-Path $src 'Telegram.exe') -Destination "_q
+					+ Quoted(QDir::toNativeSeparators(exe), false)
+					+ u" -Force"_q)
+				: QString()),
+			u"Remove-Item -LiteralPath $stage -Recurse -Force "
+				"-ErrorAction SilentlyContinue"_q,
+			u"Remove-Item -LiteralPath "_q
+				+ Quoted(QDir::toNativeSeparators(archive), false)
+				+ u" -Force -ErrorAction SilentlyContinue"_q,
+			u"Start-Process -FilePath "_q
+				+ Quoted(QDir::toNativeSeparators(exe), false),
 		}.join(u"\r\n"_q);
 		return WriteScript(script, text)
 			&& QProcess::startDetached(u"powershell"_q, {
@@ -330,6 +382,7 @@ void RunInstaller(const QString &path) {
 			})
 			: StartReplace(path);
 		if (started) {
+			AddAttempt(Instance().version);
 			Core::Quit();
 		}
 	});
@@ -349,8 +402,15 @@ void Download(bool install) {
 	} else if (state.downloading) {
 		return;
 	}
-	const auto folder = QDir::tempPath()
-		+ u"/exDesktop/update/"_q
+	CleanUpdates();
+	const auto storage = QStorageInfo(QDir::tempPath());
+	if (storage.isValid()
+		&& storage.bytesAvailable() < kSpaceFactor * state.assetSize) {
+		state.progress = -1.;
+		return;
+	}
+	const auto folder = UpdatesFolder()
+		+ '/'
 		+ QUuid::createUuid().toString(QUuid::WithoutBraces);
 	QDir().mkpath(folder);
 	const auto path = folder + '/' + state.assetName;
@@ -462,7 +522,7 @@ void Apply(const QJsonObject &object, Fn<void(CheckResult)> done) {
 		&& (Exd::String(u"exd_update_skip"_q) != tag);
 	if (state.available.current()) {
 		const auto mode = Exd::Int(u"auto_update"_q);
-		if (mode == 0 || mode == 1) {
+		if ((mode == 0 || mode == 1) && Attempts(tag) < kMaxAttempts) {
 			Download(mode == 0);
 		}
 	}
@@ -544,6 +604,7 @@ void Start() {
 	if (state.timer) {
 		return;
 	}
+	crl::async([] { CleanUpdates(); });
 	state.timer = std::make_unique<base::Timer>([] {
 		Check();
 		Instance().timer->callOnce(kCheckInterval);

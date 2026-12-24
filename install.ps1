@@ -479,6 +479,7 @@ param(
 		$root = [IO.Path]::GetFullPath($target) + '\'
 		$null = [IO.Directory]::CreateDirectory($target)
 		$archive = [IO.Compression.ZipFile]::OpenRead($Path)
+		Get-ChildItem -Path (Join-Path $target 'python') -Filter *.py -File -ErrorAction SilentlyContinue | Remove-Item -Force -Confirm:$false
 		try {
 			foreach ($entry in $archive.Entries) {
 				$name = $entry.FullName.Replace('/', '\')

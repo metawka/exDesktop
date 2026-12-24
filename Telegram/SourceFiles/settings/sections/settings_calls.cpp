@@ -510,7 +510,7 @@ void ChooseMediaDeviceBox(
 		st::boxPadding.left() + st::boxOptionListPadding.left(),
 		0,
 		st::boxPadding.right(),
-		st::boxOptionListSkip);
+		style::Md3Grouped() ? 0 : st::boxOptionListSkip);
 	const auto def = buttons->add(
 		object_ptr<Ui::Radiobutton>(
 			buttons,

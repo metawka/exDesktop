@@ -109,6 +109,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/color_contrast.h"
 #include "ui/empty_userpic.h"
 #include "ui/painter.h"
+#include "ui/power_saving.h"
 #include "ui/rect.h"
 #include "ui/top_background_gradient.h"
 #include "ui/ui_utility.h"
@@ -570,7 +571,7 @@ TopBar::TopBar(
 					second);
 			};
 			if (Exd::PluginTrust::IsTrustedChannel(peer)) {
-				exdToast(tr::lng_exd_badge_trusted(tr::now, lt_name, name));
+				exdToast(tr::lng_exd_badge_trusted(tr::now));
 				return;
 			}
 			if (!custom.isEmpty()
@@ -582,8 +583,7 @@ TopBar::TopBar(
 			}
 			switch (kind) {
 			case Kind::Porter:
-				exdToast(tr::lng_exd_badge_developer(
-					tr::now, lt_name, name));
+				exdToast(tr::lng_exd_badge_developer(tr::now));
 				break;
 			case Kind::PorterChannel:
 				exdToast(tr::lng_exd_badge_resource(
@@ -606,16 +606,13 @@ TopBar::TopBar(
 					tr::lng_exd_badge_supporter(tr::now, lt_name, name));
 				break;
 			case Kind::Bughunter:
-				exdToast(tr::lng_exd_badge_bughunter(
-					tr::now, lt_name, name));
+				exdToast(tr::lng_exd_badge_bughunter(tr::now));
 				break;
 			case Kind::Helper:
-				exdToast(tr::lng_exd_badge_helper(
-					tr::now, lt_name, name));
+				exdToast(tr::lng_exd_badge_helper(tr::now));
 				break;
 			case Kind::Donor:
-				exdToast(tr::lng_exd_badge_donor(
-					tr::now, lt_name, name));
+				exdToast(tr::lng_exd_badge_donor(tr::now));
 				break;
 			case Kind::None:
 				break;
@@ -684,7 +681,11 @@ TopBar::TopBar(
 			_gifPausedChecker,
 			[=] { update(); });
 	} else if (!_savedMessages) {
-		updateVideoUserpic();
+		PowerSaving::OnValue(
+			PowerSaving::kChatUserpics
+		) | rpl::on_next([=] {
+			updateVideoUserpic();
+		}, lifetime());
 	}
 	rpl::merge(
 		windowActiveValue() | rpl::to_empty,
@@ -3253,8 +3254,16 @@ void TopBar::paintEvent(QPaintEvent *e) {
 	}
 
 	if (clipBounds.intersects(geometry)) {
-		paintUserpic(p, geometry);
-		paintStoryOutline(p, geometry);
+		const auto visible = (!style::Md3Enabled() || _savedMessages)
+			? 1.
+			: std::clamp((_progress.current() - 0.45) / 0.25, 0., 1.);
+		if (visible > 0.) {
+			const auto opacity = p.opacity();
+			p.setOpacity(opacity * visible);
+			paintUserpic(p, geometry);
+			paintStoryOutline(p, geometry);
+			p.setOpacity(opacity);
+		}
 	}
 
 	paintTabSubtitle(p);

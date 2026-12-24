@@ -9,6 +9,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "base/event_filter.h"
 #include "ui/effects/animation_value.h"
+#include "ui/style/style_core.h"
+#include "ui/ui_utility.h"
 #include "ui/widgets/scroll_area.h"
 
 #include "styles/style_info.h"
@@ -66,7 +68,16 @@ void SetupFlexibleRegularScroll(
 
 	const auto applyTop = [=](int top) {
 		const auto max = pinnedToTop->maximumHeight();
-		const auto height = std::clamp(max - top, min, max);
+		const auto anchors = CountSnapAnchors(max);
+		const auto range = scroll->scrollTopMax();
+		const auto limited = !style::Md3Enabled()
+			? min
+			: (range < anchors.first)
+			? max
+			: (range < anchors.second)
+			? std::max(max - anchors.first, min)
+			: min;
+		const auto height = std::clamp(max - top, limited, max);
 		if (pinnedToTop->height() != height) {
 			pinnedToTop->resize(pinnedToTop->width(), height);
 		}
@@ -75,6 +86,16 @@ void SetupFlexibleRegularScroll(
 	scroll->scrollTopValue(
 	) | rpl::on_next(applyTop, pinnedToTop->lifetime());
 	applyTop(scroll->scrollTop());
+	if (style::Md3Enabled()) {
+		rpl::merge(
+			inner->heightValue() | rpl::to_empty,
+			scroll->heightValue() | rpl::to_empty
+		) | rpl::on_next([=] {
+			Ui::PostponeCall(pinnedToTop, [=] {
+				applyTop(scroll->scrollTop());
+			});
+		}, pinnedToTop->lifetime());
+	}
 
 	struct State {
 		Ui::Animations::Basic animation;
