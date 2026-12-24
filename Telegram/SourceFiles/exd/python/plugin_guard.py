@@ -293,7 +293,7 @@ def _is_local_ip(ip):
 _HOOK_HOSTS = ("discord.com/api/webhooks", "discordapp.com/api/webhooks", "webhook.site", "pipedream", "requestbin", "ngrok", "iplogger", "grabify", "2no.co")
 _IP_SERVICES = ("api.ipify.org", "ipinfo.io", "ip-api.com", "ifconfig.me", "icanhazip.com")
 _SESSION_FILES = ("key_datas", "tdata", "cache4.db", "tgnet.dat", "userconfig.xml", "auth_key", "getauthkey")
-_CRYPTO_ADDR = re.compile(r"\b(?:T[1-9A-HJ-NP-Za-km-z]{33}|0x[a-fA-F0-9]{40}|(?:EQ|UQ)[A-Za-z0-9_-]{46})\b")
+_CRYPTO_ADDR = re.compile(r"\b(?:T[1-9A-HJ-NP-Za-km-z]{33}|0x[a-fA-F0-9]{40}|(?:EQ|UQ)[A-Za-z0-9_-]{46}|(?:nano|xrb)_[13][13-9a-km-uw-z]{59})\b")
 
 
 def _entropy(text):
@@ -319,7 +319,7 @@ _FILE_READ = re.compile(r"(\bopen\(|read_bytes|shutil\.copy|copyfile|copytree|ma
 _REMOTE_SOURCE = re.compile(r"(requests\.|urlopen|urllib|httpx|aiohttp|\.recv\(|b64decode|b85decode|a85decode|decompress\(|marshal\.loads|fromhex|okhttp|httpurlconnection)")
 _CLIP_READ = re.compile(r"(getprimaryclip|getclipboardtext|clipboard\.paste|clipboard\(\)\.text|getclipboard\(\)|\.gettext\(\)\s*.*clip|pyperclip\.paste)")
 _CLIP_WRITE = re.compile(r"(setprimaryclip|addtoclipboard|clipboard\.copy|pyperclip\.copy|settext\()")
-_ADDR_PATTERN = re.compile(r"(T\[1-9A-HJ|0x\[a-fA-F0-9\]\{40\}|\[A-Za-z0-9_-\]\{4[68]\}|\(\?:EQ\|UQ\)|bc1\[)")
+_ADDR_PATTERN = re.compile(r"(T\[1-9A-HJ|0x\[a-fA-F0-9\]\{40\}|\[A-Za-z0-9_-\]\{4[68]\}|\(\?:EQ\|UQ\)|bc1\[|(?:nano|xrb)\)?_\[13\])")
 _KNOWN_DNS = ("1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112")
 
 
