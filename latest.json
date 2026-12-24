@@ -1,53 +1,23 @@
 {
-  "tag_name": "v7.5.3.3",
-  "name": "exDesktop 7.5.3.3",
-  "body": "Fixed:\n- Crash on launch for users with a bot that has topics\n\nInstallation:\n- `exDesktop-setup-x64.7.5.3.3.exe` - Windows installer\n- `exDesktop-portable-x64.7.5.3.3.zip` - Windows portable version\n- Linux and macOS files are added a few hours after the release\n- Windows: `irm https://raw.githubusercontent.com/metawka/exDesktop/main/install.ps1 | iex`\n- Linux / macOS: `curl -fsSL https://raw.githubusercontent.com/metawka/exDesktop/main/install.sh | sh`",
-  "published_at": "2026-12-23T00:03:49Z",
+  "tag_name": "v7.5.4.1",
+  "name": "exDesktop 7.5.4.1",
+  "body": "Added:\n- Moved to Telegram Desktop 7.5.4: selection of several chats in the list, export of forum topics, fast reconnection after sleep\n- Window buttons have their own design and react to hover\n- Refined look of the folders panel\n- Completely redesigned settings: 16:9 format for all tdesktop and exDesktop settings with a live preview\n- Interface icon packs: create your own in the editor or import ready ones. Thanks to [exteraless](https://github.com/exteraless/exteraless)\n- Completely redesigned photo and video viewer in Material Design\n- Deeply reworked audio player: new tabs, hidden right panel, list of all tracks from all chats of the account and search\n- Google icon pack removed, Solar is now the default. Remix and other packs are also built in\n- Better Inline Calculation Results: exchange rates, percentages, units and time zones\n- Field element for MD3 windows in plugins\n- Greatly improved AI Chat: topics, conversation history, AI porting chats inside the main AI Chat\n- AI porting: saved conversations, a full porting chat, a tab with ported plugins, much better instructions and agent abilities\n- New Year mode (turns off automatically after January 14)\n- Rules for individual chats: read receipts, typing status and saving of deleted messages. Thanks to [AyuGram Desktop](https://github.com/AyuGram/AyuGramDesktop)\n- Plugin installation from .kpm export files\n- Plugins can create their own panels at the window edges and rows inside client lists\n- Plugins can filter messages and hide media and web previews in chats\n- Plugins can change gift cards, reactions, polls, topic names, stickers, GIFs and the media viewer\n- Video editor redesigned in MD3, sound is available in the preview\n- New Windows installer and update window\n\nImproved:\n- Interface hooks greatly improved: access to any text of the client, member tags, dates, counters, chat previews, and partial access to profiles and gifts\n- New default theme\n- PluginGuard checks run in a separate process and no longer freeze the client while a plugin is being installed\n- AI porting is available for every plugin with partial compatibility, and for all plugins from the menu in the plugin list\n- Avatars and other visual elements are cached and are not loaded again when a profile is reopened\n- Registration date detection taken from [exteraless](https://github.com/exteraless/exteraless), dates are more accurate\n- Plugin input fields use the MD3 style and support several lines\n- Folders panel in the light theme\n- Improved SKILL for AI assistants in the bot, available as a full archive\n- Updated descriptions of all badge types\n\nFixed:\n- Plugins did not start if files of an old version remained in the client folder\n- The client did not start after updating from the client\n- Cropped avatar in bot profiles\n- Drag handles disappeared after adding a divider to the navigation\n- The formatted paste hint went below the bottom edge of the window\n- Flickering above the message field while typing and deleting text\n- Empty space at the bottom of plugin windows\n- The client closed when sending a message with an animation\n- Repeated update that took up disk space\n- The second profile badge stopped after one playback\n- Plugins did not change member tags of users without a tag, the own phone number, the Stars balance, the gift window and the message field menu\n- SVG plugin icons without white fill were not shown\n- Replies with a quote were not sent for messages with custom emoji or formatting\n- Old style of the proxy editing window\n- Folder names were visible in streamer mode\n- The plugin list jumped when a plugin card was opened or closed\n- Folder tags turned off right after enabling with Local Premium\n- An official plugin sent in a chat was shown as coming from an unknown source\n- High load caused by animated badges in the chat list and snowfall\n- High load while the large player is open\n- Errors of plugins without the permission to read messages\n- Row height in selection windows\n- Cropped tabs in the Stars section and the edge of the folders panel\n- Custom endpoint field for AI models returned\n\nInstallation:\n- `exDesktop-setup-x64.7.5.4.1.exe` - Windows installer\n- `exDesktop-portable-x64.7.5.4.1.zip` - Windows portable version\n- Linux and macOS files are added a few hours after the release\n- Windows: `irm https://raw.githubusercontent.com/metawka/exDesktop/main/install.ps1 | iex`\n- Linux and macOS: `curl -fsSL https://raw.githubusercontent.com/metawka/exDesktop/main/install.sh | sh`\n\nIcons: Solar Icon Set by 480 Design (CC BY 4.0), Remix Icon (Apache License 2.0).\n",
+  "published_at": "2026-12-24T18:56:23Z",
   "prerelease": false,
   "draft": false,
-  "html_url": "https://github.com/metawka/exDesktop/releases/tag/v7.5.3.3",
+  "html_url": "https://github.com/metawka/exDesktop/releases/tag/v7.5.4.1",
   "assets": [
     {
-      "name": "exDesktop-linux-x64.7.5.3.3.tar.gz",
-      "size": 166796929,
-      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.3/exDesktop-linux-x64.7.5.3.3.tar.gz",
-      "digest": "sha256:629843e62d117561861275b7819508878c5fbca77f2728175e4d08eeefa9ae6d"
+      "name": "exDesktop-portable-x64.7.5.4.1.zip",
+      "size": 139494653,
+      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.4.1/exDesktop-portable-x64.7.5.4.1.zip",
+      "digest": "sha256:ca36b03dfe7f666d037e2c14525036415279b4e4fb966240208c94b00f2155d9"
     },
     {
-      "name": "exDesktop-macos-arm64.7.5.3.3.dmg",
-      "size": 305897045,
-      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.3/exDesktop-macos-arm64.7.5.3.3.dmg",
-      "digest": "sha256:05f15bd610f72150a14ca2409e7e4b266c0d3b22001f395cf5ca538215d78a0f"
-    },
-    {
-      "name": "exDesktop-macos-arm64.7.5.3.3.zip",
-      "size": 252576375,
-      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.3/exDesktop-macos-arm64.7.5.3.3.zip",
-      "digest": "sha256:198998e5a01ab7159013999ccdcc39139d6d92b3910a35163872f6b6a8052fda"
-    },
-    {
-      "name": "exDesktop-macos-x64.7.5.3.3.dmg",
-      "size": 307967175,
-      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.3/exDesktop-macos-x64.7.5.3.3.dmg",
-      "digest": "sha256:4c0e3e9c1f9f19cdfc4c45feab96b5690d518b53908009c0c92afb17da732595"
-    },
-    {
-      "name": "exDesktop-macos-x64.7.5.3.3.zip",
-      "size": 251380761,
-      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.3/exDesktop-macos-x64.7.5.3.3.zip",
-      "digest": "sha256:22d63ed45ae5bf7ac2991b36431ad8dad92dfc6f99a66d05f248799fcc553f66"
-    },
-    {
-      "name": "exDesktop-portable-x64.7.5.3.3.zip",
-      "size": 141030230,
-      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.3/exDesktop-portable-x64.7.5.3.3.zip",
-      "digest": "sha256:24e88f155c17f555c83420479d557f705bbabf7bae6f25ba479a03f716462133"
-    },
-    {
-      "name": "exDesktop-setup-x64.7.5.3.3.exe",
-      "size": 103802737,
-      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.3.3/exDesktop-setup-x64.7.5.3.3.exe",
-      "digest": "sha256:5fd5b382b709f94f3da0f0ce5808ced6dda71e985e230e8e6392b9bcc72a36ef"
+      "name": "exDesktop-setup-x64.7.5.4.1.exe",
+      "size": 103576064,
+      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.4.1/exDesktop-setup-x64.7.5.4.1.exe",
+      "digest": "sha256:74c1d92ff92a99ce48ea8a1b15a65a32436df8bf4959553ee5f5ce69079ac29d"
     }
   ]
 }
