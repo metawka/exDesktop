@@ -8,6 +8,36 @@
   "html_url": "https://github.com/metawka/exDesktop/releases/tag/v7.5.4.1",
   "assets": [
     {
+      "name": "exDesktop-linux-x64.7.5.4.1.tar.gz",
+      "size": 164882056,
+      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.4.1/exDesktop-linux-x64.7.5.4.1.tar.gz",
+      "digest": "sha256:f0590223aa0e9a0fd572ec1b3d5af4766f544ee728b53e885f954b6e282d21a2"
+    },
+    {
+      "name": "exDesktop-macos-arm64.7.5.4.1.dmg",
+      "size": 305085102,
+      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.4.1/exDesktop-macos-arm64.7.5.4.1.dmg",
+      "digest": "sha256:1699e60ac1935aa57c2ed53bf2c137a6323555ffce80cbdca840aab83f374001"
+    },
+    {
+      "name": "exDesktop-macos-arm64.7.5.4.1.zip",
+      "size": 251660087,
+      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.4.1/exDesktop-macos-arm64.7.5.4.1.zip",
+      "digest": "sha256:41fbe17f548358a66f3d96858f5b759ba47ab131fa9db662f097ea36756773ea"
+    },
+    {
+      "name": "exDesktop-macos-x64.7.5.4.1.dmg",
+      "size": 307714319,
+      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.4.1/exDesktop-macos-x64.7.5.4.1.dmg",
+      "digest": "sha256:f17a766b86f2dcde8b477b2de2985789cf675755e950b21f03a2bac171e6f8e4"
+    },
+    {
+      "name": "exDesktop-macos-x64.7.5.4.1.zip",
+      "size": 250475877,
+      "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.4.1/exDesktop-macos-x64.7.5.4.1.zip",
+      "digest": "sha256:2a6225085927b747263e6f130fb7b809c753a5367a42de9e9858f08b18859665"
+    },
+    {
       "name": "exDesktop-portable-x64.7.5.4.1.zip",
       "size": 139494653,
       "browser_download_url": "https://github.com/metawka/exDesktop/releases/download/v7.5.4.1/exDesktop-portable-x64.7.5.4.1.zip",
